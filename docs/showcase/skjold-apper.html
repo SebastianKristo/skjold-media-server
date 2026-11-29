@@ -318,6 +318,129 @@ aside.info .path { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; co
 .lg .ob-back { background: linear-gradient(135deg, rgba(120,120,200,.42), rgba(70,70,140,.22)); }
 .lg .ob-chip { background: linear-gradient(135deg, rgba(170,80,40,.42), rgba(90,40,20,.25)); }
 @media (prefers-reduced-motion: reduce) { .ob-bg { animation: none; } }
+
+/* ---------- Web: Plex/Silo blend ---------- */
+.app.web { background: #141416; }
+.wtop { position: absolute; top: 0; left: 0; right: 0; height: 60px; z-index: 20; display: flex; align-items: center; gap: 14px; padding: 0 20px; background: #0e0e10; border-bottom: .5px solid rgba(255,255,255,.06); }
+.wtop .logo { display: flex; gap: 8px; align-items: center; font-weight: 700; font-size: 1.25em; margin-right: 10px; }
+.wtop .arrows { display: flex; gap: 10px; color: rgba(255,255,255,.55); }
+.wsearch { flex: 0 1 560px; display: flex; align-items: center; gap: 10px; height: 38px; padding: 0 14px; border-radius: 999px; background: rgba(255,255,255,.08); color: rgba(255,255,255,.5); }
+.wsearch kbd { margin-left: auto; font: 600 .72em var(--body); padding: 2px 6px; border-radius: 5px; border: 1px solid rgba(255,255,255,.18); color: rgba(255,255,255,.6); background: transparent; }
+.wtop .right { margin-left: auto; display: flex; gap: 20px; align-items: center; color: rgba(255,255,255,.85); }
+.wside { position: absolute; top: 60px; bottom: 0; left: 0; width: 236px; z-index: 20; background: #1a1a1d; border-right: .5px solid rgba(255,255,255,.06); padding: 14px 10px; display: flex; flex-direction: column; gap: 2px; }
+.wside button { display: flex; align-items: center; gap: 12px; padding: 9px 14px; border-radius: 10px; color: rgba(255,255,255,.85); position: relative; text-align: left; }
+.wside button.on { background: rgba(255,255,255,.08); color: var(--a-accent); }
+.wside button.on::before { content: ""; position: absolute; left: -10px; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--a-accent); }
+.wside .sec { font-size: .7em; font-weight: 700; letter-spacing: .14em; color: rgba(255,255,255,.45); padding: 16px 14px 6px; text-transform: uppercase; display: flex; align-items: center; gap: 4px; }
+.wside .sec svg.i { width: 1.1em; height: 1.1em; }
+.wside .bottom { margin-top: auto; border-top: .5px solid rgba(255,255,255,.08); padding-top: 10px; display: grid; gap: 2px; }
+.wside .count { margin-left: auto; font-size: .75em; font-weight: 700; background: rgba(255,255,255,.14); color: #fff; padding: 1px 7px; border-radius: 999px; }
+.shelf h3.wh { display: flex; align-items: center; font-size: 1.3em; }
+.wall { margin-left: auto; font-size: .5em; letter-spacing: .16em; color: rgba(255,255,255,.5); font-weight: 600; }
+.warr { display: flex; gap: 14px; margin-left: 18px; color: rgba(255,255,255,.6); }
+.warr svg.i { width: .8em; height: .8em; }
+.qbs { position: absolute; top: .5em; left: .5em; display: flex; flex-direction: column; gap: 3px; align-items: flex-start; z-index: 2; }
+.qb { font-size: .6em; font-weight: 700; padding: 2px 7px; border-radius: 999px; background: rgba(0,0,0,.65); color: #fff; letter-spacing: .04em; }
+.cnt { position: absolute; top: 0; right: 0; min-width: 2em; height: 2em; display: grid; place-items: center; background: rgba(10,10,12,.85); font-size: .72em; font-weight: 700; border-bottom-left-radius: 6px; z-index: 2; }
+.app.web .card .art { border-radius: 8px; }
+.app.web .card .hov { position: absolute; inset: 0; display: grid; place-items: center; opacity: 0; transition: opacity .15s; z-index: 3; }
+.app.web .card .hov span { width: 3em; height: 3em; border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.55); border: 1.5px solid rgba(255,255,255,.8); }
+.app.web .card:hover .hov, .app.web .card:focus-visible .hov { opacity: 1; }
+.app.web .card:hover .art, .app.web .card:focus-visible .art { box-shadow: 0 0 0 2px var(--a-accent); }
+.app.web .card .cap small { margin-top: .15em; }
+.app .wbtn { display: inline-flex; align-items: center; gap: .5em; padding: .7em 1.3em; border-radius: 8px; font-weight: 700; background: var(--a-accent); color: #111 !important; }
+.app .wbtn.ghost { background: transparent; border: 1px solid rgba(255,255,255,.35); color: #fff !important; }
+.wbanner { display: flex; align-items: center; gap: 16px; padding: 16px 20px; border-radius: 14px; background: #1b1b1e; border: .5px solid rgba(255,255,255,.08); }
+.wbanner .wbi { width: 2.8em; height: 2.8em; border-radius: 50%; display: grid; place-items: center; background: rgba(255,255,255,.08); flex: none; }
+.wbanner b { display: block; font-size: 1.05em; }
+.wbanner small { color: rgba(255,255,255,.6); font-size: .9em; }
+.app .wbanner .wbcta { margin-left: auto; padding: .55em 1.1em; border-radius: 999px; background: #f2f2f2; color: #111 !important; font-weight: 600; }
+.wbanner .wbx { color: rgba(255,255,255,.6); }
+.wlh { display: flex; align-items: center; gap: 18px; margin: 18px 0 22px; }
+.wlh h1 { margin: 0; font-size: 1.3em; font-weight: 600; }
+.wlh small { color: rgba(255,255,255,.5); }
+.wtabs { display: flex; gap: 8px; margin: 0 auto; }
+.wtabs button { padding: .5em 1.1em; font-weight: 600; color: rgba(255,255,255,.6); border-bottom: 2px solid transparent; }
+.wtabs button.on { color: var(--a-accent); border-color: var(--a-accent); }
+.wslider { display: flex; align-items: center; gap: 12px; color: rgba(255,255,255,.7); }
+.wslider i { display: block; width: 80px; height: 3px; border-radius: 2px; background: linear-gradient(90deg, rgba(255,255,255,.7) 55%, rgba(255,255,255,.2) 55%); position: relative; }
+.wslider i::after { content: ""; position: absolute; left: 55%; top: -5px; width: 13px; height: 13px; margin-left: -6px; border-radius: 50%; background: #fff; }
+.wgenre { position: relative; aspect-ratio: 16/9; border-radius: 10px; overflow: hidden; display: flex; align-items: flex-end; padding: 14px; font-weight: 700; font-size: 1.1em; }
+.wgenre::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 30%, rgba(0,0,0,.8)); }
+.wgenre span { position: relative; z-index: 2; }
+.wgenre small { display: block; font-weight: 500; color: rgba(255,255,255,.7); font-size: .75em; }
+.wbg { position: absolute; top: 60px; left: 236px; right: 0; bottom: 0; overflow: hidden; z-index: 0; }
+.wbg > div { position: absolute; inset: -60px; filter: blur(60px) brightness(.42) saturate(1.3); }
+.wdet { display: grid; grid-template-columns: 290px minmax(0, 1fr); gap: 46px; padding-top: 32px; position: relative; }
+.wpost { border-radius: 8px; overflow: hidden; background: #26262a; box-shadow: 0 20px 40px rgba(0,0,0,.4); }
+.wpost .art { position: relative; aspect-ratio: 2/3; }
+.wpost .capbar { padding: .8em; text-align: center; color: rgba(255,255,255,.7); font-size: .9em; }
+.wdet h1 { font-size: 2.5em; margin: .1em 0 .15em; letter-spacing: -.02em; }
+.wdet .sub { font-size: 1.45em; font-weight: 700; color: rgba(255,255,255,.6); margin-bottom: .7em; }
+.agebox { display: inline-block; padding: .1em .45em; border-radius: 5px; background: #fff; color: #111; font-weight: 800; font-size: .9em; }
+.wchip { display: inline-flex; align-items: center; gap: .4em; padding: .35em .8em; border-radius: 999px; background: rgba(255,255,255,.1); font-weight: 600; font-size: .9em; }
+.wicons { display: flex; gap: 26px; align-items: center; color: rgba(255,255,255,.9); }
+.wicons svg.i { width: 1.45em; height: 1.45em; }
+.wtech { display: grid; grid-template-columns: max-content 1fr max-content 1fr; gap: .8em 2.6em; font-size: .95em; margin-top: 1.4em; }
+.wtech dt { color: rgba(255,255,255,.55); }
+.wtech dd { margin: 0; }
+.amber { color: var(--a-accent); }
+.bigcast .art { width: 100%; }
+
+/* ---------- iPad/iPhone: detail + player (Plex-inspired) ---------- */
+.idp { position: absolute; inset: 0; overflow-y: auto; scrollbar-width: none; }
+.idp::-webkit-scrollbar { display: none; }
+.idart { position: absolute; top: 0; right: 0; overflow: hidden; -webkit-mask-image: linear-gradient(to right, transparent 0%, #000 45%), linear-gradient(#000 55%, transparent); -webkit-mask-composite: source-in; mask-image: linear-gradient(to right, transparent 0%, #000 45%), linear-gradient(#000 55%, transparent); mask-composite: intersect; }
+.idart.full { -webkit-mask-image: linear-gradient(#000 50%, transparent); mask-image: linear-gradient(#000 50%, transparent); -webkit-mask-composite: source-over; mask-composite: add; }
+.idart > div { position: absolute; inset: 0; }
+.ilogo { font-family: Georgia, "Times New Roman", serif; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; line-height: .95; text-shadow: 0 4px 20px rgba(0,0,0,.4); }
+.isw { display: inline-flex; align-items: center; gap: .3em; font-weight: 700; color: rgba(255,255,255,.85); }
+.isw svg.i { width: .7em; height: .7em; stroke-width: 2.6; }
+.iage { padding: .1em .5em; border-radius: 7px; border: 1px solid rgba(255,255,255,.55); font-weight: 600; font-size: .9em; }
+.tmdb { font-size: .62em; font-weight: 900; background: var(--a-accent); color: #111; padding: .15em .35em; border-radius: 3px; }
+.app .iplay { display: inline-flex; align-items: center; justify-content: center; gap: .5em; background: #fff; color: #111 !important; border-radius: 999px; font-weight: 600; font-size: 1.15em; min-height: 3.3em; padding: 0 1.4em; }
+.iplay svg.i { width: 1em; height: 1em; }
+.ilab { display: flex; flex-direction: column; align-items: center; gap: .45em; width: 5.6em; color: rgba(255,255,255,.7); font-size: .78em; text-align: center; }
+.ilab .c { width: 3.6em; height: 3.6em; border-radius: 50%; display: grid; place-items: center; color: #fff; background: rgba(255,255,255,.1); }
+.lg .ilab .c { background: linear-gradient(135deg, rgba(255,255,255,.18), rgba(255,255,255,.05)); backdrop-filter: blur(10px); box-shadow: inset 0 1px .5px rgba(255,255,255,.45), inset 0 0 0 .5px rgba(255,255,255,.2); }
+.ilab .c svg.i { width: 1.45em; height: 1.45em; }
+.itech { display: grid; grid-template-columns: minmax(7em, 32%) 1fr; gap: 1em 1.5em; font-size: 1.05em; }
+.itech dt { color: rgba(255,255,255,.55); }
+.itech dd { margin: 0; }
+.iep { display: grid; gap: 1.1em; align-items: center; padding: .9em 0; border-bottom: .5px solid rgba(255,255,255,.1); text-align: left; width: 100%; }
+.iep .art { position: relative; aspect-ratio: 16/9; border-radius: 10px; overflow: hidden; }
+.etab { position: absolute; top: 0; right: 0; background: rgba(0,0,0,.78); padding: .3em .6em; font-weight: 700; font-size: .85em; border-bottom-left-radius: 8px; z-index: 2; }
+.iep h4 { margin: 0 0 .15em; font-weight: 500; font-size: 1.1em; }
+.iep .dt { font-weight: 600; color: rgba(255,255,255,.6); font-size: .9em; }
+.iep p { margin: .2em 0 0; color: rgba(255,255,255,.7); font-size: .9em; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; overflow: hidden; }
+.isheetbg { position: absolute; inset: 0; z-index: 70; background: rgba(0,0,0,.55); display: grid; place-items: center; }
+.isheet { width: min(92%, 34em); background: #000; border-radius: 28px; padding: .6em 0 1.2em; border: .5px solid rgba(255,255,255,.12); animation: pop .25s ease; }
+.isheet .grab { width: 3.4em; height: 4px; border-radius: 2px; background: rgba(255,255,255,.3); margin: 0 auto .8em; }
+.isheet h3 { text-align: center; margin: .4em 0 .6em; font-size: 1.3em; }
+.isrow { display: flex; align-items: center; gap: 1em; padding: .7em 1.2em; border-bottom: .5px solid rgba(255,255,255,.1); width: 100%; text-align: left; }
+.isrow .art { position: relative; width: 3.4em; aspect-ratio: 2/3; border-radius: 6px; overflow: hidden; }
+.isrow small { display: block; color: rgba(255,255,255,.6); font-weight: 600; }
+.app .isgo { display: block; margin: 1em 1.2em 0; padding: .9em; border-radius: 999px; background: rgba(255,255,255,.12); text-align: center; font-weight: 600; width: calc(100% - 2.4em); }
+.ipl { position: absolute; inset: 0; z-index: 60; background: #000; }
+.ipl .vid { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); aspect-ratio: 16/9; }
+.ipl .top { position: absolute; top: 0; left: 0; right: 0; display: flex; gap: 1em; align-items: flex-start; }
+.ipl .top b { display: block; font-size: 1.45em; }
+.ipl .top small { color: rgba(255,255,255,.6); font-weight: 600; }
+.ipl .icons { margin-left: auto; display: flex; gap: 1.8em; }
+.ipl .icons svg.i { width: 1.6em; height: 1.6em; stroke-width: 1.6; }
+.ipl .mid { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; gap: 2.6em; align-items: center; z-index: 3; }
+.app .ipl .rb { border-radius: 50%; display: grid; place-items: center; background: rgba(0,0,0,.5); color: #fff; }
+.app.lg .ipl .rb { background: linear-gradient(135deg, rgba(40,40,46,.6), rgba(0,0,0,.45)); backdrop-filter: blur(10px); box-shadow: inset 0 1px .5px rgba(255,255,255,.35), inset 0 0 0 .5px rgba(255,255,255,.18); }
+.ipl .bot { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: .9em; }
+.ipl .tools { display: flex; justify-content: flex-end; gap: 2em; }
+.ipl .tools svg.i { width: 1.6em; height: 1.6em; }
+.ipl .scrub { display: flex; align-items: center; gap: 1.2em; font-variant-numeric: tabular-nums; font-size: 1.05em; }
+.ipl .track { flex: 1; height: 6px; border-radius: 3px; background: rgba(255,255,255,.28); position: relative; cursor: pointer; }
+.ipl .track i { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: #f0a81a; }
+.ipl .track b { position: absolute; top: 50%; width: 22px; height: 22px; border-radius: 50%; background: #fff; transform: translate(-50%, -50%); box-shadow: 0 2px 6px rgba(0,0,0,.4); }
+.ipl .chev { text-align: center; color: rgba(255,255,255,.7); }
+.ipl .chev svg.i { width: 1.2em; height: 1.2em; }
+.app .ipill { position: absolute; z-index: 5; background: #fff; color: #111 !important; border-radius: 999px; padding: .75em 1.4em; font-weight: 600; font-size: 1.1em; box-shadow: 0 10px 30px rgba(0,0,0,.4); animation: pop .25s ease; }
 </style>
 
 <div class="page">
@@ -372,6 +495,12 @@ const IC = {
   tablet: '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
   laptop: '<rect x="4" y="4" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
   globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/>',
+  airplay: '<path d="M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1"/><path d="m12 15 5 6H7z"/>',
+  share: '<path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6"/>',
+  activity: '<path d="M3 12h4l3-8 4 16 3-8h4"/>',
+  bookmark: '<path d="M6 3h12v18l-6-4-6 4z"/>',
+  next: '<path d="M5 5v14l9-7zM18 5v14"/>',
+  prev: '<path d="M19 5v14l-9-7zM6 5v14"/>',
   alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.4v.1"/>',
   chev: '<path d="m6 9 6 6 6-6"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-3.8 4-5.5 7.5-5.5s6.5 1.7 7.5 5.5"/>',
@@ -418,18 +547,18 @@ const art = (it, kind = 'poster', fs = 1) => {
 
 /* ---------- Devices ---------- */
 const DEVICES = {
-  web: { label: 'Web', icon: 'globe', frame: 'window web', w: 1280, h: 800, nav: 'top', fs: 15, gut: 48, os: 'web',
+  web: { label: 'Web', icon: 'globe', frame: 'window web', w: 1280, h: 800, nav: 'webshell', fs: 15, gut: 40, os: 'web',
     tech: ['React 18', 'Vite', 'hls.js', 'TypeScript'], path: 'web/', title: 'Webapp',
     status: 'Ferdig, bygget og testet mot serveren i nettleser.',
-    points: ['Serveres av Skjold på samme adresse (port 7979)', 'Glass-toppmeny, hyller med snap-scroll', 'Egen spiller: hls.js, scrubber med intro/rulletekst markert', 'Undertekst-editor med søk og erstatt', 'Admin: biblioteker, brukere, oppgaver, nøkler', 'Tastatur: mellomrom, piler, F, M, S (hopp over)'] },
+    points: ['Blanding av Plex og Silo: toppfelt med søk (Ctrl K) og sidepanel med Biblioteker / Oppdag / Mitt', 'Kort med kvalitetsmerker (4K, HDR, ATMOS), usett-tall og hover med spill/rediger/meny', 'Biblioteker med fanene Anbefalt / Bibliotek / Kategorier og størrelsesglider', 'Detaljside med plakat til venstre, farget bakgrunn og tabell for video, lyd og undertekster', 'Serveres av Skjold på samme adresse (port 7979)', 'Egen spiller: hls.js, scrubber med intro/rulletekst markert', 'Undertekst-editor med søk og erstatt', 'Admin: biblioteker, brukere, oppgaver, nøkler', 'Tastatur: mellomrom, piler, F, M, S (hopp over)'] },
   iphone: { label: 'iPhone', icon: 'phone', frame: 'phone ios', w: 393, h: 852, nav: 'bottom', fs: 14, gut: 16, os: 'ios',
     tech: ['SwiftUI', 'AVKit', 'iOS 17+', 'Liquid Glass (iOS 26)'], path: 'apps/apple/', title: 'iPhone',
     status: 'Skrevet, men ikke kompilert ennå. Første bygg i Xcode kan trenge småfiks.',
-    points: ['Liquid Glass: flytende glass-tabbar som krymper når du scroller, egen søkeknapp', 'Glassknapper, glassmerker og glass-spillerkontroller', 'AVPlayerViewController med «Hopp over intro» som kontekstuell handling', 'Egen WebVTT-visning med forsinkelse ±0,1/±1 s', 'Nedlasting i bakgrunnen, seing synkes når du er på nett igjen', 'Lavere kvalitet automatisk på mobildata'] },
+    points: ['Ny spiller: tittel og «S1 • E3 • Serie», AirPlay, bilde-i-bilde, runde knapper og gul tidslinje', 'Seriesider i artworkens farge med «Sesong 1 ⌄», hvit Spill av og runde knapper med tekst', 'Liquid Glass: flytende glass-tabbar som krymper når du scroller, egen søkeknapp', 'Glassknapper, glassmerker og glass-spillerkontroller', 'AVPlayerViewController med «Hopp over intro» som kontekstuell handling', 'Egen WebVTT-visning med forsinkelse ±0,1/±1 s', 'Nedlasting i bakgrunnen, seing synkes når du er på nett igjen', 'Lavere kvalitet automatisk på mobildata'] },
   ipad: { label: 'iPad', icon: 'tablet', frame: 'tablet', w: 1180, h: 820, nav: 'sidebar', fs: 14.5, gut: 28, os: 'ios',
     tech: ['SwiftUI', 'sidebarAdaptable', 'AVKit', 'Liquid Glass (iPadOS 26)'], path: 'apps/apple/', title: 'iPad',
     status: 'Samme kode som iPhone. Ikke kompilert ennå.',
-    points: ['Liquid Glass: flytende glass-sidepanel med seksjonen «Bibliotek»', 'Plakatbildet fortsetter uskarpt under sidepanelet', 'Sidepanel som kan skjules (iPadOS 18)', 'Bredere rutenett og to kolonner på detaljsider', 'Bilde-i-bilde og nedlastinger'] },
+    points: ['Ny spiller og nye serie-/filmsider (samme design som iPhone, større)', 'Sesongvelger som ark med plakater og antall episoder', 'Liquid Glass: flytende glass-sidepanel med seksjonen «Bibliotek»', 'Plakatbildet fortsetter uskarpt under sidepanelet', 'Sidepanel som kan skjules (iPadOS 18)', 'Bredere rutenett og to kolonner på detaljsider', 'Bilde-i-bilde og nedlastinger'] },
   mac: { label: 'Mac', icon: 'laptop', frame: 'window mac', w: 1280, h: 800, nav: 'sidebar', fs: 14, gut: 32, os: 'mac',
     tech: ['SwiftUI', 'macOS 14+', 'AVPlayerView', 'Liquid Glass (macOS 26)'], path: 'apps/apple/', title: 'Mac',
     status: 'Native macOS-app (ikke Catalyst). Ikke kompilert ennå.',
@@ -466,10 +595,18 @@ function card(it, d, kind = 'poster', w, opts = {}) {
   const ratio = kind === 'poster' ? '2/3' : '16/9';
   const prog = opts.p ? `<div class="prog"><i style="width:${opts.p * 100}%"></i></div>` : '';
   const played = opts.played ? `<span class="played">${ic('check')}</span>` : '';
-  const cap = opts.cap ? `<div class="cap">${opts.cap}</div>` : '';
+  let cap = opts.cap ? `<div class="cap">${opts.cap}</div>` : '';
+  let extra = '';
+  if (d.os === 'web') {
+    const qb = (it.badges || []).slice(0, 2).map((b) => `<span class="qb">${b.toUpperCase()}</span>`).join('');
+    extra = `<div class="qbs">${qb}</div>${it.eps ? `<span class="cnt">${it.id === 's1' ? 3 : it.seasons * 4}</span>` : opts.played ? `<span class="cnt">${ic('check')}</span>` : ''}<div class="hov"><span>${ic('play')}</span></div>`;
+    if (!opts.cap && kind === 'poster') cap = `<div class="cap">${it.t}<small>${it.eps ? it.seasons + ' sesonger' : it.y}</small></div>`;
+    return `<button class="card" data-f data-open="${it.id}" style="width:${w}px"><div class="art" style="aspect-ratio:${ratio}">${art(it, kind === 'poster' ? 'poster' : 'thumb', .95)}${prog}${extra}</div>${cap}</button>`;
+  }
   return `<button class="card" data-f data-open="${it.id}" style="width:${w}px"><div class="art" style="aspect-ratio:${ratio}">${art(it, kind === 'poster' ? 'poster' : 'thumb', d.tv ? 1.1 : .95)}${prog}${played}</div>${cap}</button>`;
 }
 function shelf(title, items, d) {
+  if (d && d.os === 'web') return `<section class="shelf"><h3 class="wh">${title}<span class="wall">VIS ALLE</span><span class="warr">${ic('back')}${ic('back', 'style="transform:scaleX(-1)"')}</span></h3><div class="row">${items}</div></section>`;
   return `<section class="shelf"><h3>${title}</h3><div class="row">${items}</div></section>`;
 }
 function sizes(d) {
@@ -479,8 +616,8 @@ function sizes(d) {
   const tw = d.tv ? Math.floor(pw * 1.9) : d.w < 500 ? 230 : Math.floor(pw * 1.85);
   return { pw, tw };
 }
-function contentWidth(d) { return d.w - (d.nav === 'sidebar' ? sidebarW(d) : 0) - d.gut * 2; }
-const sidebarW = (d) => d.os === 'mac' ? 220 : 260;
+function contentWidth(d) { return d.w - (d.nav === 'sidebar' || d.nav === 'webshell' ? sidebarW(d) : 0) - d.gut * 2; }
+const sidebarW = (d) => d.os === 'mac' ? 220 : d.os === 'web' ? 236 : 260;
 const isLG = (d) => d.os === 'ios' || d.os === 'mac' || d.os === 'tvos';
 /* Left padding for content: with Liquid Glass the sidebar floats over full-width content. */
 const padL = (d) => d.gut + (d.nav === 'sidebar' && isLG(d) ? sidebarW(d) + 10 : 0);
@@ -490,6 +627,18 @@ const NAV = [['home', 'Hjem', 'home'], ['movies', 'Filmer', 'film'], ['shows', '
 function navFor(d) {
   let items = NAV.filter(([k]) => !(d.tv && k === 'downloads'));
   const active = st.screen === 'detail' || st.screen === 'identify' ? 'shows' : st.screen;
+  if (d.nav === 'webshell') {
+    const wb = (k, l, i, extra = '') => `<button data-nav="${k}" class="${active === k ? 'on' : ''}">${ic(i)}<span>${l}</span>${extra}</button>`;
+    return `<div class="wtop"><span style="color:rgba(255,255,255,.8)">${ic('more', 'style="transform:rotate(90deg)"')}</span><div class="logo">${shieldMini(24)}<span>Skjold</span></div>
+      <span class="arrows">${ic('back')}${ic('back', 'style="transform:scaleX(-1)"')}</span>
+      <button class="wsearch" data-nav="search">${ic('search')}<span>Søk i filmer, serier og personer</span><kbd>Ctrl K</kbd></button>
+      <div class="right">${ic('activity')}${ic('gear')}<div class="avatar">S</div></div></div>
+      <div class="wside">${wb('home', 'Hjem', 'home')}
+        <div class="sec">${ic('chev')} Biblioteker</div>${wb('movies', 'Filmer', 'film')}${wb('shows', 'Serier', 'tv')}
+        <div class="sec">Oppdag</div>${wb('foryou', 'For deg', 'wand')}${wb('genres', 'Sjangre', 'bookmark')}
+        <div class="sec">Mitt</div>${wb('favorites', 'Favoritter', 'heart')}${wb('downloads', 'Nedlastinger', 'down', '<span class="count">2</span>')}
+        <div class="bottom">${wb('settings', 'Administrasjon', 'gear')}<button><span class="avatar" style="width:1.7em;height:1.7em">S</span><span>sebastian</span></button></div></div>`;
+  }
   if (d.nav === 'top') {
     const logo = `<div class="logo">${shieldMini(d.tv ? 34 : 22)}<span>Skjold</span></div>`;
     const tvStyle = d.tv ? 'justify-content:center;' : '';
@@ -513,6 +662,7 @@ function navFor(d) {
 function shieldMini(s) { return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 6 9v13c0 11.6 7.6 20.6 18 23 10.4-2.4 18-11.4 18-23V9L24 3Z" fill="#FFB340"/><path d="M20 16.5v15l12-7.5-12-7.5Z" fill="#111"/></svg>`; }
 
 function contentStart(d) {
+  if (d.nav === 'webshell') return 8;
   if (d.nav === 'top') return d.tv ? 130 : 64;
   if (d.os === 'ios' && d.w < 500) return 54;
   if (d.os === 'android' && d.w < 500) return 40;
@@ -521,13 +671,14 @@ function contentStart(d) {
 }
 function bottomPad(d) { return d.nav === 'bottom' ? 110 : 40; }
 function wrap(d, inner, { flush = false } = {}) {
-  const left = d.nav === 'sidebar' && !isLG(d) ? sidebarW(d) : 0;
-  return `<div class="scroll" style="left:${left}px;"><div style="padding:${flush ? 0 : contentStart(d)}px 0 ${bottomPad(d)}px">${inner}</div></div>`;
+  const left = (d.nav === 'sidebar' && !isLG(d)) || d.nav === 'webshell' ? sidebarW(d) : 0;
+  return `<div class="scroll" style="left:${left}px;${d.nav === 'webshell' ? 'top:60px;' : ''}"><div style="padding:${flush ? 0 : contentStart(d)}px 0 ${bottomPad(d)}px">${inner}</div></div>`;
 }
 const gut = (d, html, extra = '') => `<div style="padding:0 ${d.gut}px 0 ${padL(d)}px;${extra}">${html}</div>`;
 
 /* ---------- Screens ---------- */
 function home(d) {
+  if (d.os === 'web') return webHome(d);
   const { pw, tw } = sizes(d);
   const f = [M[0], S, M[4]][st.heroI % 3];
   const compact = d.w < 500;
@@ -553,6 +704,7 @@ function home(d) {
 }
 
 function library(d, type) {
+  if (d.os === 'web') return webLibrary(d, type);
   const { pw } = sizes(d);
   const items = type === 'shows' ? [S, S2, S3, S, S2, S3, S, S2] : [...M, ...M.slice(0, 5)];
   const chips = ['Alle', ...(type === 'shows' ? ['Krim', 'Drama', 'Mysterie'] : ['Drama', 'Thriller', 'Komedie', 'Dokumentar'])].map((c, i) => `<span class="pill chip ${i === 0 ? 'on' : ''}" style="${i === 0 && !isLG(d) ? 'background:var(--a-fg);color:#111;' : ''}font-size:.8em;padding:.5em .9em;border-radius:999px;text-transform:none;letter-spacing:0">${c}</span>`).join('');
@@ -561,6 +713,8 @@ function library(d, type) {
 }
 
 function detail(d) {
+  if (d.os === 'web') return webDetail(d);
+  if (d.os === 'ios') return iosDetail(d);
   const it = S;
   const compact = d.w < 500;
   const { tw } = sizes(d);
@@ -602,6 +756,7 @@ function identify(d) {
 }
 
 function player(d) {
+  if (d.os === 'ios') return iosPlayer(d);
   const t = st.t, inIntro = t >= INTRO[0] && t < INTRO[1], inCredits = t >= CREDITS[0];
   const pad = d.tv ? 80 : d.w < 500 ? 18 : 36;
   const lineI = Math.floor(t / 4) % 4;
@@ -701,6 +856,121 @@ function loginScreen(d) {
     <button class="btn ob-cta" data-f data-act="obLogin">Logg inn</button>
     <p class="ob-foot">Glemt passordet? Spør administratoren av serveren.</p>
   </div></div>`;
+}
+
+/* ---------- Web (Plex/Silo blend) ---------- */
+function webRows(d) {
+  const { pw, tw } = sizes(d);
+  const cw = [[S, .42, 'Vinterhavn', 'Sesong 1 Episode 3 • Under overflaten<br>30 min igjen'], [M[1], .7, 'Den siste fergen', '2023<br>31 min igjen'], [M[6], .15, 'Vardø 1621', '2022<br>1 t 51 min igjen']];
+  return [
+    shelf('Fortsett å se', cw.map(([it, p, a, b]) => card({ ...it, badges: it.badges }, d, 'thumb', tw, { p, cap: `${a}<small>${b}</small>` })).join(''), d),
+    shelf('Nylig lagt til – Filmer', M.map((it) => card(it, d, 'poster', pw, { played: it.id === 'm4' })).join(''), d),
+    shelf('Fordi du så Vinterhavn', [S2, M[1], S3, M[6], M[4], M[2]].map((it) => card(it, d, 'poster', pw)).join(''), d),
+  ].join('');
+}
+function webHome(d) {
+  const f = [M[0], S, M[4]][st.heroI % 3];
+  const hero = `<div class="hero" style="height:380px;border-radius:16px;padding:0 40px 38px"><div class="art">${art(f, 'thumb')}</div>
+    <div class="txt" style="max-width:560px"><span style="color:var(--a-accent);font-weight:700;letter-spacing:.16em;font-size:.75em">${f.eps ? 'NY SESONG' : 'FILM I FOKUS'}</span>
+      <h2 style="font-size:54px">${f.t}</h2><div class="meta"><span>${f.y}</span><span class="muted">·</span><span>★ ${String(f.r).replace('.', ',')}</span><span class="muted">·</span><span class="muted">${f.g.join(', ')}</span></div>
+      <div class="actions"><button class="wbtn" data-play="${f.id}">${ic('play')} Spill av</button><button class="wbtn ghost" data-open="${f.id}">Mer info</button></div></div>
+    <div class="dots">${[0, 1, 2].map((i) => `<i class="${i === st.heroI % 3 ? 'on' : ''}"></i>`).join('')}</div></div>`;
+  const banner = `<div class="wbanner"><span class="wbi">${ic('wand')}</span><div><b>Finn noe nytt å se</b><small>Anbefalinger basert på det du har sett.</small></div><button class="wbcta" data-nav="home">Åpne For deg</button><button class="wbx" aria-label="Lukk">${ic('x')}</button></div>`;
+  return wrap(d, gut(d, hero + banner + webRows(d), 'display:grid;gap:30px;padding-top:16px'));
+}
+function webLibrary(d, type) {
+  const { pw } = sizes(d);
+  const tab = st.wtab || 'rec';
+  const items = type === 'shows' ? [S, S2, S3, S, S2, S3, S, S2, S3, S2] : [...M, ...M.slice(0, 5)];
+  const head = `<div class="wlh"><div><h1>${type === 'shows' ? 'Serier' : 'Filmer'}</h1><small>Hjemme</small></div><span class="muted">${ic('more', 'style="transform:rotate(90deg)"')}</span>
+    <nav class="wtabs">${[['rec', 'Anbefalt'], ['lib', 'Bibliotek'], ['cat', 'Kategorier']].map(([k, l]) => `<button data-wtab="${k}" class="${tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav>
+    <div class="wslider"><i></i>${ic('film')}</div></div>`;
+  let body;
+  if (tab === 'lib') body = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(${pw}px,1fr));gap:22px 16px">${items.map((it, i) => card(it, d, 'poster', pw, { played: i === 3 })).join('')}</div>`;
+  else if (tab === 'cat') body = `<div style="display:grid;grid-template-columns:repeat(4,1fr);gap:14px">${['Drama', 'Krim', 'Thriller', 'Komedie', 'Dokumentar', 'Eventyr', 'Sci-fi', 'Historisk'].map((g, i) => `<button class="wgenre" data-wtab="lib">${art({ ...M[i % M.length] }, 'thumb')}<span>${g}<small>${12 + i * 7} titler</small></span></button>`).join('')}</div>`;
+  else body = `<div style="display:grid;gap:28px">${shelf(type === 'shows' ? 'Neste episode' : 'Fortsett å se', items.slice(0, 6).map((it) => card(it, d, 'poster', pw)).join(''), d)}${shelf('Start å se', items.slice(2, 9).map((it) => card(it, d, 'poster', pw)).join(''), d)}${shelf('Høyest rangert', items.slice(1, 8).reverse().map((it) => card(it, d, 'poster', pw)).join(''), d)}</div>`;
+  return wrap(d, gut(d, head + body));
+}
+function webDetail(d) {
+  const it = S;
+  const menu = st.menu ? `<div class="menu glass" style="left:${d.gut + 290 + 46 + 380}px;top:250px;position:absolute">
+      <button data-act="identify">${ic('wand')} Fiks treff</button><button data-act="noop">${ic('edit')} Rediger metadata</button><button data-act="noop">${ic('refresh')} Oppdater metadata</button><hr><button data-act="noop">${ic('clock')} Rediger intro og rulletekst</button></div>` : '';
+  const eps = it.eps.map((e) => `<button class="ep" data-play="s1" style="grid-template-columns:220px 1fr;padding:.5em 0"><div class="art">${art({ ...it, h: it.h + e.n * 14 }, 'thumb')}${e.p > 0 && e.p < 1 ? `<div class="prog"><i style="width:${e.p * 100}%"></i></div>` : ''}</div><div><h4>${e.n}. ${e.t}</h4><div class="muted" style="font-size:.8em;margin-bottom:.35em">${e.min} min</div><p>${e.ov}</p></div></button>`).join('');
+  const cast = shelf('Skuespillere og team', CAST.map(([role, name], i) => `<button class="card cast" style="width:150px;text-align:center"><div class="art" style="aspect-ratio:1;background:hsl(${30 + i * 50},35%,30%);font-size:44px">${name.split(' ').map((x) => x[0]).join('')}</div><div class="cap">${name}<small>${role}</small></div></button>`).join(''), d);
+  return `<div class="wbg"><div>${art(it, 'thumb')}</div></div>` + wrap(d, gut(d, `<div class="wdet">
+      <div><div class="wpost"><div class="art">${art(it, 'poster', 1.3)}<span class="cnt">3</span></div><div class="capbar">Neste – S1 · E3</div></div></div>
+      <div><h1>${it.t}</h1><div class="sub">Sesong 1</div>
+        <div class="meta" style="gap:1em;margin-bottom:.9em"><span>2022</span><span>2 sesonger</span><span class="agebox">15</span><span class="wchip">★ 8,4 TMDB</span></div>
+        <div style="display:flex;gap:34px;align-items:center;margin:1.3em 0"><button class="wbtn" data-play="s1" style="font-size:1.05em">${ic('play')} Neste episode <span style="opacity:.6">S1 · E3</span></button>
+          <div class="wicons">${ic('heart')}${ic('check')}${ic('down')}${ic('edit')}${ic('share')}<button data-act="menu" aria-label="Mer">${ic('more')}</button></div></div>
+        <p class="overview" style="color:#fff;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden">${it.ov}</p><span class="amber" style="font-weight:600">Mer ⌄</span>
+        <dl class="wtech"><dt>Skapt av</dt><dd>Kari Strand</dd><dt>Status</dt><dd>Pågående</dd><dt>Studio</dt><dd>NRK Drama</dd><dt>Første episode</dt><dd>12. januar 2022</dd></dl>
+      </div></div>
+      <div style="display:grid;gap:30px;margin-top:40px">${cast}<section><h3 style="font-size:1.3em;margin:0 0 .6em">5 episoder <span class="muted" style="font-size:.7em;font-weight:500">Sesong 1</span></h3>${eps}</section></div>`, 'position:relative') + menu);
+}
+
+/* ---------- iPhone / iPad (Plex-inspired detail + player) ---------- */
+function iosDetail(d) {
+  const it = S, compact = d.w < 500;
+  const H = compact ? 330 : 560;
+  const top = compact ? 200 : 150;
+  const sheet = st.sheet === 'iseasons' ? `<div class="isheetbg" data-act="isClose"><div class="isheet"><div class="grab"></div><h3>${it.t}</h3>
+      ${[1, 2].map((n) => `<button class="isrow" data-act="isClose"><div class="art">${art({ ...it, h: it.h + n * 40, t: 'S' + n, y: '' }, 'poster', .4)}</div><div style="flex:1">Sesong ${n}<small>${n === 1 ? 5 : 6} episoder</small></div>${n === 1 ? `<span class="amber">${ic('check')}</span>` : ''}</button>`).join('')}
+      </div></div>` : '';
+  const menu = st.menu ? `<div class="menu glass" style="left:${compact ? 140 : 520}px;top:${top + (compact ? 330 : 300)}px">
+      <button data-act="identify">${ic('wand')} Fiks treff</button><button data-act="noop">${ic('edit')} Rediger metadata</button><button data-act="noop">${ic('refresh')} Oppdater metadata</button><hr><button data-act="noop">${ic('clock')} Rediger intro og rulletekst</button></div>` : '';
+  const lab = (icon, text, act = '') => `<button class="ilab" ${act}><span class="c">${ic(icon)}</span>${text}</button>`;
+  const eps = it.eps.map((e) => `<button class="iep" data-play="s1" style="grid-template-columns:${compact ? '9.5em' : '13em'} 1fr"><div class="art">${art({ ...it, h: it.h + e.n * 14 }, 'thumb')}<span class="etab">E${e.n}</span>${e.p > 0 && e.p < 1 ? `<div class="prog"><i style="width:${e.p * 100}%"></i></div>` : ''}${e.p === 1 ? `<span class="played">${ic('check')}</span>` : ''}</div><div><h4>${e.t}</h4><div class="dt">${12 + e.n * 7}. jan. 2022 · ${e.min}m</div><p>${e.ov}</p></div></button>`).join('');
+  const castSize = compact ? 92 : 150;
+  const cast = `<section class="shelf"><h3 style="font-size:1.45em">Rolleliste og stab ›</h3><div class="row">${CAST.map(([role, name], i) => `<button class="card cast" style="width:${castSize}px;text-align:center"><div class="art" style="aspect-ratio:1;background:hsl(${30 + i * 50},35%,30%);font-size:${castSize / 3.2}px">${name.split(' ').map((x) => x[0]).join('')}</div><div class="cap">${name}<small>${role}</small></div></button>`).join('')}</div></section>`;
+  const pad = compact ? 22 : 56;
+  return `<div class="idp" style="background:linear-gradient(135deg, hsl(${it.h},50%,20%), hsl(${it.h},45%,12%) 55%, #0b0b0f)">
+    <div class="idart ${compact ? 'full' : ''}" style="width:${compact ? '100%' : '72%'};height:${H}px"><div>${art(it, 'thumb')}</div></div>
+    <div style="position:relative;padding:${top}px ${pad}px 60px ${d.nav === 'sidebar' ? padL(d) + 24 : pad}px;display:grid;gap:${compact ? 14 : 18}px;max-width:${compact ? 'none' : '880px'}">
+      <div class="ilogo" style="font-size:${compact ? 46 : 76}px">${it.t}</div>
+      <button class="isw" data-act="iseasons" style="font-size:${compact ? 22 : 30}px">Sesong 1 ${ic('chev')}</button>
+      <div class="meta" style="gap:1em;font-size:1.05em;font-weight:500"><span>2022</span><span>2 sesonger</span><span class="iage">15</span>${(it.badges || []).map((b) => `<span class="pill">${b}</span>`).join('')}</div>
+      <div class="meta" style="gap:.5em;font-weight:600"><span class="tmdb">TMDB</span>8,4</div>
+      <div style="display:flex;${compact ? 'flex-direction:column;align-items:stretch' : 'align-items:flex-start'};gap:${compact ? 18 : 26}px;margin-top:8px">
+        <button class="iplay" data-play="s1" style="${compact ? '' : 'width:300px'}">${ic('play')} Fortsett S1:E3</button>
+        <div style="display:flex;justify-content:space-between;gap:${compact ? 0 : 10}px">${lab('heart', 'Favoritt')}${lab('check', 'Merk som sett')}${lab('down', 'Last ned sesongen', 'data-nav="downloads"')}${lab('more', 'Mer', 'data-act="menu"')}</div>
+      </div>
+      <p style="font-size:${compact ? 1 : 1.2}em;margin:${compact ? 10 : 16}px 0 0;line-height:1.45">${it.ov}</p>
+      <div style="font-weight:600;color:rgba(255,255,255,.6)">Skapt av Kari Strand</div>
+      ${cast}
+      <section><h3 style="font-size:1.45em;margin:.4em 0 .2em">5 episoder</h3>${eps}</section>
+    </div>${menu}${sheet}</div>`;
+}
+function iosPlayer(d) {
+  const t = st.t, inIntro = t >= INTRO[0] && t < INTRO[1], inCredits = t >= CREDITS[0];
+  const compact = d.w < 500, pad = compact ? 20 : 40;
+  const lineI = Math.floor(t / 4) % 4;
+  const showSub = st.sub !== 'off' && !inIntro && !inCredits && t > 2;
+  const subLang = st.sub === 'eng' ? 'eng' : 'nor';
+  const pill = inIntro ? `<button class="ipill" data-act="skipIntro" style="right:${pad}px;bottom:${compact ? 170 : 200}px">Hopp over intro</button>`
+    : inCredits ? `<button class="ipill" data-act="nextEp" style="right:${pad}px;bottom:${compact ? 170 : 200}px">Neste episode om ${Math.max(0, st.countdown)}</button>` : '';
+  const frac = t / st.dur;
+  const panel = st.panel ? `<div class="trackpanel" style="right:${pad}px;bottom:${compact ? 210 : 240}px;width:${compact ? d.w - pad * 2 : 640}px;${compact ? 'grid-template-columns:1fr 1fr' : ''}">
+      <div><h5>Undertekster</h5>${[['off', 'Av'], ['nor', 'Norsk'], ['eng', 'Engelsk (SDH)']].map(([k, l]) => `<button class="${st.sub === k ? 'on' : ''}" data-sub="${k}">${st.sub === k ? ic('check') : '<span style="width:1.15em"></span>'}${l}</button>`).join('')}
+        <div class="offset"><span class="muted">Forsinkelse</span><button data-off="-0.1">−0,1</button><b style="min-width:3.2em;text-align:center">${st.offset >= 0 ? '+' : ''}${st.offset.toFixed(1).replace('.', ',')} s</b><button data-off="0.1">+0,1</button></div></div>
+      <div><h5>Lyd</h5><button class="on">${ic('check')}Norsk · E-AC3 5.1</button><button><span style="width:1.15em"></span>Engelsk · AAC 2.0</button></div>
+      ${compact ? '' : `<div><h5>Kvalitet</h5>${['Auto', 'Original (4K HDR)', '1080p (8 Mbps)', '720p (3 Mbps)'].map((q) => `<button class="${st.quality === q ? 'on' : ''}" data-q="${q}">${st.quality === q ? ic('check') : '<span style="width:1.15em"></span>'}${q}</button>`).join('')}</div>`}</div>` : '';
+  return `<div class="ipl">
+    <div class="vid">${art({ ...S, h: inIntro ? 260 : inCredits ? 20 : S.h + 8 }, 'thumb')}
+      ${inIntro ? `<div style="position:absolute;inset:0;display:grid;place-items:center;font-family:Georgia,serif;font-weight:700;letter-spacing:.06em;font-size:${compact ? 30 : 64}px">VINTERHAVN</div>` : ''}
+      ${inCredits ? `<div style="position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:rgba(255,255,255,.75);letter-spacing:.12em;font-size:${compact ? 12 : 18}px">CO-EXECUTIVE PRODUCER<br><b style="color:#fff;font-size:1.4em">KARI STRAND</b></div>` : ''}
+      ${showSub ? `<div class="subline" style="bottom:8%;font-size:${compact ? 15 : 24}px">${SUBS[subLang][lineI]}</div>` : ''}</div>
+    <div class="top" style="padding:${compact ? 60 : 30}px ${pad}px 0"><div><b>${S.eps[2].t}</b><small>S1 • E3 • Vinterhavn • 51 minutter</small></div>
+      <div class="icons">${ic('airplay')}${ic('pip')}<button data-act="closePlayer" aria-label="Lukk">${ic('x')}</button></div></div>
+    <div class="mid"><button class="rb" data-act="r10" style="width:${compact ? 50 : 62}px;height:${compact ? 50 : 62}px" aria-label="Til start">${ic('prev')}</button>
+      <button class="rb" data-act="toggle" style="width:${compact ? 66 : 80}px;height:${compact ? 66 : 80}px;font-size:1.5em" aria-label="Spill/pause">${ic(st.playing ? 'pause' : 'play')}</button>
+      <button class="rb" data-act="nextEp" style="width:${compact ? 50 : 62}px;height:${compact ? 50 : 62}px" aria-label="Neste episode">${ic('next')}</button></div>
+    ${pill}${panel}
+    <div class="bot" style="padding:0 ${pad}px ${compact ? 36 : 22}px">
+      <div class="tools"><button data-act="panel" aria-label="Undertekster">${ic('cc')}</button><button data-act="panel" aria-label="Innstillinger">${ic('gear')}</button></div>
+      <div class="scrub"><span>${fmt(t)}</span><div class="track" data-seek><i style="width:${frac * 100}%"></i><b style="left:${frac * 100}%"></b></div><span>-${fmt(st.dur - t)}</span></div>
+      <div class="chev"><button data-act="closePlayer" aria-label="Lukk spilleren">${ic('chev')}</button></div>
+    </div></div>`;
 }
 
 function screenView(d) {
@@ -832,7 +1102,7 @@ document.addEventListener('keydown', (e) => {
 
 /* ---------- Actions ---------- */
 function go(screen) {
-  st.screen = screen; st.menu = false; st.panel = false; st.err = null; focusIdx = 0;
+  st.screen = screen; st.menu = false; st.panel = false; st.err = null; st.sheet = null; focusIdx = 0;
   if (screen === 'player') { st.t = 4; st.playing = true; st.countdown = 10; }
   if (screen === 'player' && DEVICES[st.dev].tv) focusIdx = 1;
   render();
@@ -842,11 +1112,12 @@ scaler.addEventListener('click', (e) => {
   if (!el) { if (st.menu) { st.menu = false; render(); } return; }
   const ds = el.dataset;
   if (DEVICES[st.dev].tv) { const i = focusables().indexOf(el); if (i >= 0) focusIdx = i; }
-  if (ds.nav) return go(ds.nav === 'shows' && st.screen === 'detail' ? 'shows' : ds.nav);
+  if (ds.nav) { const map = { foryou: 'home', genres: 'movies', favorites: 'movies' }; if (ds.nav === 'genres') st.wtab = 'cat'; if (ds.nav === 'favorites') st.wtab = 'lib'; return go(map[ds.nav] || ds.nav); }
   if (ds.open) { st.item = ds.open; return go(byId(ds.open).eps ? 'detail' : 'detail'); }
   if (ds.play) return go('player');
   if (ds.pick !== undefined) { st.pick = +ds.pick; return render(); }
   if (ds.proto) { st.proto = ds.proto; return render(); }
+  if (ds.wtab) { st.wtab = ds.wtab; return render(); }
   if (ds.bind) return;
   if (ds.sub) { st.sub = ds.sub; return render(); }
   if (ds.q) { st.quality = ds.q; return render(); }
@@ -866,6 +1137,8 @@ scaler.addEventListener('click', (e) => {
     case 'identifySub': st.panel = false; return render();
     case 'noop': st.menu = false; st._keepScroll = true; return render();
     case 'obAdv': st.adv = !st.adv; return render();
+    case 'iseasons': st.sheet = 'iseasons'; st._keepScroll = true; return render();
+    case 'isClose': st.sheet = null; return render();
     case 'obFound': st.addr = '192.168.1.50'; st.err = null; return go('login');
     case 'obContinue':
       if (!st.addr.trim()) { st.err = 'Skriv inn en serveradresse.'; return render(); }
