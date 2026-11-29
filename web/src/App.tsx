@@ -1,10 +1,11 @@
 import { lazy, Suspense, useEffect } from 'react';
-import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
+import { BrowserRouter, Link, Route, Routes, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './auth/AuthContext';
 import { AppShell } from './components/AppShell';
 import { EmptyState, PageLoader } from './components/Feedback';
 import { ToastProvider } from './components/Toast';
-import { LoginPage, SetupPage, UnreachablePage } from './pages/AuthPages';
+import { AppAuthPage, AuthCallbackPage, LoginPage, SetupPage, UnreachablePage } from './pages/AuthPages';
+import { LinkDevicePage } from './pages/LinkDevicePage';
 import { DetailPage } from './pages/detail/DetailPage';
 import { DownloadsPage } from './pages/DownloadsPage';
 import { HomePage } from './pages/HomePage';
@@ -21,10 +22,14 @@ const SubtitleEditorPage = lazy(() => import('./pages/SubtitleEditorPage').then(
 
 function Gate() {
   const { status } = useAuth();
+  const { pathname } = useLocation();
   useEffect(() => installSpatialNav(), []);
 
   if (status === 'loading') return <PageLoader />;
   if (status === 'unreachable') return <UnreachablePage />;
+  // Browser sign-in for apps and the return from «Logg inn med Skjold» work signed in or not.
+  if (pathname === '/auth/app') return <AppAuthPage />;
+  if (pathname === '/auth/callback') return <AuthCallbackPage />;
   if (status === 'setup') return <SetupPage />;
   if (status === 'login') return <LoginPage />;
 
@@ -42,6 +47,7 @@ function Gate() {
           <Route path="search" element={<SearchPage />} />
           <Route path="downloads" element={<DownloadsPage />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="link" element={<LinkDevicePage />} />
           <Route path="item/:id" element={<DetailPage />} />
           <Route path="person/:id" element={<PersonPage />} />
           <Route path="subtitles/:id/edit" element={<SubtitleEditorPage />} />

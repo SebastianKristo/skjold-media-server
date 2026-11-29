@@ -10,7 +10,8 @@ Send `Authorization: Bearer <token>` on every request. For URLs consumed by play
 `<video>` / AVPlayer / ExoPlayer, append `?token=<token>` (or `&token=`) instead – the server accepts both.
 All URLs returned by the server (`posterUrl`, `url`, ...) are **relative** paths (`/api/...`) that do
 NOT contain the token – the client prefixes the base URL and appends `token` (with `&` if the URL already has a `?`).
-Public (no token needed): `/api/system/info`, `/api/setup`, `/api/auth/login`, `/api/images/*`, `/api/hls/*`
+Public (no token needed): `/api/system/info`, `/api/setup`, `/api/auth/login`, `/api/images/*`, `/api/hls/*`, plus the passwordless
+sign-in endpoints listed under «Innlogging uten passord (v2)»
 (the HLS session id is an unguessable capability, so AVPlayer/ExoPlayer need no headers).
 
 | Method | Path | Body | Response |
@@ -235,7 +236,11 @@ with `/api/playback/progress` when back online (queue offline progress events).
 ## Innlogging uten passord (v2)
 
 `GET /api/system/info` gets `auth: { passkeys: boolean, deviceLogin: boolean, skjoldId: { enabled: boolean, label: string } }`
-and `engine: { mode: "builtin" | "jellyfin", version: string | null }`.
+and `engine: { mode: "builtin" | "jellyfin", version: string | null }`. `skjoldId.enabled` is true only when the admin has set
+both issuer and client ID – clients hide «Logg inn med Skjold» otherwise.
+Public (no token): `device/start`, `device/poll`, `device/qr.svg`, `passkey/login/*`, `skjold/start`, `skjold/callback`, `exchange`.
+Abuse limits (in memory, per IP unless noted): 20 code starts / 10 min and max 5 pending codes per IP; 20 wrong codes / 10 min per
+approving user; 10 failed passkey verifications / 5 min; 20 failed exchanges / 5 min. Over the limit → `429 { error }`.
 
 ### Logg inn med kode / QR (TV, ny telefon, nettleser)
 Like Jellyfin Quick Connect / Netflix TV sign-in. The *new* device shows a code + QR, an already signed-in device approves.
@@ -243,40 +248,79 @@ Like Jellyfin Quick Connect / Netflix TV sign-in. The *new* device shows a code 
 | Method | Path | Auth | Body / response |
 |---|---|---|---|
 | POST | `/api/auth/device/start` | public | `{ deviceName, deviceType }` → `{ code: "K7Q4MX", displayCode: "K7Q-4MX", qrUrl: "<base>/link?code=K7Q4MX", pollToken, interval: 2, expiresAt }` (code: 6 chars from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, valid 10 min) |
-| GET | `/api/auth/device/poll?pollToken=` | public | `{ status: "pending" \| "approved" \| "denied" \| "expired", token?, user? }` (token returned once) |
-| GET | `/api/auth/device/:code` | user | `{ code, deviceName, deviceType, createdAt, ip }` – shown on the approving device |
-| POST | `/api/auth/device/:code/approve` · `/deny` | user | `{ ok: true }` – the new device signs in as the approving user |
+| GET | `/api/auth/device/poll?pollToken=` | public | `{ status: "pending" \| "approved" \| "denied" \| "expired", token?, user? }` – `approved` carries `token` + `user` **once**; later polls (and unknown tokens) say `expired` |
+| GET | `/api/auth/device/qr.svg?code=` | public | SVG QR code of `qrUrl` for clients that can't draw QR codes themselves |
+| GET | `/api/auth/device/:code` | user | `{ code, displayCode, deviceName, deviceType, createdAt, expiresAt, ip, status }` – shown on the approving device (`:code` accepts `K7Q-4MX`, any case) |
+| POST | `/api/auth/device/:code/approve` · `/deny` | user | `{ ok: true }` – the new device signs in as the approving user. 404 = unknown/expired, 409 = already handled |
 
-Web route `/link` (optionally `/link?code=…`): enter/confirm a code. Apps: «Koble til en enhet» (scan QR or type code).
-`qrUrl` uses `remoteUrl` when set, else the request origin.
+Web route `/link` (optionally `/link?code=…`): enter/confirm a code (also in the avatar menu and under Konto). Apps: «Koble til en enhet» (scan QR or type code).
+`qrUrl` uses `remoteUrl` when set, else the request origin (`X-Forwarded-Proto`/`X-Forwarded-Host`/`CF-Visitor` respected).
 
 ### Passkeys (WebAuthn)
-RP ID = hostname the web client is served from (needs HTTPS, or `localhost`). Native apps use passkeys through the
-browser flow below (ASWebAuthenticationSession / Custom Tabs), so no associated-domains entitlement is needed per server.
+RP ID = hostname the web client is served from (needs HTTPS, or `localhost`); expected origin `https://<host>` (plus any
+`http://localhost:<port>` when the RP ID is `localhost`, for dev servers). Discoverable credentials (resident keys), so no username
+is needed. Challenges are stored server-side for 5 min and are single use. Native apps use passkeys through the browser flow below
+(ASWebAuthenticationSession / Custom Tabs), so no associated-domains entitlement is needed per server.
 
 | Method | Path | Auth | |
 |---|---|---|---|
 | POST | `/api/auth/passkey/register/options` | user | → `PublicKeyCredentialCreationOptionsJSON` |
-| POST | `/api/auth/passkey/register/verify` | user | `{ response, name }` → `Passkey` |
-| GET | `/api/auth/passkeys` | user | → `Passkey[]` = `{ id, name, createdAt, lastUsedAt }` |
+| POST | `/api/auth/passkey/register/verify` | user | `{ response, name }` → `Passkey` (empty `name` → provider name from the AAGUID, else «Passkey») |
+| GET | `/api/auth/passkeys` | user | → `Passkey[]` |
+| PATCH | `/api/auth/passkeys/:id` | user | `{ name }` → `Passkey` (rename) |
 | DELETE | `/api/auth/passkeys/:id` | user | |
 | POST | `/api/auth/passkey/login/options` | public | `{ username? }` → `{ challengeId, options: PublicKeyCredentialRequestOptionsJSON }` |
 | POST | `/api/auth/passkey/login/verify` | public | `{ challengeId, response, deviceName, deviceType }` → `AuthResponse` |
 
+`Passkey = { id, name, createdAt, lastUsedAt, backedUp: boolean /* synced passkey */, provider: string | null /* e.g. "iCloud-nøkkelring" */ }`
+
 ### Logg inn med Skjold (Skjold-ID, OIDC)
-Server-side OIDC client (authorization code + PKCE). Configured by the admin: `skjoldIdIssuer`, `skjoldIdClientId`,
-`skjoldIdClientSecret`, `skjoldIdAutoCreateUsers` (settings). Users can link their Skjold-ID in Konto.
+Server-side, generic OIDC client (authorization code + PKCE S256 + `state` + `nonce`, `openid-client`). Settings (admin, `GET/PATCH /api/settings`):
+`skjoldIdIssuer` (e.g. `https://hjem.skjold-lab.com` once it speaks OIDC), `skjoldIdClientId`, `skjoldIdClientSecret` (secret, returned masked;
+empty = public client), `skjoldIdAutoCreateUsers` (default false), `skjoldIdLabel` (default «Logg inn med Skjold»),
+`skjoldIdScopes` (default `openid profile email`). Env defaults: `SKJOLD_ID_ISSUER`, `SKJOLD_ID_CLIENT_ID`, `SKJOLD_ID_CLIENT_SECRET`.
+Users link their Skjold account under Konto; a link is `(issuer, sub) → user` (one Skjold account per user per issuer).
 
 | Method | Path | Auth | |
 |---|---|---|---|
-| GET | `/api/auth/skjold/start?redirect=<target>&link=0\|1` | public (link=1 needs `token`) | 302 → Skjold-ID authorize |
-| GET | `/api/auth/skjold/callback` | public | 302 → `<target>?code=<one-time>` (or `?error=`) |
-| POST | `/api/auth/exchange` | public | `{ code, deviceName, deviceType }` → `AuthResponse` (one-time codes live 60 s) |
+| GET | `/api/auth/skjold/start?redirect=<target>&link=0\|1&format=json` | public (link=1 needs `token`) | 302 → Skjold-ID authorize; `format=json` returns `{ url }` instead (so errors can be shown inline) |
+| GET | `/api/auth/skjold/callback` | public | 302 → `<target>?code=<one-time>` (or `?error=<Norwegian message>`); link mode → `<target>?linked=1` |
+| GET | `/api/auth/skjold/link` | user | `{ linked: false }` or `{ linked: true, issuer, sub, email, name, createdAt, lastLoginAt }` |
+| DELETE | `/api/auth/skjold/link` | user | unlink |
+| GET | `/api/auth/skjold/config` | admin | `{ redirectUri, enabled, label }` – the redirect URI to register at the issuer |
+| POST | `/api/auth/skjold/test` | admin | runs discovery → `{ ok, issuer, authorizationEndpoint, tokenEndpoint }` or `502 { error }` (Norwegian) |
+
+Sign-in: an existing link → that user; no link and `skjoldIdAutoCreateUsers` → a new non-admin user (username from
+`preferred_username` / e-mail / `name`, made unique) is created and linked; otherwise the error is
+«Kontoen er ikke koblet til en bruker – logg inn og koble den under Konto». Default targets: `/` (sign-in), `/settings?tab=account` (link).
+Same-origin path targets return to the origin the flow *started* on, even when the callback runs on `remoteUrl`.
+
+**What the issuer (Skjold-ID / Skjold-hjem) must provide**
+* OIDC discovery at `<issuer>/.well-known/openid-configuration` with `issuer` equal to the configured value (trailing `/` ignored),
+  `authorization_endpoint`, `token_endpoint`, `jwks_uri`, `code_challenge_methods_supported: ["S256"]`.
+* Authorization code flow with PKCE (S256), `state` and `nonce` echoed; signed ID token (RS256/ES256/EdDSA via JWKS) with
+  `iss`, `aud` = client ID, `exp`, `iat`, `nonce`, a stable `sub`, and preferably `email`, `name`, `preferred_username`.
+* Client authentication `client_secret_post` (confidential) or `none` (public client, PKCE only).
+* Registered redirect URI: **`<server>/api/auth/skjold/callback`**, where `<server>` is the «Ekstern adresse» (`remoteUrl`) when set,
+  else the address the browser used. The admin page shows the exact value with a copy button.
+* Errors are reported back as `?error=access_denied` etc. (shown as «Innloggingen ble avbrutt»). If discovery fails, sign-in shows
+  «Fikk ikke kontakt med Skjold-ID (…)» and the admin «Test tilkobling» explains why.
+
+### One-time exchange codes
+| Method | Path | Auth | |
+|---|---|---|---|
+| POST | `/api/auth/exchange` | public | `{ code, deviceName, deviceType }` → `AuthResponse` (codes live 60 s and are single use; trying an expired code also deletes it) |
+| POST | `/api/auth/exchange/new` | user | → `{ code, expiresAt }` – mints a code for the signed-in user (used by the web for the app flow) |
 
 ### App sign-in through the browser (passkey or Skjold-ID)
 Apps open `<server>/auth/app?redirect=skjold://auth&deviceName=…` in ASWebAuthenticationSession (Apple) or a Custom Tab
-(Android). The web page offers passkey / Skjold-ID / password, then redirects to `skjold://auth?code=<one-time>`;
-the app calls `POST /api/auth/exchange`. Allowed redirect targets: `skjold://…` and same-origin paths.
+(Android). The web page offers passkey / Skjold-ID / password (or «Fortsett som <bruker>» when the browser is already signed in),
+then redirects to `skjold://auth?code=<one-time>`; the app calls `POST /api/auth/exchange`. The temporary browser session is
+revoked again. Cancel (back button) → `skjold://auth?error=cancelled`. Allowed redirect targets: `skjold://…` and same-origin
+paths (or absolute URLs on the request origin / `remoteUrl`). The web's own Skjold-ID return page is `/auth/callback?code=…&next=/`.
+
+### Tables (created at startup by `server/src/passwordless/core.ts`)
+`device_logins`, `exchange_codes` (sha256 of the code), `passkeys`, `webauthn_challenges`, `oidc_states`, `skjold_id_links`.
 
 ## Medie-motor og plugins (admin)
 

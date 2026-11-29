@@ -16,6 +16,8 @@ export interface SystemInfo {
   remoteUrl: string | null;
   /** Request reached the server via Cloudflare / the internet. */
   isRemote?: boolean;
+  /** Passwordless sign-in options (API v2). */
+  auth?: { passkeys: boolean; deviceLogin: boolean; skjoldId: { enabled: boolean; label: string } };
 }
 
 export type SubtitleMode = 'off' | 'auto' | 'always' | 'forcedOnly';

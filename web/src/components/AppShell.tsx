@@ -133,6 +133,7 @@ function TopBar({ onToggleSidebar, sidebarOpen }: { onToggleSidebar: () => void;
           items={[
             { label: 'Innstillinger', icon: 'settings', onSelect: () => navigate('/settings') },
             { label: 'Konto', icon: 'user', onSelect: () => navigate('/settings?tab=account') },
+            { label: 'Koble til en enhet', icon: 'link', onSelect: () => navigate('/link') },
             'separator',
             { label: 'Logg ut', icon: 'logout', danger: true, onSelect: () => void logout() },
           ]}

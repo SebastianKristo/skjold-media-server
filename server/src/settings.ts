@@ -21,6 +21,14 @@ export interface Settings {
   skjoldIdAutoCreateUsers: boolean;
   skjoldIdLabel: string;
   skjoldIdScopes: string;
+  // Medie-motor (see engine/) – env vars give the defaults, values saved from the admin UI win.
+  engineMode: 'builtin' | 'jellyfin';
+  jellyfinManaged: boolean; // true = Skjold runs Jellyfin as a child process on 127.0.0.1
+  jellyfinUrl: string; // external Jellyfin
+  jellyfinApiKey: string; // external Jellyfin API key
+  jellyfinManagedApiKey: string; // created automatically for the managed Jellyfin
+  jellyfinAdminPassword: string; // random password of the managed Jellyfin's "skjold-admin" user
+  jellyfinMigratedAt: string; // when builtin libraries / watch state were moved to Jellyfin
 }
 
 const defaults: Settings = {
@@ -42,9 +50,17 @@ const defaults: Settings = {
   skjoldIdAutoCreateUsers: false,
   skjoldIdLabel: 'Logg inn med Skjold',
   skjoldIdScopes: 'openid profile email',
+  engineMode: process.env.SKJOLD_ENGINE === 'jellyfin' ? 'jellyfin' : 'builtin',
+  jellyfinManaged: !process.env.SKJOLD_JELLYFIN_URL,
+  jellyfinUrl: process.env.SKJOLD_JELLYFIN_URL ?? '',
+  jellyfinApiKey: process.env.SKJOLD_JELLYFIN_API_KEY ?? '',
+  jellyfinManagedApiKey: '',
+  jellyfinAdminPassword: '',
+  jellyfinMigratedAt: '',
 };
 
-const SECRET_KEYS: (keyof Settings)[] = ['tmdbApiKey', 'openSubtitlesApiKey', 'openSubtitlesPassword', 'skjoldIdClientSecret'];
+const SECRET_KEYS: (keyof Settings)[] = ['tmdbApiKey', 'openSubtitlesApiKey', 'openSubtitlesPassword', 'skjoldIdClientSecret',
+  'jellyfinApiKey', 'jellyfinManagedApiKey', 'jellyfinAdminPassword'];
 let cache: Settings | null = null;
 
 export function getSettings(): Settings {

@@ -4,6 +4,7 @@ import type { HwAccel, ServerSettings } from '../../api/types';
 import { ErrorState, PageLoader, Spinner } from '../../components/Feedback';
 import { useToast } from '../../components/Toast';
 import { errorMessage, useAsync } from '../../utils/hooks';
+import { SkjoldIdServerSettings } from './PasswordlessSettings';
 import { Toggle } from './PlaybackSettings';
 
 const HW: { id: HwAccel; label: string }[] = [
@@ -126,6 +127,8 @@ export function ServerSettingsPanel() {
           <Toggle checked={form.segmentDetection} onChange={(v) => set('segmentDetection', v)} label="Gjenkjenn intro og rulletekst" />
         </div>
       </div>
+
+      <SkjoldIdServerSettings />
     </form>
   );
 }

@@ -1,0 +1,195 @@
+/** Item fetching helpers on top of the Jellyfin API (per-user, via API key + explicit userId). */
+import { all, get } from '../../db.js';
+import { HttpError } from '../../util/misc.js';
+import { jf, type Query } from './client.js';
+import { jfUser } from './users.js';
+import {
+  DETAIL_FIELDS, LIST_FIELDS, LOCK_FROM_JF, credits, mediaSource, segment, statusOf, summary, type Dto, type Summary,
+} from './map.js';
+import './store.js';
+
+export const IMAGE_TYPES = 'Primary,Backdrop,Logo,Thumb';
+
+export interface ItemsResult {
+  Items: Dto[];
+  TotalRecordCount: number;
+}
+
+/** GET /Items for a Skjold user. */
+export async function queryItems(userId: string, q: Query): Promise<ItemsResult> {
+  const uid = await jfUser(userId);
+  return jf<ItemsResult>('GET', '/Items', {
+    query: { userId: uid, recursive: true, fields: LIST_FIELDS, enableImageTypes: IMAGE_TYPES, imageTypeLimit: 1, ...q },
+  });
+}
+
+export async function summaries(userId: string, q: Query): Promise<Summary[]> {
+  return (await queryItems(userId, q)).Items.map(summary);
+}
+
+const itemCache = new Map<string, { at: number; p: Promise<Dto> }>();
+
+/** One item with detail fields (cached for a few seconds per user). */
+export async function getDto(userId: string, id: string, opts: { fresh?: boolean; fields?: string[] } = {}): Promise<Dto> {
+  if (!/^[0-9a-f]{32}$/i.test(id.replace(/-/g, ''))) throw new HttpError(404, 'Ikke funnet');
+  const key = `${userId}:${id}:${opts.fields?.join(',') ?? ''}`;
+  const c = itemCache.get(key);
+  if (!opts.fresh && c && Date.now() - c.at < 3000) return c.p;
+  const p = (async () => {
+    const uid = await jfUser(userId);
+    return jf<Dto>('GET', `/Items/${id}`, { query: { userId: uid, fields: opts.fields ?? DETAIL_FIELDS } });
+  })();
+  itemCache.set(key, { at: Date.now(), p });
+  p.catch(() => itemCache.delete(key));
+  if (itemCache.size > 2000) itemCache.clear();
+  return p;
+}
+
+export function forgetItem(id: string) {
+  for (const k of itemCache.keys()) if (k.includes(`:${id}:`)) itemCache.delete(k);
+}
+
+/** Item that is a movie or episode (playable). */
+export async function playableDto(userId: string, id: string) {
+  const d = await getDto(userId, id);
+  if (d.Type !== 'Movie' && d.Type !== 'Episode') throw new HttpError(404, 'Ikke funnet');
+  return d;
+}
+
+export async function seasonsOf(userId: string, seriesId: string): Promise<Summary[]> {
+  const uid = await jfUser(userId);
+  const r = await jf<ItemsResult>('GET', `/Shows/${seriesId}/Seasons`, { query: { userId: uid, fields: LIST_FIELDS, enableImageTypes: IMAGE_TYPES } });
+  const s = r.Items.map(summary);
+  // Specials last, like builtin
+  return [...s.filter((x) => x.seasonNumber !== 0), ...s.filter((x) => x.seasonNumber === 0)];
+}
+
+export async function episodesOf(userId: string, seriesId: string, q: Query = {}): Promise<Dto[]> {
+  const uid = await jfUser(userId);
+  const r = await jf<ItemsResult>('GET', `/Shows/${seriesId}/Episodes`, { query: { userId: uid, fields: LIST_FIELDS, enableImageTypes: IMAGE_TYPES, ...q } });
+  return r.Items;
+}
+
+/** Episode to play when pressing Play on a show: resume → next up → first episode (null when all are watched). */
+export async function nextUpFor(userId: string, seriesId: string): Promise<Dto | null> {
+  const uid = await jfUser(userId);
+  const resume = await jf<ItemsResult>('GET', '/UserItems/Resume', {
+    query: { userId: uid, parentId: seriesId, limit: 1, fields: LIST_FIELDS, mediaTypes: 'Video', enableImageTypes: IMAGE_TYPES },
+  }).catch(() => ({ Items: [] as Dto[], TotalRecordCount: 0 }));
+  if (resume.Items[0]) return resume.Items[0];
+  const nu = await jf<ItemsResult>('GET', '/Shows/NextUp', {
+    query: { userId: uid, seriesId, limit: 1, fields: LIST_FIELDS, enableImageTypes: IMAGE_TYPES, enableRewatching: false, disableFirstEpisode: false, enableResumable: false },
+  });
+  if (nu.Items[0]) return nu.Items[0];
+  const eps = await episodesOf(userId, seriesId, { limit: 400 });
+  const regular = eps.filter((e) => e.ParentIndexNumber !== 0);
+  if (!regular.some((e) => e.UserData?.Played)) return regular[0] ?? null;
+  return regular.find((e) => !e.UserData?.Played) ?? null;
+}
+
+export async function nextEpisodeOf(userId: string, d: Dto): Promise<Dto | null> {
+  if (d.Type !== 'Episode' || !d.SeriesId) return null;
+  const eps = await episodesOf(userId, d.SeriesId, { startItemId: d.Id, limit: 2 });
+  const i = eps.findIndex((e) => e.Id === d.Id);
+  return i >= 0 ? eps[i + 1] ?? null : null;
+}
+
+// ---------- Segments (Jellyfin media segments + Skjold manual overrides) ----------
+
+export async function segmentsFor(itemId: string) {
+  if (get('SELECT item_id FROM jf_segment_overrides WHERE item_id = ?', itemId)) {
+    return all<{ id: string; type: string; start: number; end: number }>(
+      'SELECT id, type, start, "end" FROM jf_segments WHERE item_id = ? ORDER BY start',
+      itemId,
+    ).map((s) => ({ ...s, source: 'manual' as const }));
+  }
+  try {
+    const r = await jf<{ Items: Dto[] }>('GET', `/MediaSegments/${itemId}`);
+    return (r.Items ?? []).map(segment).filter((s): s is NonNullable<typeof s> => !!s).sort((a, b) => a.start - b.start);
+  } catch {
+    return [];
+  }
+}
+
+// ---------- Libraries ----------
+
+export interface VirtualFolder {
+  Name: string;
+  Locations: string[];
+  CollectionType?: string;
+  ItemId: string;
+  LibraryOptions?: Dto;
+  RefreshStatus?: string;
+  RefreshProgress?: number;
+}
+
+let vfCache: { at: number; p: Promise<VirtualFolder[]> } | null = null;
+export function virtualFolders(fresh = false): Promise<VirtualFolder[]> {
+  if (!fresh && vfCache && Date.now() - vfCache.at < 30_000) return vfCache.p;
+  const p = jf<VirtualFolder[]>('GET', '/Library/VirtualFolders');
+  vfCache = { at: Date.now(), p };
+  p.catch(() => (vfCache = null));
+  return p;
+}
+export const forgetLibraries = () => (vfCache = null);
+
+export async function libraryIdForPath(p: string | null | undefined): Promise<string | null> {
+  if (!p) return null;
+  const vfs = await virtualFolders().catch(() => []);
+  for (const v of vfs) if (v.Locations.some((l) => p === l || p.startsWith(l.endsWith('/') ? l : `${l}/`))) return v.ItemId;
+  return null;
+}
+
+// ---------- Detail ----------
+
+export async function detail(userId: string, d: Dto) {
+  const base = summary(d);
+  let seasons: Summary[] | null = null;
+  let nextUp: Summary | null = null;
+  let { cast, crew } = credits(d.People);
+  let series: Dto | null = null;
+  if (d.Type === 'Series') {
+    const [s, n] = await Promise.all([seasonsOf(userId, d.Id), nextUpFor(userId, d.Id)]);
+    seasons = s;
+    nextUp = n ? summary(n) : null;
+  } else if ((d.Type === 'Episode' || d.Type === 'Season') && d.SeriesId) {
+    series = await getDto(userId, d.SeriesId).catch(() => null);
+    if (series) {
+      const sc = credits(series.People);
+      const ids = new Set(cast.map((c) => c.personId));
+      cast = [...sc.cast.filter((c) => !ids.has(c.personId)), ...cast];
+      if (!crew.length) crew = sc.crew;
+    }
+  }
+  const playable = d.Type === 'Movie' || d.Type === 'Episode';
+  const locks = new Set<string>((d.LockedFields ?? []).map((f: string) => LOCK_FROM_JF[f]).filter(Boolean));
+  for (const r of all<{ field: string }>('SELECT field FROM jf_locks WHERE item_id = ?', d.Id)) locks.add(r.field);
+  const p = d.ProviderIds ?? {};
+  const num = (v: unknown) => (v != null && v !== '' && Number.isFinite(Number(v)) ? Number(v) : null);
+  return {
+    ...base,
+    originalTitle: d.OriginalTitle ?? null,
+    overview: d.Overview ?? (d.Type === 'Season' ? series?.Overview ?? null : null),
+    tagline: d.Taglines?.[0] ?? null,
+    premiereDate: d.PremiereDate ?? null,
+    studios: (d.Studios ?? []).map((s: Dto) => s.Name).filter(Boolean).length
+      ? (d.Studios ?? []).map((s: Dto) => s.Name)
+      : (series?.Studios ?? []).map((s: Dto) => s.Name),
+    status: statusOf(d.Status),
+    externalIds: { tmdb: num(p.Tmdb), imdb: p.Imdb ?? null, tvdb: num(p.Tvdb) },
+    cast,
+    crew,
+    mediaSources: playable ? (d.MediaSources ?? []).map((ms: Dto) => mediaSource(d.Id, ms)) : [],
+    seasons,
+    nextUp,
+    segments: playable ? await segmentsFor(d.Id) : [],
+    lockedFields: [...locks],
+    trailerUrl: d.RemoteTrailers?.[0]?.Url ?? null,
+    path: d.Path ?? null,
+    libraryId: await libraryIdForPath(d.Path),
+  };
+}
+
+export async function detailById(userId: string, id: string, fresh = false) {
+  return detail(userId, await getDto(userId, id, { fresh }));
+}

@@ -6,6 +6,7 @@ import { Icon } from '../../components/Icon';
 import { useToast } from '../../components/Toast';
 import { formatRelative } from '../../utils/format';
 import { errorMessage, useAsync } from '../../utils/hooks';
+import { PasswordlessAccountSections } from './PasswordlessSettings';
 import { Row } from './PlaybackSettings';
 
 export function AccountSettings() {
@@ -23,6 +24,7 @@ export function AccountSettings() {
         </Row>
       </div>
       <PasswordForm />
+      <PasswordlessAccountSections />
       <Devices />
       <div className="group glass-card">
         <h3 className="group__title">Server</h3>
