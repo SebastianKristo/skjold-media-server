@@ -104,6 +104,38 @@ function cachedItem(id: string | null): ItemRow | undefined {
   return row;
 }
 
+const badgeCache = new Map<string, { at: number; badges: string[] }>();
+
+/** Short quality labels for cards, e.g. ["4K", "HDR", "ATMOS"]. */
+export function qualityBadges(itemId: string): string[] {
+  const c = badgeCache.get(itemId);
+  if (c && Date.now() - c.at < 60_000) return c.badges;
+  const src = get<{ video: string | null; audio: string }>('SELECT video, audio FROM media_sources WHERE item_id = ? ORDER BY size DESC LIMIT 1', itemId);
+  const badges: string[] = [];
+  if (src) {
+    const v = json<VideoInfo | null>(src.video, null);
+    if (v) {
+      const h = v.height, w = v.width;
+      badges.push(h >= 1600 || w >= 3200 ? '4K' : h >= 900 || w >= 1800 ? '1080P' : h >= 650 || w >= 1200 ? '720P' : 'SD');
+      if (v.hdr === 'DV') badges.push('DOLBY VISION');
+      else if (v.hdr === 'HDR10') badges.push('HDR');
+      else if (v.hdr === 'HLG') badges.push('HLG');
+    }
+    const audio = json<AudioInfo[]>(src.audio, []);
+    const a = audio.find((x) => x.default) ?? audio[0];
+    if (a) {
+      if (/atmos/i.test(a.title ?? '')) badges.push('ATMOS');
+      else {
+        const name: Record<string, string> = { truehd: 'TRUEHD', eac3: 'EAC3', ac3: 'AC3', dts: 'DTS', aac: 'AAC', flac: 'FLAC', opus: 'OPUS', mp3: 'MP3' };
+        badges.push(name[a.codec] ?? a.codec.toUpperCase());
+      }
+    }
+  }
+  badgeCache.set(itemId, { at: Date.now(), badges });
+  if (badgeCache.size > 20000) badgeCache.clear();
+  return badges;
+}
+
 export function summary(item: ItemRow, userId: string) {
   const show = item.type === 'episode' || item.type === 'season' ? cachedItem(item.show_id) : undefined;
   const season = item.type === 'episode' ? cachedItem(item.season_id) : undefined;
@@ -138,6 +170,7 @@ export function summary(item: ItemRow, userId: string) {
     premiereDate: item.premiere_date,
     addedAt: item.added_at,
     overview: item.type === 'episode' ? item.overview : undefined,
+    badges: item.type === 'movie' || item.type === 'episode' ? qualityBadges(item.id) : [],
     userData: ud.userData,
   };
 }

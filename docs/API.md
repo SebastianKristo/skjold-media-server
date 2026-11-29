@@ -73,6 +73,7 @@ ItemSummary = {
   childCount: number | null, unplayedCount: number | null, // show: seasons / unplayed episodes; season: episodes / unplayed
   premiereDate: string | null, addedAt: string,
   overview?: string | null,           // episodes only (for episode lists)
+  badges: string[],                   // movies/episodes: quality labels for cards, e.g. ["4K","HDR","ATMOS"] (max ~3)
   userData: UserData
 }
 UserData = { played: boolean, position: number, /* seconds */ progress: number /* 0..1 */,
