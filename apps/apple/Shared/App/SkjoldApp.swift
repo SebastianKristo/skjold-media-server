@@ -15,7 +15,10 @@ struct SkjoldApp: App {
     init() {
         // Larger shared URL cache for API responses (artwork has its own cache in ImagePipeline).
         URLCache.shared = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 128 * 1024 * 1024)
-        #if os(iOS) || os(tvOS)
+        #if os(iOS)
+        // .playback + .moviePlayback; .longFormVideo lets AirPlay route the video to an Apple TV like the TV app does.
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback, policy: .longFormVideo)
+        #elseif os(tvOS)
         try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
         #endif
     }
@@ -59,6 +62,13 @@ struct SkjoldApp: App {
 
 #if os(iOS)
 final class SkjoldAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        // Google Cast (Default Media Receiver) – a no-op when the SDK isn't linked.
+        MainActor.assumeIsolated { CastManager.shared.configure() }
+        return true
+    }
+
     func application(_ application: UIApplication,
                      handleEventsForBackgroundURLSession identifier: String,
                      completionHandler: @escaping () -> Void) {

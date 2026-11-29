@@ -82,6 +82,9 @@ final class AppModel {
         #if !os(tvOS)
         downloads.attach(to: self)
         #endif
+        #if os(iOS)
+        CastManager.shared.attach(model: self)
+        #endif
     }
 
     // MARK: Derived
@@ -425,6 +428,13 @@ final class AppModel {
     // MARK: Playback
 
     func play(_ itemId: String, startPosition: Double? = nil, subtitleChoice: String? = nil) {
+        #if os(iOS)
+        // A Chromecast is connected: play on the TV (the phone is the remote).
+        if CastManager.shared.isConnected {
+            CastManager.shared.cast(itemId: itemId, startPosition: startPosition, subtitleChoice: subtitleChoice)
+            return
+        }
+        #endif
         let request = PlayRequest(itemId: itemId, startPosition: startPosition, subtitleChoice: subtitleChoice)
         #if os(macOS)
         pendingPlayRequest = request

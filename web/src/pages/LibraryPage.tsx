@@ -14,6 +14,8 @@ import { useShellData } from '../components/ShellData';
 import { Shelf } from '../components/Shelf';
 import { errorMessage, useDocumentTitle, useIntersection } from '../utils/hooks';
 import { recentlyAired } from './HomePage';
+import { readLocal, writeLocal } from '../utils/storage';
+import { getWebPrefs } from '../utils/webPrefs';
 
 const PAGE = 60;
 
@@ -52,10 +54,20 @@ export function LibraryPage({ libraryId, kind }: { libraryId?: string; kind?: 'm
   const [size, setSize] = usePosterSize();
 
   const explicitTab = params.get('tab') as Tab | null;
+  // Skjold Web › Generelt «Husk valgt fane»: reopen the tab last used for this library
+  const tabKey = `skjold.libTab.${libraryId ?? kind ?? 'movie'}`;
+  const remembered = getWebPrefs().rememberTab ? readLocal<Tab | null>(tabKey, null) : null;
   const tab: Tab =
-    explicitTab && TABS.some((t) => t.id === explicitTab) ? explicitTab : FILTER_KEYS.some((k) => params.has(k)) ? 'library' : 'recommended';
+    explicitTab && TABS.some((t) => t.id === explicitTab)
+      ? explicitTab
+      : FILTER_KEYS.some((k) => params.has(k))
+        ? 'library'
+        : remembered && TABS.some((t) => t.id === remembered)
+          ? remembered
+          : 'recommended';
 
   const setTab = (next: Tab) => {
+    if (getWebPrefs().rememberTab) writeLocal(tabKey, next);
     const sp = new URLSearchParams(params);
     sp.set('tab', next);
     if (next !== 'library') FILTER_KEYS.forEach((k) => sp.delete(k));

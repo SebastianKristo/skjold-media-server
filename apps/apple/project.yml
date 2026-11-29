@@ -16,6 +16,14 @@ options:
     tvOS: "17.0"
     macOS: "14.0"
 
+# Google Cast iOS Sender SDK (Chromecast). Google publishes no official Swift package; SRGSSR ships the official
+# dynamic GoogleCast.xcframework (unmodified, checksum-pinned binary target) as one. iOS target only – tvOS/macOS
+# don't link it (all Cast code is behind `#if os(iOS) && canImport(GoogleCast)` / `#if canImport(GoogleCast)`).
+packages:
+  GoogleCast:
+    url: https://github.com/SRGSSR/google-cast-sdk
+    exactVersion: 4.8.6
+
 settings:
   base:
     MARKETING_VERSION: "1.0.0"
@@ -47,6 +55,8 @@ targets:
       # Folder reference: the fonts end up in the bundle under Fonts/ (see UIAppFonts).
       - path: Resources/Fonts
         type: folder
+    dependencies:
+      - package: GoogleCast
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(SKJOLD_BUNDLE_PREFIX).app
@@ -83,8 +93,9 @@ targets:
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
           NSAllowsLocalNetworking: true
-        NSLocalNetworkUsageDescription: Skjold kobler til medieserveren din på det lokale nettverket.
-        NSBonjourServices: [_skjold._tcp]
+        NSLocalNetworkUsageDescription: Skjold kobler til medieserveren din og finner Chromecast- og AirPlay-enheter på det lokale nettverket, så du kan spille av på TV-en.
+        # _googlecast._tcp + the Default Media Receiver (CC1AD845) for Chromecast discovery
+        NSBonjourServices: [_skjold._tcp, _googlecast._tcp, _CC1AD845._googlecast._tcp]
         NSCameraUsageDescription: Skjold bruker kameraet til å skanne QR-koden når du logger inn en annen enhet.
         # skjold://auth?code=… (browser sign-in) and skjold://link?code=… («Koble til en enhet»).
         CFBundleURLTypes:

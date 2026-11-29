@@ -171,6 +171,12 @@ struct CustomPlayerView: View {
             PlayerSurface(player: controller.player) { layer in pip.attach(layer) }
                 .ignoresSafeArea()
 
+            if controller.isExternalPlaybackActive {
+                // AirPlay: the TV shows the video (and the HLS subtitles); the phone is the remote.
+                ExternalPlaybackView(controller: controller)
+                    .transition(.opacity)
+            }
+
             SubtitleOverlayView(controller: controller)
 
             // Tap anywhere to show / hide the controls.
@@ -190,7 +196,11 @@ struct CustomPlayerView: View {
         .preferredColorScheme(.dark)
         .persistentSystemOverlays(.hidden)
         .animation(.easeInOut(duration: 0.22), value: controlsVisible)
+        .animation(.easeInOut(duration: 0.3), value: controller.isExternalPlaybackActive)
         .onAppear { scheduleHide() }
+        .onChange(of: controller.isExternalPlaybackActive) { _, external in
+            if external { showControls(autoHide: false) } else { scheduleHide() }
+        }
         .onChange(of: controller.isPaused) { _, paused in
             if paused { showControls(autoHide: false) } else { scheduleHide() }
         }
@@ -250,6 +260,11 @@ struct CustomPlayerView: View {
                 AirPlayButton()
                     .frame(width: 30, height: 30)
                     .accessibilityLabel("AirPlay")
+                if CastManager.shared.isSupported {
+                    // Chromecast: picking a device hands playback over to the TV at the current position.
+                    CastButton()
+                        .frame(width: 30, height: 30)
+                }
                 if AVPictureInPictureController.isPictureInPictureSupported() {
                     iconButton("pip.enter", label: "Bilde-i-bilde") { pip.start() }
                 }
@@ -455,7 +470,7 @@ struct CustomPlayerView: View {
         hideTask?.cancel()
         hideTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, !controller.isPaused, !showOptions, scrubTime == nil else { return }
+            guard !Task.isCancelled, !controller.isPaused, !showOptions, scrubTime == nil, !controller.isExternalPlaybackActive else { return }
             controlsVisible = false
         }
     }

@@ -63,6 +63,11 @@ struct TabRoot<Content: View>: View {
                     RouteDestination(route: route)
                 }
         }
+        #if os(iOS)
+        // Chromecast mini-controller / «Fortsett på telefonen» above the tab bar. A safe-area inset (rather than
+        // .tabViewBottomAccessory) so it can come and go without rebuilding the TabView and its navigation stacks.
+        .safeAreaInset(edge: .bottom, spacing: 0) { CastMiniPlayerSlot() }
+        #endif
         .environment(\.navigate, NavigateAction { route in path.append(route) })
     }
 }
@@ -84,12 +89,24 @@ struct MainView: View {
 #if os(iOS)
 private struct PhoneMainView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(AppModel.self) private var model
+    @State private var cast = CastManager.shared
 
     var body: some View {
-        if sizeClass == .compact {
-            CompactTabs()
-        } else {
-            RegularTabs()
+        Group {
+            if sizeClass == .compact {
+                CompactTabs()
+            } else {
+                RegularTabs()
+            }
+        }
+        .animation(.spring(duration: 0.35), value: cast.showsMiniPlayer)
+        // Expanded Chromecast controller (opened from the mini-controller)
+        .sheet(isPresented: Binding(get: { cast.showExpanded }, set: { cast.showExpanded = $0 })) {
+            CastExpandedView()
+                .environment(model)
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
         }
     }
 }

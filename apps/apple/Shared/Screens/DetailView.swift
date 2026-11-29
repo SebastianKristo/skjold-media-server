@@ -382,6 +382,11 @@ struct DetailView: View {
                       label: d.userData.played ? "Merk som usett" : "Merk som sett") {
             Task { await togglePlayed(d) }
         }
+        #if os(iOS)
+        if CastManager.shared.isSupported, d.type == .movie || d.type == .episode || d.type == .show || d.type == .season {
+            CastActionButton(compact: compact)
+        }
+        #endif
         #if !os(tvOS)
         downloadAction(d)
         if let trailer = d.trailerUrl, let url = URL(string: trailer) {

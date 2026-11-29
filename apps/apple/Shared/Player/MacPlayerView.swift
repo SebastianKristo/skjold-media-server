@@ -20,6 +20,9 @@ struct MacPlayerScreen: View {
             if let controller {
                 MacAVPlayerView(player: controller.player)
                     .ignoresSafeArea()
+                if controller.isExternalPlaybackActive {
+                    externalPlayback(controller)
+                }
                 SubtitleOverlayView(controller: controller)
                 if controller.isLoading && controller.errorMessage == nil {
                     ProgressView()
@@ -56,6 +59,11 @@ struct MacPlayerScreen: View {
                     }
                 }
                 Spacer()
+                // AirPlay to an Apple TV / AirPlay TV (the stream switches to HLS with subtitles inside)
+                MacAirPlayButton(player: controller.player)
+                    .frame(width: 36, height: 36)
+                    .skjoldGlass(.clear, in: Circle(), interactive: true)
+                    .help("AirPlay")
                 Button {
                     showOptions.toggle()
                 } label: {
@@ -113,6 +121,23 @@ struct MacPlayerScreen: View {
         }
     }
 
+    /// «Spilles på …» while AirPlay plays the video on a TV.
+    private func externalPlayback(_ controller: PlayerController) -> some View {
+        VStack(spacing: 16) {
+            Image(systemName: "airplayvideo")
+                .font(.system(size: 56))
+                .foregroundStyle(Theme.accent)
+                .frame(width: 112, height: 112)
+                .skjoldGlass(.clear, in: Circle())
+            Text("Spilles på \(controller.externalDeviceName ?? "AirPlay-enhet")")
+                .font(.title3.weight(.semibold))
+            Text("Undertekster vises på TV-en.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+        }
+        .allowsHitTesting(false)
+    }
+
     private func nextEpisodeCard(_ controller: PlayerController) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Neste episode").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
@@ -138,6 +163,22 @@ struct MacPlayerScreen: View {
         .frame(width: 300, alignment: .leading)
         .skjoldGlass(cornerRadius: 16)
         .transition(.opacity.combined(with: .move(edge: .trailing)))
+    }
+}
+
+/// System AirPlay route picker for this player's video.
+struct MacAirPlayButton: NSViewRepresentable {
+    let player: AVPlayer
+
+    func makeNSView(context: Context) -> AVRoutePickerView {
+        let view = AVRoutePickerView()
+        view.player = player
+        view.isRoutePickerButtonBordered = false
+        return view
+    }
+
+    func updateNSView(_ view: AVRoutePickerView, context: Context) {
+        if view.player !== player { view.player = player }
     }
 }
 

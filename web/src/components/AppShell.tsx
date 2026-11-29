@@ -10,6 +10,7 @@ import { useAuth } from '../auth/AuthContext';
 import { airplaySupported, chromecastSupported, endCastSession, loadCast, requestCastSession, useCast } from '../player/cast';
 import { useInterval, useMediaQuery } from '../utils/hooks';
 import { readLocal, writeLocal } from '../utils/storage';
+import { ADMIN_HREF } from './adminLink';
 import { ProgressBar, Spinner } from './Feedback';
 import { Icon, Wordmark, type IconName } from './Icon';
 import { Menu } from './Menu';
@@ -19,10 +20,6 @@ import { libraryHref, ShellDataProvider, useShellData } from './ShellData';
 import { UserAvatar } from './UserAvatar';
 
 const IS_MAC = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
-/** Wrench (admins): the server admin area (/admin) when this build has it, otherwise the settings page. */
-// (?raw: only checks that the file exists – the module itself is never loaded from here)
-const HAS_ADMIN = Object.keys(import.meta.glob('../pages/admin/AdminShell.tsx', { query: '?raw', import: 'default' })).length > 0;
-const ADMIN_HREF = HAS_ADMIN ? '/admin' : '/settings';
 const LAST_SEEN_KEY = 'skjold.newItemsSeenAt';
 
 export function AppShell() {

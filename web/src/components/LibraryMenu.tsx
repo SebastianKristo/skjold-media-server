@@ -3,6 +3,7 @@ import { api } from '../api/endpoints';
 import type { Library } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { errorMessage } from '../utils/hooks';
+import { ADMIN_LIBRARIES_HREF } from './adminLink';
 import { Icon } from './Icon';
 import { Menu } from './Menu';
 import { useToast } from './Toast';
@@ -31,7 +32,7 @@ export function LibraryMenu({ library }: { library: Library | null | undefined }
         { label: 'Skann bibliotek', icon: 'refresh', onSelect: () => void scan(false) },
         { label: 'Oppdater metadata', icon: 'download', onSelect: () => void scan(true) },
         'separator',
-        { label: 'Rediger bibliotek', icon: 'pencil', onSelect: () => navigate(`/settings?tab=libraries&library=${encodeURIComponent(library.id)}`) },
+        { label: 'Rediger bibliotek', icon: 'pencil', onSelect: () => navigate(ADMIN_LIBRARIES_HREF) },
       ]}
     />
   );

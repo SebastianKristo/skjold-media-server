@@ -339,6 +339,10 @@ struct PhoneHeader<Leading: View>: View {
             AirPlayButton()
                 .frame(width: 30, height: 30)
                 .accessibilityLabel("AirPlay")
+            if CastManager.shared.isSupported {
+                CastButton(tint: .label)
+                    .frame(width: 30, height: 30)
+            }
             #endif
             avatar
         }
