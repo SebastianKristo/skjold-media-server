@@ -610,6 +610,8 @@ struct CalendarDay: Decodable, Hashable, Sendable, Identifiable {
     var items: [CalendarEntry]
     var id: String { date }
 
+    enum CodingKeys: String, CodingKey { case date, items }
+
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         date = c.value(.date, "")
@@ -625,6 +627,8 @@ struct CalendarDay: Decodable, Hashable, Sendable, Identifiable {
 
 struct CalendarResponse: Decodable, Sendable {
     var days: [CalendarDay]
+
+    enum CodingKeys: String, CodingKey { case days }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)

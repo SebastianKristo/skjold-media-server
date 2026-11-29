@@ -333,6 +333,51 @@ aside.info .path { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; co
 .iph .castmini .tx { flex: 1; min-width: 0; } .iph .castmini .tx b { display: block; font-size: 14px; } .iph .castmini .tx small { color: var(--a-muted); font-size: 12px; }
 .iph .castmini .bt { width: 40px; height: 40px; display: grid; place-items: center; }
 
+
+/* ---------- Sonarr/Radarr, kalender og profiler (0.5) ---------- */
+.wcal h1, .wreq h1 { font: 600 2em "Sora", sans-serif; margin: 6px 0 14px; }
+.wcal .wk2 { border-radius: 18px; background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); padding: 14px 16px; display: grid; gap: 12px; }
+.wcal .wk2 .row { display: flex; gap: 10px; align-items: center; }
+.wcal .wk2 .d { flex: 1; border-radius: 12px; background: rgba(255,255,255,.05); padding: 8px 0; text-align: center; font-size: .8em; color: var(--a-muted); }
+.wcal .wk2 .d b { display: block; font: 600 1.6em "Sora"; color: #fff; }
+.wcal .wk2 .d i { display: inline-grid; place-items: center; min-width: 18px; height: 16px; border-radius: 8px; background: rgba(255,255,255,.14); font: 500 10px "IBM Plex Mono"; font-style: normal; color: #fff; }
+.wcal .wk2 .d.on { background: #f2f2ee; color: #333; } .wcal .wk2 .d.on b { color: #000; } .wcal .wk2 .d.on i { background: #000; }
+.wcal .seg { display: inline-flex; border-radius: 999px; background: rgba(255,255,255,.06); padding: 3px; margin: 12px 0; }
+.wcal .seg span { padding: 5px 12px; border-radius: 999px; font-size: .85em; } .wcal .seg span.on { background: rgba(255,255,255,.14); }
+.wcal .dh { margin: 16px 0 8px; font-weight: 700; } .wcal .dh em { font-style: normal; color: var(--a-accent); margin-right: 8px; } .wcal .dh small { color: var(--a-muted); font-weight: 400; }
+.wcal .ev { display: flex; align-items: center; gap: 12px; border-radius: 12px; background: rgba(255,255,255,.04); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06); padding: 8px 12px; margin-bottom: 8px; }
+.wcal .ev .th { width: 34px; height: 46px; border-radius: 5px; overflow: hidden; position: relative; flex: none; }
+.wcal .ev .tx { flex: 1; font-size: .85em; } .wcal .ev .tx b { font-size: 1.05em; } .wcal .ev .tx small { display: block; color: var(--a-muted); }
+.wcal .ev .tm { font: 500 11px "IBM Plex Mono"; padding: 3px 8px; border-radius: 6px; background: rgba(255,255,255,.1); }
+.wcal .tag { font: 600 9px "IBM Plex Mono"; letter-spacing: .08em; padding: 1px 6px; border-radius: 4px; background: rgba(217,164,65,.2); color: var(--a-accent); margin-left: 6px; }
+.dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; margin-right: 5px; vertical-align: middle; }
+.dot.lib { background: #4cd471; } .dot.dl { background: #f0a43a; } .dot.up { background: #5b8cff; } .dot.miss { background: #ff5b5b; } .dot.req { background: #b48cff; }
+.wreq .sbar { display: flex; align-items: center; gap: 10px; height: 44px; border-radius: 999px; padding: 0 16px; box-shadow: inset 0 0 0 1.5px var(--a-accent); max-width: 480px; }
+.wreq .tg { display: inline-flex; gap: 4px; margin: 12px 0; background: rgba(255,255,255,.06); border-radius: 10px; padding: 3px; }
+.wreq .tg span { padding: 4px 10px; border-radius: 8px; font-size: .85em; } .wreq .tg span.on { background: rgba(255,255,255,.14); }
+.wreq .gr { display: grid; grid-template-columns: repeat(5, 1fr); gap: 14px; }
+.wreq .rc { text-align: left; display: grid; gap: 4px; } .wreq .rc .a { position: relative; aspect-ratio: 2/3; border-radius: 8px; overflow: hidden; }
+.wreq .rc .st { position: absolute; left: 8px; bottom: 8px; z-index: 2; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,.7); }
+.wreq .rc small { color: var(--a-muted); font-size: .8em; }
+.wreq .sheet2 { position: absolute; left: 50%; top: 50%; transform: translate(-50%,-50%); width: 520px; border-radius: 18px; background: #1b1b1e; box-shadow: 0 30px 80px rgba(0,0,0,.6), inset 0 0 0 1px rgba(255,255,255,.08); z-index: 40; overflow: hidden; }
+.wreq .sheet2 .hd { display: flex; gap: 14px; padding: 16px; background: linear-gradient(135deg, rgba(60,120,80,.5), rgba(20,20,22,.9)); }
+.wreq .sheet2 .hd .p { width: 70px; aspect-ratio: 2/3; border-radius: 8px; overflow: hidden; position: relative; flex: none; }
+.wreq .sheet2 .ep { display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-top: .5px solid rgba(255,255,255,.07); font-size: .85em; }
+.wreq .sheet2 .ep .bt { margin-left: auto; font-size: .85em; padding: 4px 10px; border-radius: 8px; background: rgba(255,255,255,.1); }
+.wreq .dim { position: absolute; inset: 0; background: rgba(0,0,0,.55); z-index: 39; }
+.prof { position: absolute; inset: 0; z-index: 60; display: grid; place-items: center; background: radial-gradient(60% 50% at 10% 0%, rgba(70,80,220,.35), transparent 60%), radial-gradient(50% 50% at 95% 0%, rgba(217,164,65,.3), transparent 60%), #050506; }
+.prof .in { text-align: center; display: grid; gap: 26px; justify-items: center; }
+.prof h1 { font: 600 3em "Sora", sans-serif; margin: 0; }
+.prof .avs { display: flex; gap: 26px; }
+.prof .av { display: grid; gap: 8px; justify-items: center; font-weight: 600; }
+.prof .av .c { width: 96px; height: 96px; border-radius: 50%; display: grid; place-items: center; font-size: 46px; }
+.prof .av.on .c { box-shadow: 0 0 0 3px #0b0b0c, 0 0 0 6px #f2f2ee; transform: scale(1.08); }
+.prof .av .k { font: 600 9px "IBM Plex Mono"; letter-spacing: .08em; padding: 1px 6px; border-radius: 4px; background: rgba(76,212,113,.2); color: #4cd471; }
+.prof .add .c { background: rgba(255,255,255,.06); font-size: 40px; color: rgba(255,255,255,.7); box-shadow: inset 0 0 0 1px rgba(255,255,255,.15); }
+.prof .bts { display: flex; gap: 10px; } .prof .bts span { padding: 8px 16px; border-radius: 999px; font-size: .85em; box-shadow: inset 0 0 0 1px rgba(255,255,255,.18); }
+.prof .wm3 { position: absolute; left: 28px; top: 24px; display: flex; gap: 9px; align-items: center; } .prof .wm3 b { font: 600 15px "Sora"; letter-spacing: .2em; }
+.tv .prof .av .c { width: 170px; height: 170px; font-size: 80px; } .tv .prof h1 { font-size: 3.6em; } .tv .prof .avs { gap: 46px; }
+
 /* ---------- iPhone: Plex-struktur, Silo-stil, Skjold-merkevare ---------- */
 .app.iph { --a-bg: #0b0b0c; --a-accent: #f0c46a; }
 .iph .edgefade { background: linear-gradient(rgba(11,11,12,.95), rgba(11,11,12,.6) 50%, rgba(11,11,12,0)); }
@@ -735,7 +780,7 @@ const DEVICES = {
   appletv: { label: 'Apple TV', icon: 'tv', frame: 'tv', w: 1920, h: 1080, nav: 'top', fs: 26, gut: 80, os: 'tvos', tv: true,
     tech: ['SwiftUI', 'tvOS 17+', 'Fokusmotor', 'Liquid Glass (tvOS 26)'], path: 'apps/apple/', title: 'Apple TV',
     status: 'Ikke kompilert ennå. Bruk piltastene her for å flytte fokus som med Siri Remote.',
-    points: ['Liquid Glass: fanene øverst i en glasskapsel', 'Toppmeny og kort som løftes ved fokus', '«Hopp over intro» og «Neste episode» i systemspilleren', 'Lyd, undertekster og kvalitet i transportlinjen', 'Ingen nedlastinger (tvOS)'] },
+    points: ['Silo-inspirert: Skjold-logo, fanene Hjem / Filmer / Serier / For deg / Kalender i glasskapsel, søk og avatar', '«Hvem ser på?» med barneprofiler og PIN', 'Detaljside med VERSJON / LYD / UNDERTEKSTER, hvit Fortsett-knapp og sesongpiller', 'Toppmeny og kort som løftes ved fokus', '«Hopp over intro» og «Neste episode» i systemspilleren', 'Lyd, undertekster og kvalitet i transportlinjen', 'Ingen nedlastinger (tvOS)'] },
   android: { label: 'Android', icon: 'phone', frame: 'phone android', w: 412, h: 892, nav: 'bottom', fs: 14, gut: 16, os: 'android',
     tech: ['Kotlin', 'Jetpack Compose', 'Media3 / ExoPlayer'], path: 'apps/android/app', title: 'Android mobil og nettbrett',
     status: 'Skrevet, men ikke kompilert (Android SDK var ikke tilgjengelig her).',
@@ -803,8 +848,12 @@ function navFor(d) {
       <span class="arrows">${ic('back')}</span>
       <button class="wsearch" data-nav="search">${ic('search')}<span>Søk</span><kbd>Ctrl K</kbd></button>
       <div class="right">${ic('minimize')}<span class="dv"></span>${ic('activity')}<button data-go="admin" aria-label="Administrer server" style="color:inherit">${ic('wrench')}</button>${ic('cast')}<span class="avw"><span class="avatar">S</span><span class="badge">3</span>${ic('chev')}</span></div></div>
-      <div class="wside">${wb('home', 'Hjem', 'home')}${wb('movies', 'Filmer', 'film')}${wb('shows', 'Serier', 'tv')}${wb('downloads', 'Nedlastinger', 'down')}
+      <div class="wside">${wb('home', 'Hjem', 'home')}${wb('movies', 'Filmer', 'film')}${wb('shows', 'Serier', 'tv')}${wb('downloads', 'Nedlastinger', 'down')}${wb('webcal', 'Kalender', 'cal')}${wb('request', 'Søk og last ned', 'down')}
         <button data-act="noop" style="margin-top:10px">${ic('more')}<span>Mer</span><span style="margin-left:auto">${ic('back', 'style="transform:scaleX(-1)"')}</span></button></div>`;
+  }
+  if (d.nav === 'top' && d.os === 'tvos') {
+    const tabs = [['home', 'Hjem'], ['movies', 'Filmer'], ['shows', 'Serier'], ['foryou', 'For deg'], ['calendar', 'Kalender']];
+    return `<div class="topnav" style="padding:40px ${d.gut}px"><div style="display:flex;align-items:center;gap:12px">${brandMark(34)}<b style="font:600 30px Sora;letter-spacing:.2em">SKJOLD</b></div><nav>${tabs.map(([k, l]) => `<button data-f data-nav="${k === 'foryou' || k === 'calendar' ? 'home' : k}" class="${active === k ? 'on' : ''}">${l}</button>`).join('')}</nav><span style="display:flex;gap:26px;align-items:center">${ic('search')}<button data-f data-go="profiles" class="avatar" style="width:64px;height:64px;font-size:28px">S</button></span></div>`;
   }
   if (d.nav === 'top') {
     const logo = `<div class="logo">${shieldMini(d.tv ? 34 : 22)}<span>Skjold</span></div>`;
@@ -1283,6 +1332,38 @@ function iosPlayer(d) {
 }
 
 
+
+function webCalendar(d) {
+  const days = [['Man', 30, 1], ['Tir', 1, 2], ['Ons', 2, 2], ['Tor', 3, 1], ['Fre', 4, 1], ['Lør', 5, 0], ['Søn', 6, 0]];
+  const ev = (it, t, sub, tm, dot, lab, tag = '') => `<div class="ev"><div class="th">${art(it, 'poster', .5)}</div><div class="tx"><b>${t}</b>${tag ? `<span class="tag">${tag}</span>` : ''}<small>${sub}</small><small><span class="dot ${dot}"></span>${lab}</small></div>${tm ? `<span class="tm">${tm}</span>` : ''}</div>`;
+  const body = `<div class="wcal"><h1>Kalender</h1><div class="wk2"><b style="font-family:Sora">November 2026</b><div class="row">${ic('back')}${days.map(([w, n, c], i) => `<div class="d ${i === 0 ? 'on' : ''}">${w}<b>${n}</b>${c ? `<i>${c}</i>` : '&nbsp;'}</div>`).join('')}${ic('back', 'style="transform:scaleX(-1)"')}</div></div>
+    <div class="seg"><span>Følger</span><span class="on">Alle</span></div>
+    <div class="dh"><em>I dag</em><small>Mandag 30. november</small></div>${ev(S2, 'Fjordens hemmelighet', 'S3 · E1 · Første snø', '20:00', 'up', 'Kommer', 'SERIEPREMIERE')}
+    <div class="dh"><em>I morgen</em><small>Tirsdag 1. desember</small></div>${ev(M[4], 'Byen under isen', 'Kinopremiere · 2026', '', 'up', 'Kommer', 'PREMIERE')}${ev(S, 'Vinterhavn', 'S2 · E3 · Morgengry', '22:00', 'dl', 'Lastes ned 42 %')}
+    <div class="dh">Onsdag 2. desember</div>${ev(S3, 'Grenseland', 'S1 · E5 · Polarnatt', '21:00', 'lib', 'I biblioteket')}${ev(M[6], 'Vardø 1621', 'Digital utgivelse', '', 'miss', 'Mangler')}</div>`;
+  return wrap(d, gut(d, body, 'padding-top:14px'));
+}
+function webRequest(d) {
+  const rs = [[S, 'Laster ned', 'dl', '2024 · NRK1 · 2 sesonger'], [S2, 'Mangler', 'miss', '2022 · TV 2 · 1 sesong'], [S3, 'Mangler', 'miss', '2023 · TV 2 · 1 sesong'], [M[0], 'Forespurt', 'req', '2026 · 2 sesonger'], [M[3], 'Ikke lagt til', 'lib', '2027 · 1 sesong']];
+  const sheet = st.reqSheet ? `<div class="dim" data-act="reqClose"></div><div class="sheet2"><div class="hd"><div class="p">${art(S, 'poster', .5)}</div><div><small class="muted">Serie</small><h3 style="margin:4px 0;font-family:Sora">Vinterhavn</h3><small class="muted">2024 · NRK1 · 2 sesonger · <span class="dot miss"></span>1 mangler</small></div></div>
+      <div style="display:flex;gap:6px;padding:12px 16px"><span class="pill">Alle sesonger</span><span class="pill">Kun nye</span><span class="pill hi" style="margin-left:auto">Last ned valgte</span></div>
+      <div class="ep"><b>Sesong 1</b><small class="muted">2 av 3 i biblioteket · følges</small></div>
+      <div class="ep">S1 · E1 Isen legger seg<span class="bt" style="background:none"><span class="dot lib"></span>I biblioteket</span></div>
+      <div class="ep">S1 · E2 Fyrlykta<span class="bt" style="background:none"><span class="dot lib"></span>I biblioteket</span></div>
+      <div class="ep">S1 · E3 Storm<span class="bt" data-act="noop">${ic('down')} Last ned</span></div>
+      <div class="ep"><b>Sesong 2</b><small class="muted">1 av 3 i biblioteket</small></div></div>` : '';
+  const body = `<div class="wreq"><h1>Søk og last ned</h1><div class="sbar">${ic('search')} <span>vinter</span></div><div class="tg"><span>${ic('film')} Filmer</span><span class="on">${ic('tv')} Serier</span></div>
+    <div class="gr">${rs.map(([it, l, dc, sub], i) => `<button class="rc" ${i === 0 ? 'data-act="reqOpen"' : ''}><div class="a">${art(it, 'poster', .8)}<span class="st"><span class="dot ${dc}"></span>${l}</span></div><b>${it.t}</b><small>${sub}</small></button>`).join('')}</div></div>`;
+  return wrap(d, gut(d, body, 'padding-top:14px')) + (sheet ? `<div class="wreq">${sheet}</div>` : '');
+}
+function profilesScreen(d) {
+  const ps = [['🦁', '#F0C46A', 'Sebastian', 1], ['😎', '#5b8cff', 'Ola'], ['🦊', '#6fd08c', 'Mia', 0, 1, 1], ['🚀', '#b48cff', 'Emil', 0, 1]];
+  return `<div class="prof"><div class="wm3">${brandMark(20)}<b>SKJOLD</b></div><div class="in"><h1>Hvem ser på?</h1>
+    <div class="avs">${ps.map(([e, c, n, on, kid, pin]) => `<button class="av ${on ? 'on' : ''}" data-f data-go="home"><span class="c" style="background:${c}">${e}</span>${n}${kid ? `<span class="k">BARN${pin ? ' · 🔒' : ''}</span>` : ''}</button>`).join('')}<button class="av add" data-f><span class="c">+</span>Legg til profil</button></div>
+    <small class="muted">Innlogget som sebastian · administrator</small>
+    <div class="bts"><span>Bytt server</span><span>Logg ut</span></div></div></div>`;
+}
+
 function adminScreen(d) {
   const nav = [['OVERVÅK', [['Dashbord', 'grid', 1], ['Aktivitet', 'activity'], ['Logger', 'edit', 0, 1]]],
     ['ADMINISTRER', [['Biblioteker', 'film', 0, 1], ['Brukere', 'user', 0, 1], ['Avspilling', 'play', 0, 1], ['Nedlastinger', 'down', 0, 1]]],
@@ -1326,6 +1407,9 @@ function screenView(d) {
     }
   }
   if (st.screen === 'admin') return adminScreen(d);
+  if (st.screen === 'profiles') return profilesScreen(d);
+  if (st.screen === 'webcal' && d.os === 'web') return webCalendar(d);
+  if (st.screen === 'request' && d.os === 'web') return webRequest(d);
   if (st.screen === 'cloud') return cloudScreen(d);
   switch (st.screen) {
     case 'connect': return connectScreen(d);
@@ -1349,7 +1433,7 @@ function frame(d) {
   const sb = d.frame.startsWith('phone') && st.screen !== 'player'
     ? `<div class="statusbar ${d.os === 'android' ? 'android' : ''}"><span>19:41</span><span class="icons"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="14" width="4" height="6" rx="1"/><rect x="8" y="10" width="4" height="10" rx="1"/><rect x="14" y="6" width="4" height="14" rx="1"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/></svg><svg viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="6" width="22" height="12" rx="3.5"/><rect x="3.5" y="8" width="16" height="8" rx="2" fill="currentColor" stroke="none"/><path d="M25.5 10v4"/></svg></span></div>` : '';
   const fade = d.frame.startsWith('phone') && !['player', 'connect', 'login'].includes(st.screen) ? '<div class="edgefade"></div>' : '';
-  const app = `<div class="app ${isPh(d) ? 'iph' : ''} ${d.os === 'android' ? 'android' : ''} ${isLG(d) ? 'lg ' + d.os : ''} ${d.tv ? 'tv-focus' : ''}" style="font-size:${d.fs}px">${screenView(d)}${['player', 'connect', 'login', 'admin', 'cloud'].includes(st.screen) ? '' : navFor(d)}${fade}${sb}</div>`;
+  const app = `<div class="app ${isPh(d) ? 'iph' : ''} ${d.os === 'android' ? 'android' : ''} ${isLG(d) ? 'lg ' + d.os : ''} ${d.tv ? 'tv-focus' : ''}" style="font-size:${d.fs}px">${screenView(d)}${['player', 'connect', 'login', 'admin', 'cloud', 'profiles'].includes(st.screen) ? '' : navFor(d)}${fade}${sb}</div>`;
   if (d.frame.startsWith('window')) {
     const bar = d.frame.includes('web')
       ? `<div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span class="url">skjold.local:7979</span></div>`
@@ -1390,7 +1474,9 @@ function render() {
 function renderChrome() {
   const d = DEVICES[st.dev];
   document.getElementById('devices').innerHTML = Object.entries(DEVICES).map(([k, v]) => `<button aria-pressed="${k === st.dev}" data-dev="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[v.icon]}</svg>${v.label}</button>`).join('');
-  const list = isPh(d) ? PH_SCREENS : d.os === 'web' ? [...SCREENS.slice(0, 3), ['cloud', 'Skjold Cloud'], ['admin', 'Admin'], ...SCREENS.slice(3)] : SCREENS;
+  const list = isPh(d) ? [...PH_SCREENS.slice(0, 6), ['profiles', 'Profiler'], ...PH_SCREENS.slice(6)]
+    : d.os === 'web' ? [...SCREENS.slice(0, 3), ['webcal', 'Kalender'], ['request', 'Søk og last ned'], ['profiles', 'Profiler'], ['cloud', 'Skjold Cloud'], ['admin', 'Admin'], ...SCREENS.slice(3)]
+    : d.os === 'tvos' ? [...SCREENS.slice(0, 3), ['profiles', 'Hvem ser på?'], ...SCREENS.slice(3)] : SCREENS;
   const cur = isPh(d) ? (st.screen === 'movies' || st.screen === 'shows' ? 'libraries' : st.screen) : st.screen === 'movies' || st.screen === 'shows' ? 'home' : st.screen;
   document.getElementById('screens').innerHTML = list.map(([k, l]) => `<button aria-pressed="${k === cur}" data-go="${k}">${l}</button>`).join('');
   document.getElementById('hint').innerHTML = d.tv
@@ -1492,6 +1578,8 @@ scaler.addEventListener('click', (e) => {
   switch (ds.act) {
     case 'menu': st.menu = !st.menu; st._keepScroll = true; return render();
     case 'pmenu': st.pmenu = !st.pmenu; st._keepScroll = true; return render();
+    case 'reqOpen': st.reqSheet = true; st._keepScroll = true; return render();
+    case 'reqClose': st.reqSheet = false; st._keepScroll = true; return render();
     case 'identify': return go('identify');
     case 'closeSheet': return go('detail');
     case 'closePlayer': return go('detail');
@@ -1521,7 +1609,7 @@ scaler.addEventListener('click', (e) => {
 });
 document.addEventListener('click', (e) => {
   const dev = e.target.closest('[data-dev]');
-  if (dev) { st.dev = dev.dataset.dev; if ((!isPh(DEVICES[st.dev]) && ['libraries', 'foryou', 'calendar'].includes(st.screen)) || (DEVICES[st.dev].os !== 'web' && ['admin', 'cloud'].includes(st.screen))) st.screen = 'home'; try { localStorage.setItem('skjold-dev', st.dev); } catch {} focusIdx = 0; st.menu = false; return render(); }
+  if (dev) { st.dev = dev.dataset.dev; if ((!isPh(DEVICES[st.dev]) && ['libraries', 'foryou', 'calendar'].includes(st.screen)) || (DEVICES[st.dev].os !== 'web' && ['admin', 'cloud', 'webcal', 'request'].includes(st.screen))) st.screen = 'home'; try { localStorage.setItem('skjold-dev', st.dev); } catch {} focusIdx = 0; st.menu = false; return render(); }
   const g = e.target.closest('[data-go]');
   if (g) { if (g.dataset.go === 'detail') st.item = 's1'; return go(g.dataset.go); }
   const j = e.target.closest('[data-jump]');
