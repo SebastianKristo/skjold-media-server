@@ -35,13 +35,7 @@ struct MetaPill: View {
             .padding(.horizontal, 7)
             .padding(.vertical, 3)
             .foregroundStyle(prominent ? Color.black : Color.primary)
-            .background {
-                if prominent {
-                    Capsule().fill(Theme.accent)
-                } else {
-                    Capsule().strokeBorder(Color.primary.opacity(0.45), lineWidth: 1)
-                }
-            }
+            .skjoldGlass(.clear, in: Capsule(), tint: prominent ? Theme.accent : nil)
     }
 }
 
@@ -62,7 +56,7 @@ struct PlayedBadge: View {
                 .foregroundStyle(.black)
                 .padding(.horizontal, 7)
                 .padding(.vertical, 3)
-                .background(Capsule().fill(Theme.accent))
+                .skjoldGlass(in: Capsule(), tint: Theme.accent)
                 .accessibilityLabel("\(count) usette")
         }
     }

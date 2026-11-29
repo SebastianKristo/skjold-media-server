@@ -115,6 +115,7 @@ struct DetailView: View {
             }
         }
         .coordinateSpace(.named("detailScroll"))
+        .skjoldSoftScrollEdge()
         #if os(iOS)
         .ignoresSafeArea(edges: .top)
         #endif
@@ -130,6 +131,7 @@ struct DetailView: View {
                 RemoteImage(url: model.api.imageURL(path, width: ImageWidth.backdrop), placeholderSymbol: nil)
                     .frame(width: geo.size.width, height: height + max(0, minY))
                     .clipped()
+                    .skjoldBackgroundExtension()
                     .offset(y: minY > 0 ? -minY : -minY * 0.35)
             }
             .accessibilityHidden(true)
@@ -279,9 +281,11 @@ struct DetailView: View {
     private func iconButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
+                .contentTransition(.symbolEffect(.replace))
                 .frame(minWidth: 24, minHeight: 24)
         }
         .skjoldSecondaryButton()
+        .buttonBorderShape(.circle)
         .accessibilityLabel(label)
         .help(label)
     }
@@ -307,6 +311,7 @@ struct DetailView: View {
             .frame(minWidth: 24, minHeight: 24)
         }
         .skjoldSecondaryButton()
+        .buttonBorderShape(.circle)
         .accessibilityLabel(entry == nil ? "Last ned" : "Vis nedlasting")
         .help("Last ned")
     }
@@ -346,6 +351,7 @@ struct DetailView: View {
         }
         .menuStyle(.button)
         .skjoldSecondaryButton()
+        .buttonBorderShape(.circle)
         #if !os(tvOS)
         .menuIndicator(.hidden)
         #endif

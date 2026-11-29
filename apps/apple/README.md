@@ -13,6 +13,21 @@ Liquid Glass (`glassEffect`, `GlassEffectContainer`, `.buttonStyle(.glass/.glass
 iOS/macOS/tvOS 26 når prosjektet bygges med Xcode 26 (`#if compiler(>=6.2)` + `#available`); ellers faller
 alt tilbake til systemmaterialer (`.ultraThinMaterial`) og `bordered`-knapper via `View.skjoldGlass()`.
 
+### Liquid Glass – hvor det brukes
+Bygg med **Xcode 26** for å få Liquid Glass på iOS/iPadOS/macOS/tvOS 26 (eldre OS får materialer som reserve).
+
+| Område | Hva som skjer |
+|---|---|
+| **Tab bar (iPhone)** | Flytende glass-tabbar med egen glass-søkeknapp (`role: .search`), krymper når du scroller (`tabBarMinimizeBehavior`) |
+| **Sidepanel (iPad)** | `sidebarAdaptable` med seksjonen «Bibliotek», Innstillinger kun i sidepanelet, logo og servernavn i toppen |
+| **Sidepanel (Mac)** | Flytende glass-sidepanel med samme topptekst; verktøylinjen er gjennomsiktig over plakatbildene |
+| **Plakatbilder** | Hero og bakgrunnsbilder fortsetter speilet og uskarpt under sidepanel og verktøylinjer (`backgroundExtensionEffect`) |
+| **Scrolling** | Mykt glass-fall under navigasjonslinjen (`scrollEdgeEffectStyle(.soft)`) |
+| **Knapper** | Spill av = `glassProminent` i gult; sett/favoritt/last ned/mer = runde glassknapper som smelter sammen (`GlassEffectContainer`) |
+| **Filtre** | Sjangerbrikker er interaktivt glass, valgt brikke er gul-tonet glass |
+| **Merker** | Alder/4K/HDR-merker og «usett»-tall er glasskapsler |
+| **Spiller** | Systemkontroller er glass; alternativ-arket er et glass-ark; på Mac morfer «Hopp over intro» til «Neste episode»-kortet |
+
 ## Kom i gang
 
 ```sh

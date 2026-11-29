@@ -88,24 +88,39 @@ private struct PhoneMainView: View {
     var body: some View {
         @Bindable var model = model
         if #available(iOS 18, *) {
+            // iPhone: floating Liquid Glass tab bar with a separate glass search button (role: .search)
+            //         that shrinks while scrolling.
+            // iPad:   the same tabs become a floating glass sidebar with sections; artwork extends
+            //         underneath it (see `skjoldBackgroundExtension`).
             TabView(selection: $model.selectedTab) {
                 Tab(AppTab.home.title, systemImage: AppTab.home.symbol, value: AppTab.home) {
                     TabRoot { HomeView() }
                 }
-                Tab(AppTab.movies.title, systemImage: AppTab.movies.symbol, value: AppTab.movies) {
-                    TabRoot { LibraryView(kind: .movies) }
-                }
-                Tab(AppTab.shows.title, systemImage: AppTab.shows.symbol, value: AppTab.shows) {
-                    TabRoot { LibraryView(kind: .shows) }
+                TabSection("Bibliotek") {
+                    Tab(AppTab.movies.title, systemImage: AppTab.movies.symbol, value: AppTab.movies) {
+                        TabRoot { LibraryView(kind: .movies) }
+                    }
+                    Tab(AppTab.shows.title, systemImage: AppTab.shows.symbol, value: AppTab.shows) {
+                        TabRoot { LibraryView(kind: .shows) }
+                    }
                 }
                 Tab(AppTab.downloads.title, systemImage: AppTab.downloads.symbol, value: AppTab.downloads) {
                     TabRoot { DownloadsView() }
                 }
+                // Only in the iPad sidebar – on iPhone settings open from the profile button on Home.
+                Tab(AppTab.settings.title, systemImage: AppTab.settings.symbol, value: AppTab.settings) {
+                    TabRoot { SettingsView() }
+                }
+                .defaultVisibility(.hidden, for: .tabBar)
                 Tab(value: AppTab.search, role: .search) {
                     TabRoot { SearchView() }
                 }
             }
             .tabViewStyle(.sidebarAdaptable)
+            .tabViewSidebarHeader {
+                SidebarHeader()
+            }
+            .skjoldTabBarMinimizesOnScroll()
         } else {
             TabView(selection: $model.selectedTab) {
                 TabRoot { HomeView() }
@@ -174,11 +189,16 @@ private struct MacMainView: View {
                     row(.settings)
                 }
             }
-            .navigationSplitViewColumnWidth(min: 180, ideal: 210, max: 280)
+            .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)
             .navigationTitle(model.serverInfo?.name ?? "Skjold")
+            // macOS 26: the sidebar floats as Liquid Glass over the content; the header sits on top.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                SidebarHeader().padding(.horizontal, 10).padding(.bottom, 6)
+            }
         } detail: {
             TabRoot { content(for: model.selectedTab) }
                 .id(model.selectedTab)
+                .modifier(TransparentWindowToolbar())
         }
     }
 
@@ -199,6 +219,52 @@ private struct MacMainView: View {
         case .search: SearchView()
         case .downloads: DownloadsView()
         case .settings: SettingsView()
+        }
+    }
+}
+#endif
+
+// MARK: - Sidebar header (iPad + Mac)
+
+/// Logo + server name at the top of the glass sidebar.
+struct SidebarHeader: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "shield.lefthalf.filled")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.black)
+                .frame(width: 32, height: 32)
+                .skjoldGlass(in: Circle(), tint: Theme.accent)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Skjold").font(.headline)
+                Text(model.serverInfo?.name ?? "Medieserver")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if !model.network.isConnected {
+                Image(systemName: "wifi.slash")
+                    .foregroundStyle(.secondary)
+                    .accessibilityLabel("Frakoblet")
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+#if os(macOS)
+/// Lets hero artwork run up behind the (glass) window toolbar on macOS 15+.
+private struct TransparentWindowToolbar: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 15, *) {
+            content.toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        } else {
+            content
         }
     }
 }

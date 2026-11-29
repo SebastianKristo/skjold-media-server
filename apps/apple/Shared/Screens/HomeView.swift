@@ -94,6 +94,7 @@ struct HomeView: View {
             }
             .padding(.bottom, 48)
         }
+        .skjoldSoftScrollEdge()
         #if os(iOS)
         .ignoresSafeArea(edges: home.featured.isEmpty ? [] : .top)
         #endif
@@ -189,8 +190,9 @@ struct HeroCarousel: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
-        .skjoldGlass(in: Capsule())
+        .padding(.vertical, 7)
+        .skjoldGlass(.clear, in: Capsule())
+        .animation(.spring(duration: 0.35), value: currentId)
         .accessibilityHidden(true)
     }
 
@@ -202,7 +204,7 @@ struct HeroCarousel: View {
             Image(systemName: delta < 0 ? "chevron.left" : "chevron.right")
                 .font(.title2.weight(.semibold))
                 .frame(width: 40, height: 40)
-                .skjoldGlass(in: Circle())
+                .skjoldGlass(.clear, in: Circle(), interactive: true)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, 16)
@@ -222,6 +224,7 @@ private struct HeroPage: View {
             RemoteImage(url: model.api.imageURL(item.backdropUrl, width: ImageWidth.backdrop), placeholderSymbol: nil)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
+                .skjoldBackgroundExtension()
                 .accessibilityHidden(true)
 
             LinearGradient(stops: [

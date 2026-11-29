@@ -160,6 +160,10 @@ final class SkjoldPlayerViewController: AVPlayerViewController, AVPlayerViewCont
             sheet.detents = [.medium(), .large()]
             sheet.prefersGrabberVisible = true
         }
+        if #available(iOS 26, tvOS 26, *) {
+            // Let the Liquid Glass sheet material show through (partial-height sheets are glass on 26).
+            host.view.backgroundColor = .clear
+        }
         present(host, animated: true)
     }
 

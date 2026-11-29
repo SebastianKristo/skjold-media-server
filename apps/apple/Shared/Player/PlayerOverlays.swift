@@ -52,7 +52,7 @@ struct SubtitleOverlayView: View {
                             .font(.callout.weight(.semibold))
                             .padding(.horizontal, 16)
                             .padding(.vertical, 10)
-                            .skjoldGlass(in: Capsule())
+                            .skjoldGlass(.clear, in: Capsule())
                             .environment(\.colorScheme, .dark)
                         Spacer()
                     }
@@ -157,6 +157,7 @@ struct PlayerOptionsView: View {
                 }
             }
         }
+        .skjoldGlassListBackground()
         .navigationTitle("Lyd og undertekster")
         .inlineNavigationTitle()
         .toolbar {

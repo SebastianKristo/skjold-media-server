@@ -94,26 +94,125 @@ extension EnvironmentValues {
     }
 }
 
-// MARK: - Glass / material
+// MARK: - Liquid Glass
+//
+// Build with Xcode 26 to get Liquid Glass. On iOS / iPadOS / macOS / tvOS 26 the system chrome
+// (tab bar, sidebar, toolbars, sheets, menus, search) becomes glass automatically; the helpers below
+// add glass to Skjold's own controls and fall back to system materials on older OS versions.
+
+/// Which Liquid Glass variant to use. `.clear` is more transparent – for controls over artwork/video.
+enum SkjoldGlassKind {
+    case regular, clear
+}
+
+#if compiler(>=6.2)
+@available(iOS 26, macOS 26, tvOS 26, *)
+private func makeGlass(_ kind: SkjoldGlassKind, tint: Color?, interactive: Bool) -> Glass {
+    var glass: Glass = kind == .clear ? .clear : .regular
+    if let tint { glass = glass.tint(tint) }
+    if interactive { glass = glass.interactive() }
+    return glass
+}
+#endif
 
 extension View {
     /// Liquid Glass on iOS/macOS/tvOS 26, system material elsewhere.
+    /// - Parameters:
+    ///   - tint: colours the glass (e.g. the accent for a selected chip).
+    ///   - interactive: glass reacts to touch/pointer (scale, shimmer) – use for tappable controls.
     @ViewBuilder
-    func skjoldGlass<S: Shape>(in shape: S, interactive: Bool = false) -> some View {
+    func skjoldGlass<S: Shape>(_ kind: SkjoldGlassKind = .regular, in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26, macOS 26, tvOS 26, *) {
-            self.glassEffect(interactive ? Glass.regular.interactive() : Glass.regular, in: shape)
+            self.glassEffect(makeGlass(kind, tint: tint, interactive: interactive), in: shape)
         } else {
-            self.background(.ultraThinMaterial, in: shape)
+            self.legacyGlass(in: shape, tint: tint)
         }
         #else
-        self.background(.ultraThinMaterial, in: shape)
+        self.legacyGlass(in: shape, tint: tint)
         #endif
     }
 
     /// Rounded-rect glass using the card radius.
-    func skjoldGlass(cornerRadius: CGFloat = Theme.cardRadius, interactive: Bool = false) -> some View {
-        skjoldGlass(in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), interactive: interactive)
+    func skjoldGlass(_ kind: SkjoldGlassKind = .regular, cornerRadius: CGFloat = Theme.cardRadius, tint: Color? = nil, interactive: Bool = false) -> some View {
+        skjoldGlass(kind, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), tint: tint, interactive: interactive)
+    }
+
+    private func legacyGlass<S: Shape>(in shape: S, tint: Color?) -> some View {
+        self.background {
+            ZStack {
+                shape.fill(.ultraThinMaterial)
+                if let tint { shape.fill(tint.opacity(0.85)) }
+                shape.stroke(Color.white.opacity(0.12), lineWidth: 0.5)
+            }
+        }
+    }
+
+    /// Lets glass shapes inside a `GlassGroup` morph into each other when they appear/disappear.
+    @ViewBuilder
+    func skjoldGlassID<ID: Hashable & Sendable>(_ id: ID, in namespace: Namespace.ID) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, macOS 26, tvOS 26, *) {
+            self.glassEffectID(id, in: namespace)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
+    /// Artwork that should continue (mirrored + blurred) underneath the glass sidebar and toolbars
+    /// on iPad / Mac / Apple TV – the signature Liquid Glass "edge-to-edge" look.
+    @ViewBuilder
+    func skjoldBackgroundExtension() -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26, macOS 26, tvOS 26, *) {
+            self.backgroundExtensionEffect()
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
+    /// Soft fade of content under the floating glass navigation bar / toolbar.
+    @ViewBuilder
+    func skjoldSoftScrollEdge() -> some View {
+        #if compiler(>=6.2) && !os(tvOS)
+        if #available(iOS 26, macOS 26, *) {
+            self.scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
+    }
+
+    /// Lists/forms inside glass sheets and popovers: hide the opaque list background on 26.
+    @ViewBuilder
+    func skjoldGlassListBackground() -> some View {
+        if #available(iOS 26, macOS 26, tvOS 26, *) {
+            self.scrollContentBackground(.hidden)
+        } else {
+            self
+        }
+    }
+
+    /// iPhone: the glass tab bar shrinks to a compact pill while scrolling down.
+    @ViewBuilder
+    func skjoldTabBarMinimizesOnScroll() -> some View {
+        #if compiler(>=6.2) && os(iOS)
+        if #available(iOS 26, *) {
+            self.tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            self
+        }
+        #else
+        self
+        #endif
     }
 
     /// Prominent (accent) button – glass prominent on 26, bordered prominent elsewhere.
@@ -191,6 +290,30 @@ extension View {
         #else
         self
         #endif
+    }
+}
+
+/// Round glass icon button (detail actions, player controls). Interactive glass on 26.
+struct GlassIconButton: View {
+    let systemImage: String
+    let label: String
+    var size: CGFloat = 44
+    var tint: Color? = nil
+    var kind: SkjoldGlassKind = .regular
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: size * 0.4, weight: .semibold))
+                .foregroundStyle(tint == nil ? Color.primary : Color.black)
+                .frame(width: size, height: size)
+                .contentShape(Circle())
+                .skjoldGlass(kind, in: Circle(), tint: tint, interactive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .help(label)
     }
 }
 

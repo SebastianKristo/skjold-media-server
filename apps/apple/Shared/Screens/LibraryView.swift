@@ -101,6 +101,7 @@ struct LibraryView: View {
 
     private var filterBar: some View {
         ScrollView(.horizontal, showsIndicators: false) {
+            GlassGroup(spacing: 10) {
             HStack(spacing: 10) {
                 #if os(tvOS)
                 sortMenu
@@ -121,6 +122,7 @@ struct LibraryView: View {
             #if os(tvOS)
             .padding(.vertical, 20)
             #endif
+            }
         }
         .scrollClipDisabled()
         #if os(tvOS)
@@ -211,14 +213,9 @@ struct FilterChip: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
             .foregroundStyle(isOn ? Color.black : Color.primary)
-            .background {
-                if isOn {
-                    Capsule().fill(Theme.accent)
-                } else {
-                    Capsule().fill(.clear).skjoldGlass(in: Capsule())
-                }
-            }
             .contentShape(Capsule())
+            .skjoldGlass(in: Capsule(), tint: isOn ? Theme.accent : nil, interactive: true)
+            .animation(.spring(duration: 0.3), value: isOn)
             #endif
         }
         #if os(tvOS)

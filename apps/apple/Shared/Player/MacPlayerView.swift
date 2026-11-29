@@ -12,6 +12,7 @@ struct MacPlayerScreen: View {
     @State private var controller: PlayerController?
     @State private var showOptions = false
     @State private var isHovering = false
+    @Namespace private var glassSpace
 
     var body: some View {
         ZStack {
@@ -61,7 +62,7 @@ struct MacPlayerScreen: View {
                     Image(systemName: "captions.bubble")
                         .font(.title3)
                         .frame(width: 36, height: 36)
-                        .skjoldGlass(in: Circle(), interactive: true)
+                        .skjoldGlass(.clear, in: Circle(), interactive: true)
                 }
                 .buttonStyle(.plain)
                 .help("Lyd og undertekster")
@@ -80,10 +81,14 @@ struct MacPlayerScreen: View {
 
             Spacer()
 
+            // The skip button and the next-episode card share one glass container, so the pill
+            // morphs into the card when the credits start (Liquid Glass on macOS 26).
+            GlassGroup(spacing: 16) {
             HStack(alignment: .bottom, spacing: 12) {
                 Spacer()
                 if controller.nextEpisode != nil {
                     nextEpisodeCard(controller)
+                        .skjoldGlassID("playerAction", in: glassSpace)
                 } else if controller.activeSkipSegment != nil {
                     Button {
                         controller.skipActiveSegment()
@@ -96,8 +101,10 @@ struct MacPlayerScreen: View {
                     }
                     .buttonStyle(.plain)
                     .keyboardShortcut("s", modifiers: [])
+                    .skjoldGlassID("playerAction", in: glassSpace)
                     .transition(.opacity.combined(with: .move(edge: .trailing)))
                 }
+            }
             }
             .padding(.trailing, 28)
             .padding(.bottom, 90) // above the floating AVPlayerView controls

@@ -40,7 +40,7 @@ struct EpisodeRow: View {
                                 .font(.title3)
                                 .foregroundStyle(.white)
                                 .padding(10)
-                                .background(.black.opacity(0.35), in: Circle())
+                                .skjoldGlass(.clear, in: Circle())
                         }
                         .overlay(alignment: .bottom) {
                             if item.userData.isResumable {
