@@ -84,7 +84,11 @@ struct DownloadsView: View {
             }
             Button("Avbryt", role: .cancel) {}
         }
-        .refreshable { model.downloads.resumePending() }
+        .refreshable { await refreshDownloads() }
+    }
+
+    private func refreshDownloads() async {
+        model.downloads.resumePending()
     }
 
     private var storageSummary: some View {
