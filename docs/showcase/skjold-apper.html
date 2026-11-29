@@ -1,0 +1,929 @@
+<title>Skjold-appene</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: page chrome follows the viewer's theme; every device screen renders Skjold's own dark-first app palette (docs/DESIGN.md). */
+:root {
+  --bg: #f3f2ef; --surface: #ffffff; --line: rgba(20,18,12,.12); --fg: #18160f; --muted: #6a6558;
+  --accent: #c97800; --accent-soft: rgba(224,138,0,.14);
+  --stage: #e6e3dc; --frame: #1b1b1f; --frame-hi: #3a3a40;
+  --display: "Bricolage Grotesque", "Inter", system-ui, sans-serif;
+  --body: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  /* app palette (Skjold dark) */
+  --a-bg: #0b0b0f; --a-surface: rgba(28,28,32,.72); --a-solid: #1c1c21; --a-line: rgba(255,255,255,.10);
+  --a-fg: #ffffff; --a-muted: rgba(235,235,245,.62); --a-accent: #ffb340; --a-ok: #32d74b;
+}
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {
+  --bg: #121214; --surface: #1b1b1f; --line: rgba(255,255,255,.10); --fg: #f2f1ee; --muted: #a29d91;
+  --accent: #ffb340; --accent-soft: rgba(255,179,64,.14); --stage: #1a1a1e; --frame: #050506; --frame-hi: #2c2c31; color-scheme: dark;
+} }
+:root[data-theme="dark"] {
+  --bg: #121214; --surface: #1b1b1f; --line: rgba(255,255,255,.10); --fg: #f2f1ee; --muted: #a29d91;
+  --accent: #ffb340; --accent-soft: rgba(255,179,64,.14); --stage: #1a1a1e; --frame: #050506; --frame-hi: #2c2c31; color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--body); margin: 0; }
+.page { max-width: 1320px; margin: 0 auto; padding-block: 28px 48px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+header.top { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 16px 32px; margin-bottom: 20px; }
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand h1 { font-family: var(--display); font-weight: 800; font-size: clamp(28px, 4vw, 40px); letter-spacing: -.02em; margin: 0; text-wrap: balance; }
+.brand p { margin: 4px 0 0; color: var(--muted); max-width: 60ch; line-height: 1.45; }
+.shield { width: 44px; height: 44px; flex: none; }
+.devices { display: flex; gap: 6px; flex-wrap: wrap; }
+.devices button { font: 600 13px/1 var(--body); color: var(--fg); background: var(--surface); border: 1px solid var(--line);
+  padding: 9px 13px; border-radius: 999px; cursor: pointer; display: inline-flex; gap: 7px; align-items: center; }
+.devices button[aria-pressed="true"] { background: var(--fg); color: var(--bg); border-color: var(--fg); }
+.devices button:focus-visible, .screens button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.devices svg { width: 15px; height: 15px; }
+
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; align-items: start; }
+@media (max-width: 980px) { .layout { grid-template-columns: minmax(0, 1fr); } }
+.stage { background: var(--stage); border-radius: 22px; padding: 28px 20px; display: flex; flex-direction: column; align-items: center; gap: 14px; min-width: 0; }
+.screens { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; background: var(--surface); border: 1px solid var(--line); padding: 4px; border-radius: 12px; }
+.screens button { font: 500 12.5px/1 var(--body); background: none; border: 0; color: var(--muted); padding: 8px 11px; border-radius: 8px; cursor: pointer; }
+.screens button[aria-pressed="true"] { background: var(--accent-soft); color: var(--fg); }
+.fit { width: 100%; position: relative; overflow: hidden; }
+.scaler { transform-origin: top left; position: absolute; top: 0; left: 0; }
+.hint { font-size: 12.5px; color: var(--muted); text-align: center; max-width: 70ch; }
+kbd { font: 600 11px var(--body); border: 1px solid var(--line); border-bottom-width: 2px; padding: 1px 5px; border-radius: 4px; background: var(--surface); }
+
+aside.info { background: var(--surface); border: 1px solid var(--line); border-radius: 18px; padding: 20px; display: grid; gap: 14px; }
+aside.info h2 { font-family: var(--display); font-weight: 600; font-size: 22px; margin: 0; letter-spacing: -.01em; }
+.tech { display: flex; flex-wrap: wrap; gap: 6px; }
+.tech span { font-size: 11.5px; font-weight: 600; letter-spacing: .03em; text-transform: uppercase; color: var(--muted); border: 1px solid var(--line); padding: 4px 8px; border-radius: 6px; }
+aside.info ul { margin: 0; padding-left: 18px; display: grid; gap: 6px; font-size: 13.5px; line-height: 1.45; }
+aside.info .path { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); word-break: break-all; }
+.status { font-size: 12.5px; line-height: 1.45; padding: 10px 12px; border-radius: 10px; background: var(--accent-soft); }
+
+/* ---------- Device frames ---------- */
+.dev { position: relative; background: var(--frame); box-shadow: 0 30px 60px -20px rgba(0,0,0,.45), inset 0 0 0 2px var(--frame-hi); }
+.dev .screen { position: absolute; overflow: hidden; background: var(--a-bg); }
+.dev.phone { border-radius: 58px; }
+.dev.phone .screen { inset: 14px; border-radius: 46px; }
+.dev.phone.ios .island { position: absolute; top: 25px; left: 50%; width: 120px; height: 34px; margin-left: -60px; background: #000; border-radius: 20px; z-index: 30; }
+.dev.phone.android { border-radius: 40px; }
+.dev.phone.android .screen { inset: 12px; border-radius: 30px; }
+.dev.phone.android .island { position: absolute; top: 26px; left: 50%; width: 14px; height: 14px; margin-left: -7px; background: #000; border-radius: 50%; z-index: 30; }
+.dev.tablet { border-radius: 38px; }
+.dev.tablet .screen { inset: 22px; border-radius: 20px; }
+.dev.window { border-radius: 12px; background: #2a2a2e; }
+.dev.window .screen { inset: 38px 0 0 0; border-radius: 0 0 12px 12px; }
+.dev.window .bar { position: absolute; inset: 0 0 auto 0; height: 38px; display: flex; align-items: center; padding: 0 14px; gap: 8px; }
+.dev.window .bar i { width: 12px; height: 12px; border-radius: 50%; display: block; }
+.dev.window .bar .url { margin: 0 auto; background: rgba(255,255,255,.08); color: rgba(255,255,255,.7); font: 12px var(--body); padding: 5px 60px; border-radius: 7px; }
+.dev.window .bar .wtitle { margin: 0 auto; color: rgba(255,255,255,.7); font: 600 12px var(--body); }
+.dev.tv { border-radius: 10px; }
+.dev.tv .screen { inset: 12px; border-radius: 2px; }
+.dev.tv .stand { position: absolute; bottom: -46px; left: 50%; width: 260px; height: 46px; margin-left: -130px; background: linear-gradient(#2b2b30, #141416); clip-path: polygon(20% 0, 80% 0, 100% 100%, 0 100%); }
+
+/* ---------- App (inside devices) ---------- */
+.app { position: absolute; inset: 0; color: var(--a-fg); font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", var(--body); background: var(--a-bg); overflow: hidden; }
+.app.android { font-family: "Roboto", var(--body); }
+.app .scroll { position: absolute; inset: 0; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+.app .scroll::-webkit-scrollbar { display: none; }
+.glass { background: var(--a-surface); backdrop-filter: blur(30px) saturate(1.6); -webkit-backdrop-filter: blur(30px) saturate(1.6); }
+.app button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; padding: 0; }
+.app .pill { font-size: .78em; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; padding: .28em .55em; border-radius: .4em; background: rgba(255,255,255,.12); color: var(--a-muted); white-space: nowrap; }
+.app .pill.hi { color: #111; background: var(--a-accent); }
+.app .btn { display: inline-flex; align-items: center; justify-content: center; gap: .5em; font-weight: 600; border-radius: 12px; padding: .7em 1.3em; background: rgba(255,255,255,.14); }
+.app .btn.primary { background: var(--a-accent); color: #111; }
+.app .btn.round { width: 2.9em; height: 2.9em; padding: 0; border-radius: 50%; }
+.app svg.i { width: 1.15em; height: 1.15em; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.app .muted { color: var(--a-muted); }
+
+/* nav */
+.topnav { position: absolute; top: 0; left: 0; right: 0; z-index: 20; display: flex; align-items: center; gap: 22px; }
+.topnav .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; }
+.topnav nav { display: flex; gap: 4px; margin: 0 auto; }
+.topnav nav button { padding: .5em 1em; border-radius: 999px; color: var(--a-muted); font-weight: 500; }
+.topnav nav button.on { background: rgba(255,255,255,.14); color: var(--a-fg); }
+.avatar { width: 2em; height: 2em; border-radius: 50%; background: var(--a-accent); color: #111; font-weight: 700; display: grid; place-items: center; font-size: .9em; }
+.tabbar { position: absolute; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; justify-content: space-around; border-top: .5px solid var(--a-line); }
+.tabbar button { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 500; color: var(--a-muted); flex: 1; }
+.tabbar button.on { color: var(--a-accent); }
+.tabbar svg.i { width: 24px; height: 24px; }
+.tabbar.md button.on span.ind { background: rgba(255,179,64,.22); }
+.tabbar.md span.ind { padding: 4px 18px; border-radius: 16px; display: flex; }
+.sidebar { position: absolute; top: 0; bottom: 0; left: 0; z-index: 20; border-right: .5px solid var(--a-line); display: flex; flex-direction: column; gap: 2px; }
+.sidebar .logo { display: flex; align-items: center; gap: 8px; font-weight: 700; margin-bottom: 14px; }
+.sidebar button { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 9px; color: var(--a-fg); text-align: left; }
+.sidebar button.on { background: rgba(255,179,64,.18); color: var(--a-accent); }
+.sidebar .sec { font-size: 11px; font-weight: 600; color: var(--a-muted); padding: 14px 10px 4px; letter-spacing: .02em; }
+
+/* content */
+.hero { position: relative; overflow: hidden; display: flex; align-items: flex-end; }
+.hero .art, .backdrop .art { position: absolute; inset: 0; }
+.hero::after, .backdrop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(to top, var(--a-bg) 2%, rgba(11,11,15,.55) 38%, rgba(11,11,15,0) 70%), linear-gradient(to right, rgba(11,11,15,.7), rgba(11,11,15,0) 60%); }
+.hero .txt, .backdrop .txt { position: relative; z-index: 2; display: grid; gap: .7em; }
+.hero h2, .backdrop h2 { font-family: var(--display); font-weight: 800; letter-spacing: -.02em; line-height: .95; margin: 0; }
+.meta { display: flex; flex-wrap: wrap; gap: .4em; align-items: center; }
+.dots { display: flex; gap: 6px; position: absolute; right: 1.2em; bottom: 1.2em; z-index: 3; }
+.dots i { width: 6px; height: 6px; border-radius: 3px; background: rgba(255,255,255,.35); display: block; }
+.dots i.on { width: 18px; background: #fff; }
+.shelf h3 { font-size: 1.1em; font-weight: 700; margin: 0 0 .55em; display: flex; align-items: center; gap: .3em; }
+.row { display: flex; gap: .7em; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }
+.row::-webkit-scrollbar { display: none; }
+.card { flex: none; display: grid; gap: .35em; text-align: left; transition: transform .18s ease; }
+.card .art { position: relative; border-radius: 10px; overflow: hidden; }
+.card .cap { font-size: .82em; line-height: 1.25; }
+.card .cap small { display: block; color: var(--a-muted); }
+.prog { position: absolute; left: .5em; right: .5em; bottom: .5em; height: 3px; border-radius: 2px; background: rgba(255,255,255,.28); }
+.prog i { display: block; height: 100%; border-radius: 2px; background: var(--a-accent); }
+.posterart { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: flex-end; padding: 10%; }
+.posterart b { font-family: var(--display); font-weight: 800; line-height: .95; letter-spacing: -.02em; text-shadow: 0 2px 12px rgba(0,0,0,.35); }
+.posterart small { font-size: .55em; letter-spacing: .14em; text-transform: uppercase; opacity: .8; margin-top: .4em; }
+.played { position: absolute; top: .45em; right: .45em; width: 1.4em; height: 1.4em; border-radius: 50%; background: var(--a-ok); display: grid; place-items: center; color: #fff; }
+.played svg.i { width: .85em; height: .85em; stroke-width: 3; }
+.tv-focus .card.focus { transform: scale(1.08); z-index: 3; }
+.tv-focus .card.focus .art { box-shadow: 0 0 0 3px var(--a-accent), 0 18px 30px rgba(0,0,0,.55); }
+.tv-focus [data-f].focus:not(.card) { box-shadow: 0 0 0 3px var(--a-accent); transform: scale(1.05); }
+.tv-focus [data-f] { transition: transform .15s ease, box-shadow .15s ease; }
+
+.backdrop { position: relative; display: flex; align-items: flex-end; }
+.actions { display: flex; gap: .6em; align-items: center; flex-wrap: wrap; }
+.overview { color: var(--a-muted); line-height: 1.5; max-width: 62ch; margin: 0; }
+.cast .art { border-radius: 50%; display: grid; place-items: center; font-weight: 700; }
+.seasons { display: flex; gap: .4em; }
+.seasons button { padding: .45em .95em; border-radius: 999px; background: rgba(255,255,255,.1); font-weight: 600; font-size: .9em; }
+.seasons button.on { background: var(--a-fg); color: #111; }
+.ep { display: grid; gap: .9em; align-items: center; text-align: left; width: 100%; }
+.ep .art { position: relative; border-radius: 9px; overflow: hidden; aspect-ratio: 16/9; }
+.ep h4 { margin: 0 0 .2em; font-size: .98em; }
+.ep p { margin: 0; font-size: .85em; color: var(--a-muted); line-height: 1.4; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.menu { position: absolute; z-index: 40; min-width: 14em; border-radius: 14px; padding: .35em; box-shadow: 0 20px 40px rgba(0,0,0,.5); border: .5px solid var(--a-line); }
+.menu button { display: flex; width: 100%; align-items: center; gap: .7em; padding: .6em .8em; border-radius: 9px; font-size: .92em; text-align: left; }
+.menu button:hover { background: rgba(255,255,255,.08); }
+.menu hr { border: 0; border-top: .5px solid var(--a-line); margin: .3em .4em; }
+.sheet { position: absolute; z-index: 50; inset: 0; display: grid; place-items: center; background: rgba(0,0,0,.45); }
+.sheet .panel { width: min(92%, 34em); max-height: 86%; overflow: auto; border-radius: 20px; padding: 1.2em; display: grid; gap: .8em; border: .5px solid var(--a-line); background: rgba(28,28,32,.92); }
+.sheet h3 { margin: 0; font-size: 1.15em; }
+.field { display: flex; gap: .5em; }
+.field span { flex: 1; padding: .6em .8em; border-radius: 10px; background: rgba(255,255,255,.08); }
+.result { display: grid; grid-template-columns: 3.2em 1fr; gap: .8em; align-items: center; text-align: left; padding: .5em; border-radius: 12px; }
+.result.on { background: rgba(255,179,64,.15); box-shadow: inset 0 0 0 1px rgba(255,179,64,.5); }
+.result .art { position: relative; aspect-ratio: 2/3; border-radius: 6px; overflow: hidden; }
+.result small { color: var(--a-muted); display: block; }
+
+/* player */
+.player { position: absolute; inset: 0; z-index: 60; background: #000; }
+.player .video { position: absolute; inset: 0; }
+.player .shade { position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,.75), rgba(0,0,0,0) 35%), linear-gradient(to bottom, rgba(0,0,0,.6), rgba(0,0,0,0) 22%); }
+.player .ptop { position: absolute; left: 0; right: 0; top: 0; display: flex; align-items: center; gap: 1em; }
+.player .ptitle small { display: block; color: rgba(255,255,255,.7); font-size: .8em; }
+.player .pbottom { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: .7em; }
+.timeline { position: relative; height: 5px; border-radius: 3px; background: rgba(255,255,255,.25); cursor: pointer; }
+.timeline .fill { position: absolute; left: 0; top: 0; bottom: 0; background: #fff; border-radius: 3px; }
+.timeline .seg { position: absolute; top: -3px; bottom: -3px; border-radius: 2px; background: rgba(255,179,64,.55); }
+.timeline .knob { position: absolute; top: 50%; width: 13px; height: 13px; border-radius: 50%; background: #fff; transform: translate(-50%, -50%); }
+.pctl { display: flex; align-items: center; gap: 1.1em; }
+.pctl .time { font-variant-numeric: tabular-nums; font-size: .85em; color: rgba(255,255,255,.85); }
+.pctl .grow { flex: 1; }
+.skip { position: absolute; z-index: 5; display: inline-flex; align-items: center; gap: .5em; font-weight: 600; padding: .75em 1.3em; border-radius: 999px; background: rgba(255,255,255,.92); color: #111 !important; box-shadow: 0 10px 30px rgba(0,0,0,.4); animation: pop .25s ease; }
+.nextcard { position: absolute; z-index: 5; display: grid; grid-template-columns: 9em 1fr; gap: .9em; padding: .7em; border-radius: 16px; align-items: center; width: 25em; max-width: 80%; animation: pop .25s ease; }
+.nextcard .art { position: relative; aspect-ratio: 16/9; border-radius: 9px; overflow: hidden; }
+.ring { width: 2.6em; height: 2.6em; }
+.subline { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; font-weight: 600; text-shadow: 0 0 6px #000, 0 2px 4px #000; white-space: pre-line; line-height: 1.3; z-index: 4; width: 88%; }
+.trackpanel { position: absolute; z-index: 6; border-radius: 16px; padding: .8em; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8em; border: .5px solid var(--a-line); background: rgba(28,28,32,.9); }
+.trackpanel h5 { margin: 0 0 .4em; font-size: .75em; letter-spacing: .06em; text-transform: uppercase; color: var(--a-muted); }
+.trackpanel button { display: flex; align-items: center; gap: .4em; width: 100%; padding: .35em .3em; border-radius: 7px; font-size: .85em; text-align: left; }
+.trackpanel button.on { color: var(--a-accent); }
+.trackpanel .offset { display: flex; align-items: center; gap: .3em; margin-top: .4em; font-size: .8em; }
+.trackpanel .offset button { width: auto; background: rgba(255,255,255,.1); padding: .25em .5em; justify-content: center; }
+@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .skip, .nextcard { animation: none; } .card, .tv-focus [data-f] { transition: none; } }
+.dl { display: grid; grid-template-columns: 6.4em 1fr auto; gap: .9em; align-items: center; padding: .6em 0; border-bottom: .5px solid var(--a-line); }
+.dl .art { position: relative; aspect-ratio: 16/9; border-radius: 8px; overflow: hidden; }
+.bar { height: 4px; border-radius: 2px; background: rgba(255,255,255,.15); margin-top: .45em; }
+.bar i { display: block; height: 100%; border-radius: 2px; background: var(--a-accent); }
+.group { border-radius: 14px; background: var(--a-solid); overflow: hidden; }
+.setting { display: flex; justify-content: space-between; align-items: center; gap: 1em; padding: .8em 1em; border-bottom: .5px solid var(--a-line); font-size: .93em; }
+.setting:last-child { border-bottom: 0; }
+.setting .val { color: var(--a-muted); display: flex; gap: .3em; align-items: center; }
+.toggle { width: 2.9em; height: 1.75em; border-radius: 1em; background: rgba(255,255,255,.2); position: relative; flex: none; }
+.toggle::after { content: ""; position: absolute; top: .15em; left: .15em; width: 1.45em; height: 1.45em; border-radius: 50%; background: #fff; transition: left .15s; }
+.toggle.on { background: var(--a-ok); }
+.toggle.on::after { left: 1.3em; }
+.sectitle { font-size: .78em; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--a-muted); margin: 1.2em 0 .5em .9em; }
+.searchbox { display: flex; align-items: center; gap: .5em; padding: .65em .9em; border-radius: 12px; background: rgba(255,255,255,.1); }
+.empty { color: var(--a-muted); text-align: center; padding: 3em 1em; line-height: 1.5; }
+.pgroup { display: inline-flex; align-items: center; gap: 1.4em; padding: .55em 1.3em; border-radius: 999px; }
+.statusbar { position: absolute; top: 0; left: 0; right: 0; height: 54px; z-index: 70; display: flex; align-items: center; justify-content: space-between; padding: 6px 34px 0; font: 600 15px -apple-system, var(--body); color: #fff; pointer-events: none; }
+.edgefade { position: absolute; top: 0; left: 0; right: 0; height: 110px; z-index: 19; pointer-events: none; background: linear-gradient(rgba(11,11,15,.92), rgba(11,11,15,.55) 45%, rgba(11,11,15,0)); }
+.statusbar.android { height: 40px; padding: 4px 26px 0; font-size: 13px; }
+.statusbar .icons { display: flex; gap: 6px; align-items: center; }
+.statusbar .icons svg { width: 17px; height: 17px; }
+
+/* ---------- Liquid Glass (Apple OS 26) – always on for iPhone, iPad, Mac and Apple TV ---------- */
+.lg .glass, .lg .btn, .lg .pill, .lg .seasons button, .lg .searchbox, .lg .dots, .lg .menu, .lg .sheet .panel,
+.lg .trackpanel, .lg .nextcard, .lg .skip, .lg .group, .lg .pgroup, .lg .topnav nav, .lg .lgsearch, .lg .played, .lg .chip {
+  background: linear-gradient(135deg, rgba(255,255,255,.20), rgba(255,255,255,.05) 42%, rgba(255,255,255,.11));
+  backdrop-filter: blur(16px) saturate(1.9) brightness(1.06); -webkit-backdrop-filter: blur(16px) saturate(1.9) brightness(1.06);
+  box-shadow: inset 0 1px .5px rgba(255,255,255,.55), inset 0 -1px 1px rgba(255,255,255,.14), inset 0 0 0 .5px rgba(255,255,255,.22), 0 10px 28px rgba(0,0,0,.30);
+  border: 0; }
+.lg .pill, .lg .dots, .lg .played { background: linear-gradient(135deg, rgba(255,255,255,.14), rgba(255,255,255,.03)); backdrop-filter: blur(8px) saturate(1.7); -webkit-backdrop-filter: blur(8px) saturate(1.7); box-shadow: inset 0 1px .5px rgba(255,255,255,.45), inset 0 0 0 .5px rgba(255,255,255,.18); color: rgba(255,255,255,.9); }
+.lg .btn.primary, .lg .pill.hi, .lg .seasons button.on, .lg .chip.on {
+  background: linear-gradient(135deg, rgba(255,214,140,.96), rgba(255,172,40,.90) 55%, rgba(255,196,100,.94));
+  color: #1a1200 !important; box-shadow: inset 0 1px .5px rgba(255,255,255,.85), inset 0 -1px 1px rgba(120,60,0,.25), 0 10px 26px rgba(255,160,20,.28); }
+.lg .btn:hover, .lg .lgsearch:hover, .lg .tabbar button:hover { filter: brightness(1.12); }
+.lg .btn:active, .lg .lgsearch:active { transform: scale(.96); }
+.lg .skip { color: #fff !important; }
+.lg .menu, .lg .sheet .panel, .lg .trackpanel, .lg .nextcard { background: linear-gradient(135deg, rgba(60,60,70,.55), rgba(30,30,36,.45)); }
+.lg .group { background: linear-gradient(135deg, rgba(255,255,255,.10), rgba(255,255,255,.04)); box-shadow: inset 0 1px .5px rgba(255,255,255,.3), inset 0 0 0 .5px rgba(255,255,255,.14); }
+.lg .played { color: var(--a-ok); }
+/* iPhone: floating glass tab bar + separate search button; shrinks while scrolling */
+.lg .tabbar { left: 16px; right: 90px; bottom: 24px; height: 64px; border-radius: 32px; padding: 0 6px !important; border-top: 0;
+  align-items: center; justify-content: space-between; transition: right .45s cubic-bezier(.2,.9,.25,1); overflow: hidden; }
+.lg .tabbar button { flex: 1; height: 54px; justify-content: center; border-radius: 27px; color: rgba(255,255,255,.92); min-width: 52px; transition: background .25s; }
+.lg .tabbar button.on { color: var(--a-accent); background: rgba(255,255,255,.15); box-shadow: inset 0 1px .5px rgba(255,255,255,.35); }
+.lg .lgsearch { position: absolute; right: 16px; bottom: 24px; width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; z-index: 21; color: #fff; }
+.lg .lgsearch.on { color: var(--a-accent); }
+.lg .lgsearch svg.i { width: 26px; height: 26px; }
+.lg.mini .tabbar { right: calc(100% - 80px); }
+.lg.mini .tabbar button:not(.on) { display: none; }
+.lg.mini .tabbar button span { display: none; }
+/* iPad / Mac: floating glass sidebar; artwork continues underneath */
+.lg .sidebar { top: 10px; bottom: 10px; left: 10px; border-radius: 26px; border-right: 0; }
+.lg .sidebar button.on { background: rgba(255,255,255,.15); color: var(--a-fg); box-shadow: inset 0 1px .5px rgba(255,255,255,.35); }
+.lg .sidebar button.on svg { color: var(--a-accent); }
+.lg.mac .sidebar { border-radius: 18px; padding-top: 46px !important; }
+.dev.window.lgwin .screen { inset: 0; border-radius: 12px; }
+.dev.window.lgwin .bar { z-index: 80; background: transparent; height: 46px; padding-left: 28px; pointer-events: none; }
+.dev.window.lgwin .bar .wtitle { display: none; }
+/* Apple TV: glass tab capsule */
+.lg .topnav nav { padding: 6px; border-radius: 999px; }
+.lg .topnav nav button { color: rgba(255,255,255,.85); }
+.lg .topnav nav button.on { background: rgba(255,255,255,.2); color: #fff; box-shadow: inset 0 1px .5px rgba(255,255,255,.45); }
+.lg .topnav.glass { background: transparent; backdrop-filter: none; -webkit-backdrop-filter: none; }
+.lg .player .btn.round { width: 2.7em; height: 2.7em; }
+@media (prefers-reduced-motion: reduce) { .lg .tabbar { transition: none; } }
+
+/* ---------- Setup flow (connect + sign in) ---------- */
+.ob { position: absolute; inset: 0; z-index: 60; background: #000; overflow-y: auto; scrollbar-width: none; }
+.ob::-webkit-scrollbar { display: none; }
+.ob-bg { position: absolute; inset: 0; pointer-events: none; transform-origin: top center; animation: obBreathe 7s ease-in-out infinite alternate;
+  background: radial-gradient(72% 46% at -6% 7%, rgba(28,51,158,.95), transparent 70%), radial-gradient(58% 40% at 106% -2%, rgba(219,122,13,.42), transparent 70%), #000; }
+.ob-bg.warm { background: radial-gradient(72% 46% at -6% 7%, rgba(28,51,158,.85), transparent 70%), radial-gradient(42% 28% at 52% 15%, rgba(140,13,31,.6), transparent 72%), radial-gradient(58% 40% at 106% -2%, rgba(219,122,13,.58), transparent 70%), #000; }
+.ob-bg::after { content: ""; position: absolute; inset: 0; background: linear-gradient(rgba(0,0,0,0) 22%, #000 58%); }
+@keyframes obBreathe { to { transform: scale(1.07); } }
+.ob-col { position: relative; display: flex; flex-direction: column; min-height: 100%; max-width: 40em; margin: 0 auto; gap: 1.15em; }
+.ob-spacer { flex: 1; min-height: 2em; }
+.ob-brand { display: flex; align-items: center; gap: .3em; font-weight: 700; font-size: 3.3em; letter-spacing: -.035em; }
+.ob-brand svg { width: 1.05em; height: 1.05em; }
+.ob-title { font: 800 2.9em/1.04 -apple-system, BlinkMacSystemFont, "SF Pro Display", var(--body); letter-spacing: -.035em; margin: 0; }
+.app.android .ob-title { font-family: "Roboto", var(--body); }
+.ob-sub { font-size: 1.36em; color: rgba(255,255,255,.62); margin: -.35em 0 .55em; font-weight: 500; }
+.ob-field { display: flex; align-items: center; gap: 1.05em; min-height: 4.25em; padding: 0 1.45em; border-radius: 1.6em; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.13); transition: border-color .2s, background .2s; }
+.ob-field.err, .ob-gf.err { border-color: rgba(255,102,92,.65); background: rgba(255,102,92,.07); }
+.ob-field svg.i { color: rgba(255,255,255,.45); width: 1.45em; height: 1.45em; }
+.ob input { all: unset; flex: 1; min-width: 0; font-size: 1.36em; color: #fff; caret-color: var(--a-accent); }
+.ob input::placeholder { color: rgba(255,255,255,.4); }
+.ob-gf { border-radius: 1.6em; background: rgba(255,255,255,.06); border: 1px solid rgba(255,255,255,.13); overflow: hidden; }
+.ob-gf .ob-field { border: 0; border-radius: 0; background: none; }
+.ob-gf .ob-field + .ob-field { border-top: .5px solid rgba(255,255,255,.10); }
+.ob-gf .ob-field.dim { background: rgba(255,255,255,.035); }
+.ob-eye { color: rgba(255,255,255,.62); display: grid; place-items: center; }
+.ob-eye svg.i { width: 1.55em; height: 1.55em; }
+.ob-err { color: #ff665c; display: flex; gap: .55em; align-items: center; font-size: 1.3em; font-weight: 500; padding: 0 .45em; animation: pop .25s ease; }
+.ob-err svg.i { width: 1.15em; height: 1.15em; }
+.ob-advbtn { display: flex; gap: .55em; align-items: center; font-size: 1.36em; color: rgba(255,255,255,.62); padding: 0 .45em; align-self: flex-start; font-weight: 500; }
+.ob-advbtn .chev svg.i { transition: transform .25s; width: .85em; height: .85em; stroke-width: 2.6; }
+.ob-advbtn .chev.up svg.i { transform: rotate(180deg); }
+.ob-group { border-radius: 1.6em; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.13); animation: pop .25s ease; }
+.ob-row { display: flex; justify-content: space-between; align-items: center; gap: 1em; min-height: 3.3em; padding: 0 1.05em; font-size: 1.36em; }
+.ob-row + .ob-row { border-top: .5px solid rgba(255,255,255,.10); }
+.ob-row input { font-size: 1em; text-align: right; max-width: 5em; }
+.ob-seg { display: flex; background: rgba(255,255,255,.08); border-radius: 999px; padding: 3px; gap: 2px; }
+.ob-seg button { padding: .38em .85em; border-radius: 999px; font-weight: 600; font-size: .84em; color: rgba(255,255,255,.85); transition: background .2s; }
+.ob-seg button.on { background: rgba(255,255,255,.22); color: #fff; }
+.ob-help { color: rgba(255,255,255,.45); font-size: 1.12em; margin: -.3em .55em 0; line-height: 1.4; }
+.ob-cta { width: 100%; min-height: 4.15em; border-radius: 999px; background: #efefef !important; color: #000 !important; font-weight: 700; font-size: 1.45em !important; margin-top: .45em; box-shadow: none !important; }
+.ob-cta:active { transform: scale(.98); }
+.ob-foot { text-align: center; color: rgba(255,255,255,.45); font-size: 1.15em; margin: .3em 0 0; }
+.ob-top { display: flex; justify-content: space-between; align-items: center; }
+.ob-back { width: 3.6em; height: 3.6em; border-radius: 50%; display: grid; place-items: center; background: rgba(90,90,160,.35); }
+.ob-back svg.i { width: 1.6em; height: 1.6em; stroke-width: 2.6; }
+.ob-chip { display: flex; align-items: center; gap: .55em; padding: .4em 1.05em .4em .45em; border-radius: 999px; font-weight: 600; font-size: 1.25em; background: rgba(140,56,26,.35); }
+.ob-chip .chev svg.i { width: .85em; height: .85em; stroke-width: 2.6; color: rgba(255,255,255,.6); }
+.ob-appicon { width: 1.95em; height: 1.95em; border-radius: .52em; background: linear-gradient(135deg, #1a2e94, #0d0d1f); display: grid; place-items: center; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.2); }
+.ob-appicon svg { width: 1.5em; height: 1.5em; }
+.ob-found { display: flex; gap: .5em; flex-wrap: wrap; }
+.ob-found button { display: flex; gap: .45em; align-items: center; padding: .55em 1em; border-radius: 999px; font-weight: 600; font-size: 1.05em; background: rgba(255,255,255,.1); }
+.ob-found svg.i { color: var(--a-accent); }
+.lg .ob-back, .lg .ob-chip, .lg .ob-found button {
+  backdrop-filter: blur(16px) saturate(1.9); -webkit-backdrop-filter: blur(16px) saturate(1.9);
+  box-shadow: inset 0 1px .5px rgba(255,255,255,.5), inset 0 -1px 1px rgba(255,255,255,.12), inset 0 0 0 .5px rgba(255,255,255,.22), 0 10px 26px rgba(0,0,0,.3); }
+.lg .ob-back { background: linear-gradient(135deg, rgba(120,120,200,.42), rgba(70,70,140,.22)); }
+.lg .ob-chip { background: linear-gradient(135deg, rgba(170,80,40,.42), rgba(90,40,20,.25)); }
+@media (prefers-reduced-motion: reduce) { .ob-bg { animation: none; } }
+</style>
+
+<div class="page">
+  <header class="top">
+    <div class="brand">
+      <svg class="shield" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 6 9v13c0 11.6 7.6 20.6 18 23 10.4-2.4 18-11.4 18-23V9L24 3Z" fill="#FFB340"/><path d="M20 16.5v15l12-7.5-12-7.5Z" fill="#111"/></svg>
+      <div>
+        <h1>Skjold-appene</h1>
+        <p>Én medieserver, sju klienter. Apple-enhetene vises med Liquid Glass. Velg en enhet og klikk deg rundt: hjem, detaljer, «Fiks treff», spilleren med «Hopp over intro», undertekster, nedlastinger og innstillinger.</p>
+      </div>
+    </div>
+    <div class="devices" id="devices" role="group" aria-label="Velg enhet"></div>
+  </header>
+
+  <div class="layout">
+    <section class="stage" aria-label="Forhåndsvisning">
+      <div class="screens" id="screens" role="group" aria-label="Hopp til skjerm"></div>
+      <div class="fit" id="fit"><div class="scaler" id="scaler"></div></div>
+      <p class="hint" id="hint"></p>
+    </section>
+    <aside class="info" id="info"></aside>
+  </div>
+</div>
+
+<script>
+(() => {
+const IC = {
+  home: '<path d="M3 11 12 4l9 7v9a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1z"/>',
+  film: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M7 4v16M17 4v16M3 9h4M3 15h4M17 9h4M17 15h4"/>',
+  tv: '<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M8 21h8M12 17v4"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  down: '<path d="M12 4v11M7 10l5 5 5-5M5 20h14"/>',
+  gear: '<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>',
+  play: '<path d="M7 4.5v15l12.5-7.5z" fill="currentColor" stroke="none"/>',
+  pause: '<path d="M7 5v14M17 5v14" stroke-width="3.5"/>',
+  check: '<path d="m5 12.5 4.5 4.5L19 7.5"/>',
+  heart: '<path d="M12 20s-7-4.4-7-10a4 4 0 0 1 7-2.6A4 4 0 0 1 19 10c0 5.6-7 10-7 10z"/>',
+  more: '<circle cx="5" cy="12" r="1.3" fill="currentColor"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/><circle cx="19" cy="12" r="1.3" fill="currentColor"/>',
+  back: '<path d="m15 5-7 7 7 7"/>',
+  x: '<path d="M6 6l12 12M18 6 6 18"/>',
+  cc: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M10 10.5a2 2 0 1 0 0 3M17 10.5a2 2 0 1 0 0 3"/>',
+  skip: '<path d="M5 5v14l9-7zM19 5v14"/>',
+  wand: '<path d="m4 20 11-11M14 4l1 2 2 1-2 1-1 2-1-2-2-1 2-1zM19 12l.6 1.4 1.4.6-1.4.6L19 16l-.6-1.4L17 14l1.4-.6z"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/>',
+  refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/>',
+  clock: '<circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/>',
+  pip: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/>',
+  hd: '<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M7 10v4M10 10v4M7 12h3M13 10v4h1.5a2 2 0 0 0 0-4z"/>',
+  r10: '<path d="M4 12a8 8 0 1 0 2.5-5.8M4 4v4h4"/>',
+  f10: '<path d="M20 12a8 8 0 1 1-2.5-5.8M20 4v4h-4"/>',
+  phone: '<rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  tablet: '<rect x="4" y="2.5" width="16" height="19" rx="2.5"/><path d="M11 18.5h2"/>',
+  laptop: '<rect x="4" y="4" width="16" height="11" rx="1.5"/><path d="M2 19h20"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/>',
+  alert: '<circle cx="12" cy="12" r="9"/><path d="M12 7.5v5.5M12 16.4v.1"/>',
+  chev: '<path d="m6 9 6 6 6-6"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1-3.8 4-5.5 7.5-5.5s6.5 1.7 7.5 5.5"/>',
+  lock: '<rect x="5" y="10.5" width="14" height="10" rx="2.5"/><path d="M8.5 10.5V7.5a3.5 3.5 0 0 1 7 0v3"/>',
+  eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  eyeoff: '<path d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+  radar: '<path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/>',
+  wifi: '<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r="1" fill="currentColor"/>',
+};
+const ic = (n, extra = '') => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true" ${extra}>${IC[n]}</svg>`;
+
+/* ---------- Example library (invented titles) ---------- */
+const M = [
+  { id: 'm1', t: 'Nordlys over Senja', y: 2024, g: ['Drama', 'Romantikk'], r: 7.9, min: 118, h: 205, age: '12', badges: ['4K', 'HDR'], ov: 'En nattfotograf vender hjem til Senja for å dokumentere vinterens siste nordlys, og finner et brev som snur opp ned på alt hun trodde om familien.' },
+  { id: 'm2', t: 'Den siste fergen', y: 2023, g: ['Thriller'], r: 7.4, min: 104, h: 12, age: '15', badges: ['1080p'], ov: 'Når stormen stenger fjorden, blir sju passasjerer sittende fast på nattfergen. En av dem lyver om hvem han er.' },
+  { id: 'm3', t: 'Sølvfjell', y: 2021, g: ['Eventyr', 'Familie'], r: 7.1, min: 96, h: 160, age: '7', badges: ['4K'], ov: 'To søsken følger et gammelt gruvekart inn i fjellet, og oppdager at legenden om sølvreven er sannere enn noen trodde.' },
+  { id: 'm4', t: 'Kystlinjen', y: 2015, g: ['Dokumentar'], r: 8.1, min: 88, h: 190, age: 'A', badges: ['1080p'], ov: 'Et år langs 100 000 kilometer norsk kystlinje, fra Hvaler til Grense Jakobselv.' },
+  { id: 'm5', t: 'Byen under isen', y: 2025, g: ['Sci-fi', 'Thriller'], r: 6.8, min: 124, h: 230, age: '15', badges: ['4K', 'Dolby Vision'], ov: 'Forskningsstasjonen på Svalbard mister kontakten med fastlandet, og noe under isen begynner å svare på signalene deres.' },
+  { id: 'm6', t: 'Måneskinn i Lofoten', y: 2019, g: ['Komedie'], r: 6.5, min: 99, h: 280, age: '9', badges: ['1080p'], ov: 'En Oslo-kokk arver en fiskebrygge i Reine, og må holde restauranten i gang gjennom én kaotisk sommer.' },
+  { id: 'm7', t: 'Vardø 1621', y: 2022, g: ['Historisk', 'Drama'], r: 7.6, min: 131, h: 18, age: '12', badges: ['4K'], ov: 'Etter storstormen som tok mennene på havet, må kvinnene i Vardø klare seg selv mens nye makter tar over landsbyen.' },
+];
+const S = { id: 's1', t: 'Vinterhavn', y: 2022, g: ['Krim', 'Drama'], r: 8.4, h: 215, age: '15', badges: ['4K', 'HDR'], seasons: 2,
+  ov: 'I en liten havneby i Finnmark forsvinner en tråler sporløst. Lensmann Ingrid Hætta må grave i byens hemmeligheter mens isen legger seg over havna.',
+  eps: [
+    { n: 1, t: 'Isen legger seg', min: 52, p: 1, ov: 'Tråleren «Nordstjerna» kommer ikke tilbake til havna, og Ingrid får saken på sin første dag.' },
+    { n: 2, t: 'Fyrvokteren', min: 49, p: 1, ov: 'En gammel fyrvokter påstår han så lys på havet natten tråleren forsvant.' },
+    { n: 3, t: 'Under overflaten', min: 51, p: .42, ov: 'Dykkerne finner noe på havbunnen som ikke stemmer med mannskapslisten.' },
+    { n: 4, t: 'Kald front', min: 54, p: 0, ov: 'Stormen isolerer byen, og noen prøver å få bevisene til å forsvinne.' },
+    { n: 5, t: 'Polarnatt', min: 50, p: 0, ov: 'Ingrid må velge mellom sannheten og familien.' },
+  ] };
+const S2 = { id: 's2', t: 'Fjordens hemmelighet', y: 2020, g: ['Mysterie'], r: 7.7, h: 175, age: '12', badges: ['1080p'], seasons: 3, ov: '', eps: [] };
+const S3 = { id: 's3', t: 'Grenseland', y: 2024, g: ['Drama'], r: 7.3, h: 40, age: '15', badges: ['4K'], seasons: 1, ov: '', eps: [] };
+const CAST = [['Ingrid Hætta', 'Maren Lie'], ['Johan Sara', 'Aslak Eira'], ['Karin Holm', 'Siri Nygaard'], ['Per Kvalsund', 'Tor Bakken'], ['Liv Andersen', 'Ane Dahl'], ['Mikkel Rask', 'Even Strand']];
+const ALL = [...M, S, S2, S3];
+const byId = (id) => ALL.find((x) => x.id === id) || S;
+
+const art = (it, kind = 'poster', fs = 1) => {
+  const h = it.h;
+  const bg = `radial-gradient(120% 80% at 70% 15%, hsla(${h + 30},70%,70%,.55), transparent 55%), radial-gradient(90% 70% at 10% 100%, hsla(${h - 20},80%,25%,.9), transparent 60%), linear-gradient(160deg, hsl(${h},45%,32%), hsl(${h + 25},55%,12%))`;
+  const ridge = `linear-gradient(transparent 62%, hsla(${h + 10},40%,8%,.85) 62.5%), linear-gradient(170deg, transparent 58%, hsla(${h},35%,14%,.9) 58.5%)`;
+  if (kind === 'poster') return `<div class="posterart" style="background:${ridge},${bg};font-size:${fs}em"><b>${it.t}</b><small>${it.y}</small></div>`;
+  return `<div class="posterart" style="background:${ridge},${bg}"></div>`;
+};
+
+/* ---------- Devices ---------- */
+const DEVICES = {
+  web: { label: 'Web', icon: 'globe', frame: 'window web', w: 1280, h: 800, nav: 'top', fs: 15, gut: 48, os: 'web',
+    tech: ['React 18', 'Vite', 'hls.js', 'TypeScript'], path: 'web/', title: 'Webapp',
+    status: 'Ferdig, bygget og testet mot serveren i nettleser.',
+    points: ['Serveres av Skjold på samme adresse (port 7979)', 'Glass-toppmeny, hyller med snap-scroll', 'Egen spiller: hls.js, scrubber med intro/rulletekst markert', 'Undertekst-editor med søk og erstatt', 'Admin: biblioteker, brukere, oppgaver, nøkler', 'Tastatur: mellomrom, piler, F, M, S (hopp over)'] },
+  iphone: { label: 'iPhone', icon: 'phone', frame: 'phone ios', w: 393, h: 852, nav: 'bottom', fs: 14, gut: 16, os: 'ios',
+    tech: ['SwiftUI', 'AVKit', 'iOS 17+', 'Liquid Glass (iOS 26)'], path: 'apps/apple/', title: 'iPhone',
+    status: 'Skrevet, men ikke kompilert ennå. Første bygg i Xcode kan trenge småfiks.',
+    points: ['Liquid Glass: flytende glass-tabbar som krymper når du scroller, egen søkeknapp', 'Glassknapper, glassmerker og glass-spillerkontroller', 'AVPlayerViewController med «Hopp over intro» som kontekstuell handling', 'Egen WebVTT-visning med forsinkelse ±0,1/±1 s', 'Nedlasting i bakgrunnen, seing synkes når du er på nett igjen', 'Lavere kvalitet automatisk på mobildata'] },
+  ipad: { label: 'iPad', icon: 'tablet', frame: 'tablet', w: 1180, h: 820, nav: 'sidebar', fs: 14.5, gut: 28, os: 'ios',
+    tech: ['SwiftUI', 'sidebarAdaptable', 'AVKit', 'Liquid Glass (iPadOS 26)'], path: 'apps/apple/', title: 'iPad',
+    status: 'Samme kode som iPhone. Ikke kompilert ennå.',
+    points: ['Liquid Glass: flytende glass-sidepanel med seksjonen «Bibliotek»', 'Plakatbildet fortsetter uskarpt under sidepanelet', 'Sidepanel som kan skjules (iPadOS 18)', 'Bredere rutenett og to kolonner på detaljsider', 'Bilde-i-bilde og nedlastinger'] },
+  mac: { label: 'Mac', icon: 'laptop', frame: 'window mac', w: 1280, h: 800, nav: 'sidebar', fs: 14, gut: 32, os: 'mac',
+    tech: ['SwiftUI', 'macOS 14+', 'AVPlayerView', 'Liquid Glass (macOS 26)'], path: 'apps/apple/', title: 'Mac',
+    status: 'Native macOS-app (ikke Catalyst). Ikke kompilert ennå.',
+    points: ['Liquid Glass: flytende sidepanel med vinduknappene inni', 'Gjennomsiktig verktøylinje over plakatbildene', '«Hopp over intro» glir over i «Neste episode»-kortet', 'Spilleren åpner i eget vindu', 'Innstillinger som eget vindu (⌘,)', 'Nedlastinger til offline bruk'] },
+  appletv: { label: 'Apple TV', icon: 'tv', frame: 'tv', w: 1920, h: 1080, nav: 'top', fs: 26, gut: 80, os: 'tvos', tv: true,
+    tech: ['SwiftUI', 'tvOS 17+', 'Fokusmotor', 'Liquid Glass (tvOS 26)'], path: 'apps/apple/', title: 'Apple TV',
+    status: 'Ikke kompilert ennå. Bruk piltastene her for å flytte fokus som med Siri Remote.',
+    points: ['Liquid Glass: fanene øverst i en glasskapsel', 'Toppmeny og kort som løftes ved fokus', '«Hopp over intro» og «Neste episode» i systemspilleren', 'Lyd, undertekster og kvalitet i transportlinjen', 'Ingen nedlastinger (tvOS)'] },
+  android: { label: 'Android', icon: 'phone', frame: 'phone android', w: 412, h: 892, nav: 'bottom', fs: 14, gut: 16, os: 'android',
+    tech: ['Kotlin', 'Jetpack Compose', 'Media3 / ExoPlayer'], path: 'apps/android/app', title: 'Android mobil og nettbrett',
+    status: 'Skrevet, men ikke kompilert (Android SDK var ikke tilgjengelig her).',
+    points: ['Bunnmeny på mobil, navigasjonsskinne på nettbrett', 'ExoPlayer spiller MKV direkte, færre transkodinger', 'Nedlasting med WorkManager og varsel', 'Søk etter undertekster på nett fra spilleren'] },
+  androidtv: { label: 'Android TV', icon: 'tv', frame: 'tv', w: 1920, h: 1080, nav: 'top', fs: 26, gut: 72, os: 'android', tv: true,
+    tech: ['Compose for TV', 'tv-material', 'Media3'], path: 'apps/android/tv', title: 'Android TV / Google TV',
+    status: 'Ikke kompilert ennå. Piltastene flytter fokus her.',
+    points: ['Bakgrunnen følger elementet i fokus', 'Kort skaleres 1,08 med gul fokusring', '«Hopp over intro» tar fokus automatisk', 'Avspilling med D-pad og medietaster'] },
+};
+const SCREENS = [['connect', 'Oppsett'], ['login', 'Logg inn'], ['home', 'Hjem'], ['detail', 'Serie'], ['identify', 'Fiks treff'], ['player', 'Spiller'], ['downloads', 'Nedlastinger'], ['search', 'Søk'], ['settings', 'Innstillinger']];
+
+/* ---------- State ---------- */
+const st = { dev: 'web', screen: 'home', item: 's1', menu: false, sheet: null, pick: 1,
+  t: 4, playing: true, dur: 52 * 60, panel: false, sub: 'nor', quality: 'Auto', offset: 0, countdown: 10, heroI: 0, tab: 'home',
+  addr: '', port: '', proto: 'auto', adv: false, err: null, user: 'sebastian', pw: '', showPw: false };
+const esc = (v) => String(v).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
+try { const saved = localStorage.getItem('skjold-dev'); if (saved && DEVICES[saved]) st.dev = saved; } catch {}
+
+const INTRO = [9, 34], CREDITS = [49 * 60 + 40, 52 * 60];
+const SUBS = { nor: ['Ingrid, du må komme ned til havna.', 'Nordstjerna kom aldri inn i natt.', 'Hvem var siste person som snakket med dem?', '– Fyrvokteren. Han så lyset på havet.'], eng: ['Ingrid, you need to come down to the harbour.', 'Nordstjerna never came in last night.', 'Who was the last person to talk to them?', '– The lighthouse keeper. He saw the light at sea.'] };
+
+const fmt = (s) => { s = Math.max(0, Math.floor(s)); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60; return (h ? h + ':' + String(m).padStart(2, '0') : m) + ':' + String(x).padStart(2, '0'); };
+
+/* ---------- Building blocks ---------- */
+function card(it, d, kind = 'poster', w, opts = {}) {
+  const ratio = kind === 'poster' ? '2/3' : '16/9';
+  const prog = opts.p ? `<div class="prog"><i style="width:${opts.p * 100}%"></i></div>` : '';
+  const played = opts.played ? `<span class="played">${ic('check')}</span>` : '';
+  const cap = opts.cap ? `<div class="cap">${opts.cap}</div>` : '';
+  return `<button class="card" data-f data-open="${it.id}" style="width:${w}px"><div class="art" style="aspect-ratio:${ratio}">${art(it, kind === 'poster' ? 'poster' : 'thumb', d.tv ? 1.1 : .95)}${prog}${played}</div>${cap}</button>`;
+}
+function shelf(title, items, d) {
+  return `<section class="shelf"><h3>${title}</h3><div class="row">${items}</div></section>`;
+}
+function sizes(d) {
+  const W = contentWidth(d);
+  const cols = d.tv ? 7 : d.w < 500 ? 3.2 : W < 1000 ? 5.4 : 7.4;
+  const pw = Math.floor((W - (cols - 1) * 11) / cols);
+  const tw = d.tv ? Math.floor(pw * 1.9) : d.w < 500 ? 230 : Math.floor(pw * 1.85);
+  return { pw, tw };
+}
+function contentWidth(d) { return d.w - (d.nav === 'sidebar' ? sidebarW(d) : 0) - d.gut * 2; }
+const sidebarW = (d) => d.os === 'mac' ? 220 : 260;
+const isLG = (d) => d.os === 'ios' || d.os === 'mac' || d.os === 'tvos';
+/* Left padding for content: with Liquid Glass the sidebar floats over full-width content. */
+const padL = (d) => d.gut + (d.nav === 'sidebar' && isLG(d) ? sidebarW(d) + 10 : 0);
+
+/* ---------- Navigation chrome ---------- */
+const NAV = [['home', 'Hjem', 'home'], ['movies', 'Filmer', 'film'], ['shows', 'Serier', 'tv'], ['search', 'Søk', 'search'], ['downloads', 'Nedlastinger', 'down'], ['settings', 'Innstillinger', 'gear']];
+function navFor(d) {
+  let items = NAV.filter(([k]) => !(d.tv && k === 'downloads'));
+  const active = st.screen === 'detail' || st.screen === 'identify' ? 'shows' : st.screen;
+  if (d.nav === 'top') {
+    const logo = `<div class="logo">${shieldMini(d.tv ? 34 : 22)}<span>Skjold</span></div>`;
+    const tvStyle = d.tv ? 'justify-content:center;' : '';
+    return `<div class="topnav ${d.tv ? '' : 'glass'}" style="padding:${d.tv ? '40px' : '14px'} ${d.gut}px;${tvStyle}">${d.tv ? '' : logo}<nav>${items.map(([k, l]) => `<button data-f data-nav="${k}" class="${active === k ? 'on' : ''}">${l}</button>`).join('')}</nav>${d.tv ? '' : '<div class="avatar">S</div>'}</div>`;
+  }
+  if (d.nav === 'sidebar') {
+    const lib = items.slice(0, 1), rest = items.slice(3);
+    const b = ([k, l, i]) => `<button data-nav="${k}" class="${active === k ? 'on' : ''}">${ic(i)}${l}</button>`;
+    return `<div class="sidebar glass" style="width:${sidebarW(d)}px;padding:${d.os === 'mac' ? 14 : 24}px 12px"><div class="logo">${shieldMini(22)} Skjold</div>${lib.map(b).join('')}<div class="sec">Bibliotek</div>${b(['movies', 'Filmer · 412', 'film'])}${b(['shows', 'Serier · 86', 'tv'])}<div class="sec">Mer</div>${rest.map(b).join('')}</div>`;
+  }
+  // bottom tab bar
+  items = items.filter(([k]) => k !== 'settings');
+  if (isLG(d)) {
+    const tabs = items.filter(([k]) => k !== 'search');
+    return `<div class="tabbar glass">${tabs.map(([k, l, i]) => `<button data-nav="${k}" class="${active === k ? 'on' : ''}">${ic(i)}<span>${l}</span></button>`).join('')}</div>
+      <button class="lgsearch ${active === 'search' ? 'on' : ''}" data-nav="search" aria-label="Søk">${ic('search')}</button>`;
+  }
+  const md = d.os === 'android';
+  return `<div class="tabbar glass ${md ? 'md' : ''}" style="padding:8px 6px ${md ? 18 : 30}px;${md ? 'height:84px' : ''}">${items.map(([k, l, i]) => `<button data-nav="${k}" class="${active === k ? 'on' : ''}">${md ? `<span class="ind">${ic(i)}</span>` : ic(i)}<span>${l}</span></button>`).join('')}</div>`;
+}
+function shieldMini(s) { return `<svg width="${s}" height="${s}" viewBox="0 0 48 48" aria-hidden="true"><path d="M24 3 6 9v13c0 11.6 7.6 20.6 18 23 10.4-2.4 18-11.4 18-23V9L24 3Z" fill="#FFB340"/><path d="M20 16.5v15l12-7.5-12-7.5Z" fill="#111"/></svg>`; }
+
+function contentStart(d) {
+  if (d.nav === 'top') return d.tv ? 130 : 64;
+  if (d.os === 'ios' && d.w < 500) return 54;
+  if (d.os === 'android' && d.w < 500) return 40;
+  if (d.os === 'mac') return 30;
+  return 0;
+}
+function bottomPad(d) { return d.nav === 'bottom' ? 110 : 40; }
+function wrap(d, inner, { flush = false } = {}) {
+  const left = d.nav === 'sidebar' && !isLG(d) ? sidebarW(d) : 0;
+  return `<div class="scroll" style="left:${left}px;"><div style="padding:${flush ? 0 : contentStart(d)}px 0 ${bottomPad(d)}px">${inner}</div></div>`;
+}
+const gut = (d, html, extra = '') => `<div style="padding:0 ${d.gut}px 0 ${padL(d)}px;${extra}">${html}</div>`;
+
+/* ---------- Screens ---------- */
+function home(d) {
+  const { pw, tw } = sizes(d);
+  const f = [M[0], S, M[4]][st.heroI % 3];
+  const compact = d.w < 500;
+  const heroH = d.tv ? 640 : compact ? 470 : d.w < 1200 ? 440 : 520;
+  const big = d.tv ? 96 : compact ? 38 : 58;
+  const hero = `<div class="hero" style="height:${heroH}px;padding:0 ${d.gut}px ${compact ? 26 : 44}px ${padL(d)}px"><div class="art">${art(f, 'thumb')}</div>
+    <div class="txt" style="max-width:${compact ? 340 : d.tv ? 900 : 560}px">
+      <span class="pill hi" style="justify-self:start">${f.eps ? 'Ny sesong' : 'Anbefalt'}</span>
+      <h2 style="font-size:${big}px">${f.t}</h2>
+      <div class="meta"><span class="pill">${f.y}</span><span class="pill">★ ${String(f.r).replace('.', ',')}</span><span class="pill">${f.age}</span>${f.badges.map((b) => `<span class="pill">${b}</span>`).join('')}<span class="muted" style="font-size:.88em">${f.g.join(' · ')}</span></div>
+      ${compact ? '' : `<p class="overview" style="color:rgba(255,255,255,.8)">${f.ov}</p>`}
+      <div class="actions"><button class="btn primary" data-f data-play="${f.id}">${ic('play')} Spill av</button><button class="btn" data-f data-open="${f.id}">Mer info</button></div>
+    </div><div class="dots">${[0, 1, 2].map((i) => `<i class="${i === st.heroI % 3 ? 'on' : ''}"></i>`).join('')}</div></div>`;
+  const cw = [[S, .42, 'Vinterhavn', 'S1 · E3 · 30 min igjen'], [M[1], .7, 'Den siste fergen', '31 min igjen'], [M[6], .15, 'Vardø 1621', '1 t 51 min igjen']];
+  const rows = [
+    shelf('Fortsett å se', cw.map(([it, p, a, b]) => card(it, d, 'thumb', tw, { p, cap: `${a}<small>${b}</small>` })).join(''), d),
+    shelf('Neste episode', [S2, S3].map((it) => card(it, d, 'thumb', tw, { cap: `${it.t}<small>S1 · E${it.id === 's2' ? 4 : 2}</small>` })).join(''), d),
+    shelf('Nylig lagt til – Filmer', M.map((it) => card(it, d, 'poster', pw, { played: it.id === 'm4' })).join(''), d),
+    shelf('Fordi du så Vinterhavn', [S2, M[1], S3, M[6], M[4], M[2]].map((it) => card(it, d, 'poster', pw)).join(''), d),
+    shelf('Høyest rangert', [S, M[3], M[0], S2, M[6], M[1]].map((it) => card(it, d, 'poster', pw)).join(''), d),
+  ];
+  return wrap(d, hero + gut(d, rows.join(''), `display:grid;gap:${d.tv ? 44 : 26}px;margin-top:${d.tv ? -40 : -8}px;position:relative;z-index:3`), { flush: true });
+}
+
+function library(d, type) {
+  const { pw } = sizes(d);
+  const items = type === 'shows' ? [S, S2, S3, S, S2, S3, S, S2] : [...M, ...M.slice(0, 5)];
+  const chips = ['Alle', ...(type === 'shows' ? ['Krim', 'Drama', 'Mysterie'] : ['Drama', 'Thriller', 'Komedie', 'Dokumentar'])].map((c, i) => `<span class="pill chip ${i === 0 ? 'on' : ''}" style="${i === 0 && !isLG(d) ? 'background:var(--a-fg);color:#111;' : ''}font-size:.8em;padding:.5em .9em;border-radius:999px;text-transform:none;letter-spacing:0">${c}</span>`).join('');
+  const grid = `<div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(${pw}px,1fr));gap:${d.tv ? 36 : 16}px 12px">${items.map((it, i) => card(it, d, 'poster', pw, { played: i === 3 })).join('')}</div>`;
+  return wrap(d, gut(d, `<h1 style="font-size:${d.tv ? 54 : 32}px;margin:.4em 0 .5em;letter-spacing:-.02em">${type === 'shows' ? 'Serier' : 'Filmer'}</h1><div class="meta" style="margin-bottom:18px">${chips}<span class="pill" style="margin-left:auto;font-size:.8em;padding:.5em .9em">Sortér: Lagt til ▾</span></div>${grid}`));
+}
+
+function detail(d) {
+  const it = S;
+  const compact = d.w < 500;
+  const { tw } = sizes(d);
+  const H = d.tv ? 620 : compact ? 520 : 460;
+  const big = d.tv ? 88 : compact ? 40 : 60;
+  const menu = st.menu ? `<div class="menu glass" style="left:${padL(d) + (compact ? 120 : 330)}px;top:${H - 70}px">
+      <button data-act="identify">${ic('wand')} Fiks treff</button><button data-act="noop">${ic('edit')} Rediger metadata</button><button data-act="noop">${ic('refresh')} Oppdater metadata</button><hr><button data-act="noop">${ic('clock')} Rediger intro og rulletekst</button><button data-act="noop">${ic('cc')} Undertekster</button></div>` : '';
+  const head = `<div class="backdrop" style="min-height:${H}px;padding:${contentStart(d) + 40}px ${d.gut}px 30px ${padL(d)}px"><div class="art">${art(it, 'thumb')}</div>
+    <div class="txt" style="max-width:${d.tv ? 1000 : 640}px">
+      <span class="muted" style="font-size:.8em;letter-spacing:.12em;text-transform:uppercase;font-weight:600">Serie · ${it.g.join(' · ')}</span>
+      <h2 style="font-size:${big}px">${it.t}</h2>
+      <div class="meta"><span class="pill">${it.y}</span><span class="pill">★ 8,4</span><span class="pill">2 sesonger</span><span class="pill">${it.age}</span><span class="pill">4K</span><span class="pill">HDR</span><span class="pill">5.1</span></div>
+      <div class="actions"><button class="btn primary" data-f data-play="s1" style="min-width:${compact ? 0 : 200}px">${ic('play')} Fortsett S1 · E3</button>
+        <button class="btn round" data-f aria-label="Sett">${ic('check')}</button><button class="btn round" data-f aria-label="Favoritt">${ic('heart')}</button>${d.tv ? '' : `<button class="btn round" data-nav="downloads" aria-label="Last ned">${ic('down')}</button>`}<button class="btn round" data-f data-act="menu" aria-label="Mer">${ic('more')}</button></div>
+      <p class="overview">${it.ov}</p>
+    </div></div>`;
+  const castW = d.tv ? 150 : compact ? 78 : 96;
+  const cast = shelf('Skuespillere', CAST.map(([role, name], i) => `<button class="card cast" data-f style="width:${castW}px;text-align:center"><div class="art" style="aspect-ratio:1;background:hsl(${30 + i * 50},35%,30%);font-size:${castW / 3.2}px">${name.split(' ').map((x) => x[0]).join('')}</div><div class="cap">${name}<small>${role}</small></div></button>`).join(''), d);
+  const epCols = compact ? `${Math.round(tw * .62)}px 1fr` : `${d.tv ? 380 : 260}px 1fr`;
+  const eps = it.eps.map((e) => `<button class="ep" data-f data-play="s1" style="grid-template-columns:${epCols}"><div class="art">${art({ ...it, h: it.h + e.n * 14 }, 'thumb')}${e.p > 0 && e.p < 1 ? `<div class="prog"><i style="width:${e.p * 100}%"></i></div>` : ''}${e.p === 1 ? `<span class="played">${ic('check')}</span>` : ''}</div><div><h4>${e.n}. ${e.t}</h4><div class="muted" style="font-size:.8em;margin-bottom:.35em">${e.min} min${e.n === 1 ? ' · Intro 0:09–0:34' : ''}</div><p>${e.ov}</p></div></button>`).join('');
+  const body = gut(d, `<div style="display:grid;gap:${d.tv ? 40 : 26}px"><div style="display:grid;gap:14px"><div class="seasons"><button class="on" data-f>Sesong 1</button><button data-f>Sesong 2</button></div>${eps}</div>${cast}${shelf('Mer som dette', [S2, M[1], S3, M[6], M[4]].map((x) => card(x, d, 'poster', sizes(d).pw)).join(''), d)}</div>`);
+  return wrap(d, head + body + menu, { flush: true });
+}
+
+function identify(d) {
+  const results = [
+    { t: 'Vinterhavn', y: 2022, o: 'Krimserie fra Finnmark. 2 sesonger.', h: 215 },
+    { t: 'Vinterhavn', y: 1998, o: 'Dansk spillefilm om en havneby. Feil treff.', h: 30 },
+    { t: 'Vinterhavna', y: 2017, o: 'Kortfilm, 18 min.', h: 120 },
+  ];
+  const panel = `<div class="sheet"><div class="panel" style="${d.tv ? 'font-size:1.05em' : ''}">
+    <div style="display:flex;align-items:center;justify-content:space-between"><h3>Fiks treff</h3><button data-act="closeSheet" aria-label="Lukk">${ic('x')}</button></div>
+    <p class="muted" style="margin:0;font-size:.88em">Søk på tittel og år, eller lim inn en TMDB- eller IMDb-lenke. Felt du har redigert selv blir ikke overskrevet.</p>
+    <div class="field"><span>Vinterhavn</span><span style="flex:0 0 5em">2022</span><button class="btn primary" data-f>Søk</button></div>
+    ${results.map((r, i) => `<button class="result ${st.pick === i ? 'on' : ''}" data-f data-pick="${i}"><div class="art">${art({ t: r.t, y: r.y, h: r.h }, 'poster', .5)}</div><div><b>${r.t}</b> <span class="muted">(${r.y})</span><small>${r.o}</small></div></button>`).join('')}
+    <div class="actions" style="justify-content:flex-end"><button class="btn" data-act="closeSheet">Avbryt</button><button class="btn primary" data-act="closeSheet">Bruk dette treffet</button></div>
+  </div></div>`;
+  return detail(d) + panel;
+}
+
+function player(d) {
+  const t = st.t, inIntro = t >= INTRO[0] && t < INTRO[1], inCredits = t >= CREDITS[0];
+  const pad = d.tv ? 80 : d.w < 500 ? 18 : 36;
+  const lineI = Math.floor(t / 4) % 4;
+  const showSub = st.sub !== 'off' && !inIntro && !inCredits && t > 2;
+  const fs = d.tv ? 1 : d.w < 500 ? .92 : 1;
+  const seg = (a, b) => `<div class="seg" style="left:${a / st.dur * 100}%;width:${(b - a) / st.dur * 100}%"></div>`;
+  const ep3 = S.eps[2], ep4 = S.eps[3];
+  const skipBtn = inIntro && !st.panel ? `<button class="skip" data-f data-act="skipIntro" style="right:${pad}px;bottom:${pad + (d.tv ? 170 : 110)}px">${ic('skip')} Hopp over intro</button>` : '';
+  const left = Math.max(0, st.countdown);
+  const circ = 2 * Math.PI * 16;
+  const next = inCredits && !st.panel ? `<div class="nextcard glass" style="right:${pad}px;bottom:${pad + (d.tv ? 170 : 110)}px"><div class="art">${art({ ...S, h: S.h + 56 }, 'thumb')}</div><div style="display:grid;gap:.35em"><span class="muted" style="font-size:.78em;text-transform:uppercase;letter-spacing:.06em;font-weight:600">Neste episode om ${left}</span><b>4. ${ep4.t}</b><div class="actions"><button class="btn primary" data-f data-act="nextEp" style="padding:.5em .9em">${ic('play')} Spill nå</button><svg class="ring" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="16" stroke="rgba(255,255,255,.25)" stroke-width="3" fill="none"/><circle cx="20" cy="20" r="16" stroke="#FFB340" stroke-width="3" fill="none" stroke-dasharray="${circ}" stroke-dashoffset="${circ * (1 - left / 10)}" transform="rotate(-90 20 20)"/></svg></div></div></div>` : '';
+  const subLang = st.sub === 'eng' ? 'eng' : 'nor';
+  const subs = showSub ? `<div class="subline" style="bottom:${pad + (d.tv ? 190 : 120)}px;font-size:${d.tv ? 40 : d.w < 500 ? 17 : 24}px">${SUBS[subLang][lineI]}</div>` : '';
+  const qualities = ['Auto', 'Original (4K HDR)', '1080p (8 Mbps)', '720p (3 Mbps)', '480p (1 Mbps)', '360p (0,5 Mbps)'];
+  const panel = st.panel ? `<div class="trackpanel" style="right:${pad}px;bottom:${pad + (d.tv ? 140 : 90)}px;width:${d.w < 500 ? d.w - pad * 2 : Math.min(760, d.w - pad * 2)}px;${d.w < 500 ? 'grid-template-columns:1fr 1fr' : ''}">
+      <div><h5>Undertekster</h5>${[['off', 'Av'], ['nor', 'Norsk'], ['eng', 'Engelsk (SDH)'], ['norf', 'Norsk – tvungen']].map(([k, l]) => `<button class="${st.sub === k ? 'on' : ''}" data-f data-sub="${k}">${st.sub === k ? ic('check') : '<span style="width:1.15em"></span>'}${l}</button>`).join('')}<button data-f data-act="identifySub" class="muted">${ic('search')} Søk etter undertekster…</button>
+        <div class="offset"><span class="muted">Forsinkelse</span><button data-off="-0.1">−0,1</button><b style="min-width:3.2em;text-align:center;font-variant-numeric:tabular-nums">${st.offset >= 0 ? '+' : ''}${st.offset.toFixed(1).replace('.', ',')} s</b><button data-off="0.1">+0,1</button></div></div>
+      <div><h5>Lyd</h5><button class="on">${ic('check')}Norsk · E-AC3 5.1</button><button><span style="width:1.15em"></span>Engelsk · AAC 2.0</button><button><span style="width:1.15em"></span>Synstolking</button></div>
+      ${d.w < 500 ? '' : `<div><h5>Kvalitet</h5>${qualities.map((q) => `<button class="${st.quality === q ? 'on' : ''}" data-f data-q="${q}">${st.quality === q ? ic('check') : '<span style="width:1.15em"></span>'}${q}</button>`).join('')}<p class="muted" style="font-size:.72em;margin:.5em 0 0;line-height:1.4">${st.quality === 'Auto' ? 'Wi-Fi: Original · Mobildata: 720p' : st.quality.startsWith('Original') ? 'Direkteavspilling' : 'Transkodes på serveren (HEVC → H.264)'}</p></div>`}
+    </div>` : '';
+  return `<div class="player" style="font-size:${fs}em"><div class="video">${art({ ...S, h: inIntro ? 260 : inCredits ? 20 : S.h + 8 }, 'thumb')}</div>
+    ${inIntro ? `<div style="position:absolute;inset:0;display:grid;place-items:center;font-family:var(--display);font-weight:800;font-size:${d.tv ? 120 : d.w < 500 ? 46 : 80}px;letter-spacing:-.03em;color:rgba(255,255,255,.9)">VINTERHAVN</div>` : ''}
+    ${inCredits ? `<div style="position:absolute;inset:0;display:grid;place-items:center;text-align:center;color:rgba(255,255,255,.75);line-height:1.8;font-size:${d.tv ? 30 : 15}px">Regi<br><b style="color:#fff">Kari Strand</b><br><br>Manus<br><b style="color:#fff">Ola Nymo · Sara Jåma</b></div>` : ''}
+    <div class="shade"></div>${subs}${skipBtn}${next}${panel}
+    <div class="ptop" style="padding:${pad}px ${pad}px 0"><button class="btn round" data-f data-act="closePlayer" aria-label="Lukk">${ic(d.os === 'android' || d.tv ? 'back' : 'x')}</button><div class="ptitle"><b>Vinterhavn</b><small>S1 · E3 · ${ep3.t}</small></div><span style="margin-left:auto" class="pill">${st.quality === 'Auto' ? 'Original · 4K HDR' : st.quality}</span></div>
+    <div class="pbottom" style="padding:0 ${pad}px ${pad + (d.nav === 'bottom' ? 14 : 0)}px">
+      <div class="timeline" data-seek>${seg(...INTRO)}${seg(...CREDITS)}<div class="fill" style="width:${t / st.dur * 100}%"></div><div class="knob" style="left:${t / st.dur * 100}%"></div></div>
+      <div class="pctl"><span class="time">${fmt(t)}</span><span class="grow"></span>
+        <span class="pgroup"><button data-f data-act="r10" aria-label="Tilbake 10 s">${ic('r10')}</button><button data-f data-act="toggle" aria-label="Spill/pause" style="font-size:1.5em">${ic(st.playing ? 'pause' : 'play')}</button><button data-f data-act="f10" aria-label="Frem 10 s">${ic('f10')}</button></span>
+        <span class="grow"></span><button data-f data-act="panel" aria-label="Lyd og undertekster" style="${st.panel ? 'color:var(--a-accent)' : ''}">${ic('cc')}</button>${d.tv ? '' : `<button aria-label="Bilde-i-bilde">${ic('pip')}</button>`}<span class="time">−${fmt(st.dur - t)}</span></div>
+    </div></div>`;
+}
+
+function downloads(d) {
+  if (d.tv) return wrap(d, gut(d, `<div class="empty"><h2 style="color:#fff">Nedlastinger finnes ikke på TV</h2>Last ned på iPhone, iPad, Mac eller Android for å se uten nett.</div>`));
+  const rows = [
+    [S.eps[2], 'Vinterhavn', 'S1 · E3', '720p (3 Mbps)', 'Klar · 1,1 GB', 1],
+    [S.eps[3], 'Vinterhavn', 'S1 · E4', '720p (3 Mbps)', 'Konverterer på serveren · 64 %', .64],
+    [S.eps[4], 'Vinterhavn', 'S1 · E5', '720p (3 Mbps)', 'I kø', 0],
+  ];
+  const movie = [M[0], 'Nordlys over Senja', '2024', '1080p (4 Mbps)', 'Laster ned · 2,1 av 3,4 GB', .62];
+  const r = ([e, t, s, q, status, p], i) => `<div class="dl"><div class="art">${art({ ...S, h: (e.h || S.h) + i * 20 }, 'thumb')}</div><div style="min-width:0"><b style="font-size:.95em">${t}</b> <span class="muted" style="font-size:.85em">${s}</span><div class="muted" style="font-size:.78em;margin-top:.2em">${q} · ${status}</div>${p < 1 ? `<div class="bar"><i style="width:${p * 100}%"></i></div>` : ''}</div><button class="btn round" aria-label="${p === 1 ? 'Spill av' : 'Avbryt'}" style="font-size:.85em">${ic(p === 1 ? 'play' : 'x')}</button></div>`;
+  return wrap(d, gut(d, `<h1 style="font-size:32px;margin:.4em 0 .2em;letter-spacing:-.02em">Nedlastinger</h1><p class="muted" style="margin:0 0 1em;font-size:.9em">4,6 GB brukt · 51 GB ledig på enheten</p>
+    <div class="sectitle" style="margin-left:0">Serier</div>${rows.map(r).join('')}<div class="sectitle" style="margin-left:0">Filmer</div>${r(movie, 9)}
+    <p class="muted" style="font-size:.8em;line-height:1.5;margin-top:1.2em">Seingen lagres lokalt og sendes til serveren når du er på nett igjen.</p>`));
+}
+
+function search(d) {
+  const { pw } = sizes(d);
+  const res = [M[1], S2, M[0], M[3]];
+  return wrap(d, gut(d, `<div class="searchbox" style="margin:1em 0 1.3em;${d.tv ? 'font-size:1.2em' : ''}">${ic('search')}<span>fjord</span><span class="muted" style="margin-left:auto;font-size:.85em">4 treff</span></div>
+    ${shelf('Filmer', res.filter((x) => !x.eps).map((x) => card(x, d, 'poster', pw)).join(''), d)}
+    <div style="height:18px"></div>${shelf('Serier', [S2].map((x) => card(x, d, 'poster', pw)).join(''), d)}
+    <div style="height:18px"></div>${shelf('Episoder', [S].map(() => card(S, d, 'thumb', sizes(d).tw, { cap: 'Vinterhavn<small>S1 · E2 · Fyrvokteren: «…ut fjorden i natt»</small>' })).join(''), d)}`));
+}
+
+function settings(d) {
+  const row = (l, v, tog) => `<div class="setting" data-f><span>${l}</span>${tog === undefined ? `<span class="val">${v} ›</span>` : `<span class="toggle ${tog ? 'on' : ''}"></span>`}</div>`;
+  return wrap(d, gut(d, `<h1 style="font-size:${d.tv ? 54 : 32}px;margin:.4em 0 .2em;letter-spacing:-.02em">Innstillinger</h1>
+    <div class="sectitle">Avspilling</div><div class="group">${row('Kvalitet på Wi-Fi', 'Original')}${row('Kvalitet på mobildata', '720p (3 Mbps)')}${row('Hopp over intro automatisk', '', false)}${row('Spill neste episode automatisk', '', true)}</div>
+    <div class="sectitle">Språk</div><div class="group">${row('Lydspråk', 'Originalspråk')}${row('Undertekster', 'Norsk')}${row('Når vises undertekster', 'Auto (når lyden er på et annet språk)')}</div>
+    <div class="sectitle">Server</div><div class="group">${row('Skjold hjemme', '192.168.1.50:7979')}${row('Ekstern adresse', 'media.dittdomene.no')}${row('Bruker', 'sebastian')}</div>`, `max-width:${d.tv ? 1100 : 720}px`));
+}
+
+function obPad(d) {
+  const phone = d.frame.startsWith('phone');
+  return `padding:${phone ? (d.os === 'android' ? 56 : 66) : d.os === 'mac' ? 58 : d.tv ? 70 : 44}px ${phone ? 28 : Math.max(d.gut, 40)}px ${phone ? 40 : d.tv ? 70 : 48}px`;
+}
+function connectScreen(d) {
+  const help = { auto: 'Auto prøver HTTPS først, så HTTP, og deretter Skjolds port 7979.', https: 'Bruk HTTPS for adressen fra Cloudflare Tunnel eller en annen omvendt proxy.', http: 'HTTP passer for hjemmenettet. Uten port prøves både standardporten og 7979.' }[st.proto];
+  const adv = st.adv ? `<div class="ob-group"><div class="ob-row"><span>Protokoll</span><div class="ob-seg">${['auto', 'https', 'http'].map((p) => `<button data-f data-proto="${p}" class="${st.proto === p ? 'on' : ''}">${p === 'auto' ? 'Auto' : p.toUpperCase()}</button>`).join('')}</div></div><div class="ob-row"><span>Port</span><input data-f data-bind="port" inputmode="numeric" value="${esc(st.port)}" placeholder="Auto" aria-label="Port"></div></div><p class="ob-help">${help}</p>` : '';
+  return `<div class="ob"><div class="ob-bg"></div><div class="ob-col" style="${obPad(d)}">
+    <div class="ob-brand">${shieldMini(48)}<span>Skjold</span></div>
+    <div class="ob-spacer"></div>
+    <h1 class="ob-title">Koble til<br>serveren din</h1>
+    <p class="ob-sub">Skriv inn adressen du bruker for Skjold.</p>
+    <div class="ob-found"><button data-f data-act="obFound">${ic('radar')} Skjold på hjemmenettet</button></div>
+    <label class="ob-field ${st.err ? 'err' : ''}">${ic('globe')}<input data-f data-bind="addr" value="${esc(st.addr)}" placeholder="media.eksempel.no" autocomplete="off" aria-label="Serveradresse"></label>
+    ${st.err ? `<div class="ob-err">${ic('alert')}<span>${st.err}</span></div>` : ''}
+    <button class="ob-advbtn" data-f data-act="obAdv">${ic('gear')}<span>Avanserte valg</span><span class="chev ${st.adv ? 'up' : ''}">${ic('chev')}</span></button>
+    ${adv}
+    <button class="btn ob-cta" data-f data-act="obContinue">Fortsett</button>
+  </div></div>`;
+}
+function loginScreen(d) {
+  return `<div class="ob"><div class="ob-bg warm"></div><div class="ob-col" style="${obPad(d)}">
+    <div class="ob-top"><button class="ob-back" data-f data-act="obBack" aria-label="Tilbake">${ic('back')}</button>
+      <button class="ob-chip" data-f data-act="obBack"><span class="ob-appicon">${shieldMini(20)}</span><span>Hjemme</span><span class="chev">${ic('chev')}</span></button></div>
+    <div class="ob-spacer"></div>
+    <h1 class="ob-title">Logg inn</h1>
+    <p class="ob-sub">Logg inn med en eksisterende konto.</p>
+    <div class="ob-gf ${st.err ? 'err' : ''}">
+      <label class="ob-field">${ic('user')}<input data-f data-bind="user" value="${esc(st.user)}" placeholder="Brukernavn" autocomplete="off" aria-label="Brukernavn"></label>
+      <label class="ob-field dim">${ic('lock')}<input data-f data-bind="pw" type="${st.showPw ? 'text' : 'password'}" value="${esc(st.pw)}" placeholder="Passord" aria-label="Passord"><button class="ob-eye" data-act="obEye" aria-label="${st.showPw ? 'Skjul passord' : 'Vis passord'}">${ic(st.showPw ? 'eyeoff' : 'eye')}</button></label>
+    </div>
+    ${st.err ? `<div class="ob-err">${ic('alert')}<span>${st.err}</span></div>` : ''}
+    <button class="btn ob-cta" data-f data-act="obLogin">Logg inn</button>
+    <p class="ob-foot">Glemt passordet? Spør administratoren av serveren.</p>
+  </div></div>`;
+}
+
+function screenView(d) {
+  switch (st.screen) {
+    case 'connect': return connectScreen(d);
+    case 'login': return loginScreen(d);
+    case 'home': return home(d);
+    case 'movies': return library(d, 'movies');
+    case 'shows': return library(d, 'shows');
+    case 'detail': return detail(d);
+    case 'identify': return identify(d);
+    case 'player': return home(d) + player(d);
+    case 'downloads': return downloads(d);
+    case 'search': return search(d);
+    case 'settings': return settings(d);
+  }
+  return home(d);
+}
+
+/* ---------- Frame + render ---------- */
+const scaler = document.getElementById('scaler'), fit = document.getElementById('fit');
+function frame(d) {
+  const sb = d.frame.startsWith('phone') && st.screen !== 'player'
+    ? `<div class="statusbar ${d.os === 'android' ? 'android' : ''}"><span>19:41</span><span class="icons"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="14" width="4" height="6" rx="1"/><rect x="8" y="10" width="4" height="10" rx="1"/><rect x="14" y="6" width="4" height="14" rx="1"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/></svg><svg viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="6" width="22" height="12" rx="3.5"/><rect x="3.5" y="8" width="16" height="8" rx="2" fill="currentColor" stroke="none"/><path d="M25.5 10v4"/></svg></span></div>` : '';
+  const fade = d.frame.startsWith('phone') && !['player', 'connect', 'login'].includes(st.screen) ? '<div class="edgefade"></div>' : '';
+  const app = `<div class="app ${d.os === 'android' ? 'android' : ''} ${isLG(d) ? 'lg ' + d.os : ''} ${d.tv ? 'tv-focus' : ''}" style="font-size:${d.fs}px">${screenView(d)}${['player', 'connect', 'login'].includes(st.screen) ? '' : navFor(d)}${fade}${sb}</div>`;
+  if (d.frame.startsWith('window')) {
+    const bar = d.frame.includes('web')
+      ? `<div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span class="url">skjold.local:7979</span></div>`
+      : `<div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span class="wtitle">Skjold</span></div>`;
+    return { html: `<div class="dev window ${isLG(d) ? 'lgwin' : ''}" style="width:${d.w}px;height:${d.h + 38}px">${bar}<div class="screen">${app}</div></div>`, w: d.w, h: d.h + 38 };
+  }
+  if (d.frame.startsWith('phone')) {
+    const p = d.os === 'android' ? 12 : 14;
+    return { html: `<div class="dev ${d.frame}" style="width:${d.w + p * 2}px;height:${d.h + p * 2}px"><div class="island"></div><div class="screen">${app}</div></div>`, w: d.w + p * 2, h: d.h + p * 2 };
+  }
+  if (d.frame === 'tablet') return { html: `<div class="dev tablet" style="width:${d.w + 44}px;height:${d.h + 44}px"><div class="screen">${app}</div></div>`, w: d.w + 44, h: d.h + 44 };
+  return { html: `<div class="dev tv" style="width:${d.w + 24}px;height:${d.h + 24}px;margin-bottom:46px"><div class="stand"></div><div class="screen">${app}</div></div>`, w: d.w + 24, h: d.h + 24 + 46 };
+}
+
+let dims = { w: 1, h: 1 };
+function scale() {
+  const avail = fit.clientWidth;
+  const maxH = Math.max(380, Math.min(window.innerHeight * .72, 860));
+  const s = Math.min(1, avail / dims.w, maxH / dims.h);
+  scaler.style.transform = `scale(${s})`;
+  fit.style.height = dims.h * s + 'px';
+  scaler.style.width = dims.w + 'px';
+  scaler.style.left = Math.max(0, (avail - dims.w * s) / 2) + 'px';
+}
+function render() {
+  const d = DEVICES[st.dev];
+  const keep = scaler.querySelector('.scroll')?.scrollTop ?? 0;
+  const f = frame(d);
+  scaler.innerHTML = f.html;
+  dims = { w: f.w, h: f.h };
+  scale();
+  const sc = scaler.querySelector('.scroll');
+  if (sc && st._keepScroll) sc.scrollTop = keep;
+  st._keepScroll = false;
+  if (d.tv) applyFocus();
+  renderChrome();
+}
+function renderChrome() {
+  const d = DEVICES[st.dev];
+  document.getElementById('devices').innerHTML = Object.entries(DEVICES).map(([k, v]) => `<button aria-pressed="${k === st.dev}" data-dev="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[v.icon]}</svg>${v.label}</button>`).join('');
+  const cur = st.screen === 'movies' || st.screen === 'shows' ? 'home' : st.screen;
+  document.getElementById('screens').innerHTML = SCREENS.map(([k, l]) => `<button aria-pressed="${k === cur}" data-go="${k}">${l}</button>`).join('');
+  document.getElementById('hint').innerHTML = d.tv
+    ? 'Bruk <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> og <kbd>Enter</kbd> for å styre som med en fjernkontroll, eller klikk direkte.'
+    : st.screen === 'connect' ? 'Trykk Fortsett med tomt felt for å se feilmeldingen. Avanserte valg viser protokoll og port.'
+    : st.screen === 'login' ? 'Skriv et passord på minst 4 tegn for å logge inn. Kortere passord viser feilmeldingen.'
+    : st.screen === 'player' ? 'Spilleren går av seg selv. Klikk på tidslinjen for å hoppe, eller hopp til rulleteksten for å se «Neste episode».' : 'Klikk på plakater, knapper og menyer. Eksempeldata, ikke ditt bibliotek.';
+  document.getElementById('info').innerHTML = `<div><span class="muted" style="font-size:12px;text-transform:uppercase;letter-spacing:.08em;font-weight:600;color:var(--muted)">Klient</span><h2>${d.title}</h2></div>
+    <div class="tech">${d.tech.map((t) => `<span>${t}</span>`).join('')}</div>
+    <ul>${d.points.map((p) => `<li>${p}</li>`).join('')}</ul>
+    <div class="status">${d.status}</div>
+    <div class="path">${d.path}</div>
+    ${st.screen === 'player' ? `<div style="display:grid;gap:6px"><button class="jump" data-jump="intro" style="font:600 13px var(--body);padding:9px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--fg);cursor:pointer">Hopp til introen (0:09)</button><button class="jump" data-jump="credits" style="font:600 13px var(--body);padding:9px;border-radius:10px;border:1px solid var(--line);background:var(--surface);color:var(--fg);cursor:pointer">Hopp til rulleteksten (49:40)</button></div>` : ''}`;
+}
+
+/* ---------- TV focus ---------- */
+let focusIdx = 0;
+function focusables() { return [...scaler.querySelectorAll('.app [data-f]')].filter((el) => el.offsetParent !== null); }
+function applyFocus() {
+  const els = focusables();
+  els.forEach((e) => e.classList.remove('focus'));
+  if (!els.length) return;
+  focusIdx = Math.min(focusIdx, els.length - 1);
+  const el = els[focusIdx];
+  el.classList.add('focus');
+  const sc = scaler.querySelector('.scroll');
+  if (sc && st.screen !== 'player' && !el.closest('.sheet')) {
+    const r = el.getBoundingClientRect(), s = sc.getBoundingClientRect(), k = r.height / el.offsetHeight || 1;
+    if (r.bottom > s.bottom - 40 * k) sc.scrollTop += (r.bottom - s.bottom) / k + 80;
+    if (r.top < s.top + 160 * k) sc.scrollTop -= (s.top - r.top) / k + 200;
+  }
+  const row = el.closest('.row');
+  if (row) { const rr = row.getBoundingClientRect(), er = el.getBoundingClientRect(), k = er.width / el.offsetWidth || 1; if (er.right > rr.right) row.scrollLeft += (er.right - rr.right) / k + 30; if (er.left < rr.left) row.scrollLeft -= (rr.left - er.left) / k + 30; }
+}
+function moveFocus(dir) {
+  const els = focusables();
+  const cur = els[focusIdx]?.getBoundingClientRect();
+  if (!cur) { focusIdx = 0; return applyFocus(); }
+  const cx = cur.left + cur.width / 2, cy = cur.top + cur.height / 2;
+  let best = -1, bestScore = Infinity;
+  els.forEach((el, i) => {
+    if (i === focusIdx) return;
+    const r = el.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+    const dx = x - cx, dy = y - cy;
+    const ok = dir === 'left' ? dx < -4 : dir === 'right' ? dx > 4 : dir === 'up' ? dy < -4 : dy > 4;
+    if (!ok) return;
+    const main = dir === 'left' || dir === 'right' ? Math.abs(dx) : Math.abs(dy);
+    const cross = dir === 'left' || dir === 'right' ? Math.abs(dy) : Math.abs(dx);
+    const score = main + cross * 2.5;
+    if (score < bestScore) { bestScore = score; best = i; }
+  });
+  if (best >= 0) { focusIdx = best; applyFocus(); }
+}
+document.addEventListener('keydown', (e) => {
+  const d = DEVICES[st.dev];
+  if (!d.tv) return;
+  if (e.target.closest && e.target.closest('input,textarea')) return;
+  const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down' };
+  if (map[e.key]) { e.preventDefault(); moveFocus(map[e.key]); }
+  else if (e.key === 'Enter' || e.key === ' ') { const el = focusables()[focusIdx]; if (el) { e.preventDefault(); if (el.tagName === 'INPUT') el.focus(); else el.click(); } }
+  else if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); go(st.screen === 'player' ? 'detail' : 'home'); }
+});
+
+/* ---------- Actions ---------- */
+function go(screen) {
+  st.screen = screen; st.menu = false; st.panel = false; st.err = null; focusIdx = 0;
+  if (screen === 'player') { st.t = 4; st.playing = true; st.countdown = 10; }
+  if (screen === 'player' && DEVICES[st.dev].tv) focusIdx = 1;
+  render();
+}
+scaler.addEventListener('click', (e) => {
+  const el = e.target.closest('button,[data-seek],[data-f]');
+  if (!el) { if (st.menu) { st.menu = false; render(); } return; }
+  const ds = el.dataset;
+  if (DEVICES[st.dev].tv) { const i = focusables().indexOf(el); if (i >= 0) focusIdx = i; }
+  if (ds.nav) return go(ds.nav === 'shows' && st.screen === 'detail' ? 'shows' : ds.nav);
+  if (ds.open) { st.item = ds.open; return go(byId(ds.open).eps ? 'detail' : 'detail'); }
+  if (ds.play) return go('player');
+  if (ds.pick !== undefined) { st.pick = +ds.pick; return render(); }
+  if (ds.proto) { st.proto = ds.proto; return render(); }
+  if (ds.bind) return;
+  if (ds.sub) { st.sub = ds.sub; return render(); }
+  if (ds.q) { st.quality = ds.q; return render(); }
+  if (ds.off) { st.offset = Math.round((st.offset + +ds.off) * 10) / 10; return render(); }
+  if (ds.seek !== undefined) { const r = el.getBoundingClientRect(); st.t = Math.max(0, Math.min(st.dur - 1, (e.clientX - r.left) / r.width * st.dur)); st.countdown = 10; return render(); }
+  switch (ds.act) {
+    case 'menu': st.menu = !st.menu; st._keepScroll = true; return render();
+    case 'identify': return go('identify');
+    case 'closeSheet': return go('detail');
+    case 'closePlayer': return go('detail');
+    case 'skipIntro': st.t = INTRO[1]; return render();
+    case 'nextEp': st.t = 2; st.countdown = 10; return render();
+    case 'toggle': st.playing = !st.playing; return render();
+    case 'r10': st.t = Math.max(0, st.t - 10); return render();
+    case 'f10': st.t = Math.min(st.dur - 1, st.t + 10); return render();
+    case 'panel': st.panel = !st.panel; return render();
+    case 'identifySub': st.panel = false; return render();
+    case 'noop': st.menu = false; st._keepScroll = true; return render();
+    case 'obAdv': st.adv = !st.adv; return render();
+    case 'obFound': st.addr = '192.168.1.50'; st.err = null; return go('login');
+    case 'obContinue':
+      if (!st.addr.trim()) { st.err = 'Skriv inn en serveradresse.'; return render(); }
+      return go('login');
+    case 'obBack': return go('connect');
+    case 'obEye': st.showPw = !st.showPw; return render();
+    case 'obLogin':
+      if (!st.user.trim()) { st.err = 'Skriv inn brukernavnet ditt.'; return render(); }
+      if (!st.pw) { st.err = 'Skriv inn passordet ditt.'; return render(); }
+      if (st.pw.length < 4) { st.err = 'Feil brukernavn eller passord.'; return render(); }
+      st.pw = ''; return go('home');
+  }
+});
+document.addEventListener('click', (e) => {
+  const dev = e.target.closest('[data-dev]');
+  if (dev) { st.dev = dev.dataset.dev; try { localStorage.setItem('skjold-dev', st.dev); } catch {} focusIdx = 0; st.menu = false; return render(); }
+  const g = e.target.closest('[data-go]');
+  if (g) { if (g.dataset.go === 'detail') st.item = 's1'; return go(g.dataset.go); }
+  const j = e.target.closest('[data-jump]');
+  if (j) { st.t = j.dataset.jump === 'intro' ? INTRO[0] : CREDITS[0] + 1; st.countdown = 10; st.playing = true; st.panel = false; render(); }
+});
+
+setInterval(() => {
+  if (st.screen === 'player' && st.playing && !st.panel) {
+    st.t = Math.min(st.dur - 1, st.t + 1);
+    if (st.t >= CREDITS[0]) { st.countdown -= 1; if (st.countdown < 0) { st.t = 2; st.countdown = 10; } }
+    render();
+  } else if (st.screen === 'home' && !DEVICES[st.dev].tv) {
+    st._tick = (st._tick || 0) + 1;
+    if (st._tick % 7 === 0) {
+      st.heroI++;
+      const hero = scaler.querySelector('.hero');
+      if (hero) { st._keepScroll = true; render(); }
+    }
+  }
+}, 1000);
+scaler.addEventListener('input', (e) => {
+  const b = e.target.dataset && e.target.dataset.bind;
+  if (!b) return;
+  st[b] = b === 'port' ? e.target.value.replace(/\D/g, '').slice(0, 5) : e.target.value;
+  if (b === 'port' && e.target.value !== st.port) e.target.value = st.port;
+  if (st.err) { st.err = null; scaler.querySelectorAll('.ob-err').forEach((n) => n.remove()); scaler.querySelectorAll('.err').forEach((n) => n.classList.remove('err')); }
+});
+scaler.addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter' || !e.target.dataset || !e.target.dataset.bind) return;
+  const cta = scaler.querySelector('.ob-cta'); if (cta) cta.click();
+});
+let lastY = 0;
+scaler.addEventListener('scroll', (e) => {
+  const app = scaler.querySelector('.app.lg');
+  if (!app || !e.target.classList || !e.target.classList.contains('scroll')) return;
+  const y = e.target.scrollTop;
+  if (y > lastY + 4 && y > 80) app.classList.add('mini');
+  else if (y < lastY - 4 || y < 40) app.classList.remove('mini');
+  lastY = y;
+}, true);
+new ResizeObserver(scale).observe(fit);
+window.addEventListener('resize', scale);
+render();
+})();
+</script>

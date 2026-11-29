@@ -151,11 +151,103 @@ final class AppModel {
         }
     }
 
+    /// Protocol choice under «Avanserte valg» on the connect screen.
+    enum ConnectProtocol: String, CaseIterable, Identifiable, Sendable {
+        case auto, https, http
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .auto: "Auto"
+            case .https: "HTTPS"
+            case .http: "HTTP"
+            }
+        }
+    }
+
+    /// Connect screen entry point. `.auto` tries HTTPS, then HTTP, then Skjold's port 7979 –
+    /// probed in parallel, the first working candidate in that order wins.
+    @discardableResult
+    func connect(host input: String, protocol proto: ConnectProtocol, port: Int?) async throws -> SystemInfo {
+        let candidates = Self.candidateURLs(input, protocol: proto, port: port)
+        guard !candidates.isEmpty else { throw APIError.invalidURL }
+        let results: [Int: SystemInfo] = await withTaskGroup(of: (Int, SystemInfo?).self) { group in
+            for (index, url) in candidates.enumerated() {
+                group.addTask {
+                    let info = await Self.probe(url)
+                    return (index, info)
+                }
+            }
+            var found: [Int: SystemInfo] = [:]
+            for await (index, info) in group {
+                if let info { found[index] = info }
+            }
+            return found
+        }
+        guard let best = results.keys.min(), let info = results[best] else {
+            throw APIError.server(status: 0, message: "Fant ingen Skjold-server på denne adressen. Sjekk adressen, eller velg protokoll og port under Avanserte valg.")
+        }
+        return await finishConnect(url: candidates[best], info: info)
+    }
+
+    /// Asks a candidate address for /api/system/info, giving up after 6 seconds.
+    nonisolated private static func probe(_ url: URL) async -> SystemInfo? {
+        await withTaskGroup(of: SystemInfo?.self) { group in
+            group.addTask { try? await APIClient(baseURL: url, token: nil).systemInfo() }
+            group.addTask {
+                try? await Task.sleep(for: .seconds(6))
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
+    /// Candidate base URLs for what the user typed, in priority order.
+    nonisolated static func candidateURLs(_ input: String, protocol proto: ConnectProtocol, port: Int?) -> [URL] {
+        var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return [] }
+        var typedScheme: String?
+        if let range = text.range(of: "://") {
+            typedScheme = String(text[..<range.lowerBound]).lowercased()
+            text = String(text[range.upperBound...])
+        }
+        guard let parsed = URLComponents(string: "http://" + text), let host = parsed.host, !host.isEmpty else { return [] }
+        let path = parsed.path == "/" ? "" : parsed.path
+        let chosenPort = port ?? parsed.port
+
+        func make(_ scheme: String, _ port: Int?) -> URL? {
+            var c = URLComponents()
+            c.scheme = scheme
+            c.host = host
+            c.port = port
+            c.path = path
+            return c.url
+        }
+
+        var list: [URL?] = []
+        let scheme: String? = proto == .auto ? typedScheme : proto.rawValue
+        if let scheme {
+            list.append(make(scheme, chosenPort))
+            if chosenPort == nil, scheme == "http" { list.append(make("http", 7979)) }
+        } else {
+            list.append(make("https", chosenPort))
+            list.append(make("http", chosenPort))
+            if chosenPort == nil { list.append(make("http", 7979)) }
+        }
+        var seen = Set<String>()
+        return list.compactMap { $0 }.filter { seen.insert($0.absoluteString).inserted }
+    }
+
     /// Validates the address and stores it. Adds a scheme / default port when missing.
     @discardableResult
     func connect(to address: String) async throws -> SystemInfo {
         guard let url = Self.normalizeServerURL(address) else { throw APIError.invalidURL }
         let info = try await APIClient(baseURL: url, token: nil).systemInfo()
+        return await finishConnect(url: url, info: info)
+    }
+
+    private func finishConnect(url: URL, info: SystemInfo) async -> SystemInfo {
         serverURL = url
         serverInfo = info
         UserDefaults.standard.set(url.absoluteString, forKey: Self.serverKey)

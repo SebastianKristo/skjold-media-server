@@ -1,11 +1,12 @@
 import SwiftUI
 
-/// Sign in – or create the first admin account when the server reports `setupRequired`.
+/// Setup step 2: sign in – or create the first admin account when the server reports `setupRequired`.
 struct LoginView: View {
     @Environment(AppModel.self) private var model
     @State private var username = ""
     @State private var password = ""
     @State private var serverName = ""
+    @State private var showPassword = false
     @State private var isWorking = false
     @State private var errorMessage: String?
     @FocusState private var focus: Field?
@@ -15,108 +16,164 @@ struct LoginView: View {
     private var setupMode: Bool { model.serverInfo?.setupRequired == true }
 
     var body: some View {
-        ScrollView {
-            VStack(spacing: 24) {
-                VStack(spacing: 10) {
-                    Image(systemName: setupMode ? "person.badge.plus" : "person.crop.circle")
-                        .font(.system(size: 56, weight: .regular))
-                        .foregroundStyle(Theme.accent)
-                        .accessibilityHidden(true)
-                    Text(setupMode ? "Sett opp Skjold" : "Logg inn")
-                        .font(.largeTitle.weight(.bold))
-                    Text(subtitle)
-                        .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                }
+        OnboardingScaffold(warm: true) {
+            topBar
+        } bottom: {
+            VStack(alignment: .leading, spacing: 18) {
+                OnboardingTitle(title: setupMode ? "Opprett\nadministrator" : "Logg inn",
+                                subtitle: setupMode
+                                    ? "Serveren er ny. Den første kontoen blir administrator."
+                                    : "Logg inn med en eksisterende konto.")
+                    .padding(.bottom, 10)
 
-                VStack(spacing: 12) {
+                OnboardingFieldBox(isError: errorMessage != nil) {
                     if setupMode {
-                        field {
-                            TextField("Servernavn", text: $serverName, prompt: Text("Servernavn (valgfritt)"))
+                        OnboardingFieldRow(systemImage: "server.rack") {
+                            TextField("Servernavn", text: $serverName, prompt: prompt("Servernavn (valgfritt)"))
                                 .focused($focus, equals: .serverName)
+                                .submitLabel(.next)
+                                .onSubmit { focus = .username }
                         }
+                        FieldDivider()
                     }
-                    field {
-                        TextField("Brukernavn", text: $username, prompt: Text("Brukernavn"))
+                    OnboardingFieldRow(systemImage: "person") {
+                        TextField("Brukernavn", text: $username, prompt: prompt("Brukernavn"))
                             .textContentType(.username)
                             .autocorrectionDisabled()
                             #if os(iOS)
                             .textInputAutocapitalization(.never)
                             #endif
                             .focused($focus, equals: .username)
+                            .submitLabel(.next)
                             .onSubmit { focus = .password }
                     }
-                    field {
-                        SecureField("Passord", text: $password, prompt: Text("Passord"))
-                            #if os(macOS)
-                            .textContentType(.password)
-                            #else
-                            .textContentType(setupMode ? .newPassword : .password)
-                            #endif
-                            .focused($focus, equals: .password)
-                            .onSubmit(submit)
+                    FieldDivider()
+                    OnboardingFieldRow(systemImage: "lock") {
+                        Group {
+                            if showPassword {
+                                TextField("Passord", text: $password, prompt: prompt("Passord"))
+                                    .autocorrectionDisabled()
+                                    #if os(iOS)
+                                    .textInputAutocapitalization(.never)
+                                    #endif
+                            } else {
+                                SecureField("Passord", text: $password, prompt: prompt("Passord"))
+                            }
+                        }
+                        #if os(macOS)
+                        .textContentType(.password)
+                        #else
+                        .textContentType(setupMode ? .newPassword : .password)
+                        #endif
+                        .focused($focus, equals: .password)
+                        .submitLabel(.go)
+                        .onSubmit(submit)
+                    } trailing: {
+                        Button {
+                            showPassword.toggle()
+                            focus = .password
+                        } label: {
+                            Image(systemName: showPassword ? "eye.slash" : "eye")
+                                .font(.system(size: 20, weight: .medium))
+                                .foregroundStyle(OnboardingPalette.secondary)
+                                .frame(width: 44, height: 44)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(showPassword ? "Skjul passord" : "Vis passord")
                     }
                 }
+                .onChange(of: username) { _, _ in clearError() }
+                .onChange(of: password) { _, _ in clearError() }
 
                 if let errorMessage {
-                    Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
-                        .foregroundStyle(.red)
-                        .font(.callout)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                    OnboardingErrorRow(message: errorMessage)
                 }
 
-                Button(action: submit) {
-                    HStack {
-                        if isWorking { ProgressView().smallControlSize() }
-                        Text(setupMode ? "Opprett administrator" : "Logg inn")
-                    }
+                OnboardingPrimaryButton(title: setupMode ? "Opprett konto" : "Logg inn", isLoading: isWorking, action: submit)
+                    .padding(.top, 6)
+
+                Text(setupMode
+                     ? "Du kan legge til flere brukere senere under Innstillinger."
+                     : "Glemt passordet? Spør administratoren av serveren.")
+                    .font(.callout)
+                    .foregroundStyle(OnboardingPalette.tertiary)
+                    .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
-                    .padding(.vertical, 4)
-                }
-                .skjoldPrimaryButton()
-                .largeControlSize()
-                .disabled(username.isEmpty || password.isEmpty || isWorking)
-
-                Button("Bytt server") { model.changeServer() }
-                    #if !os(tvOS)
-                    .buttonStyle(.borderless)
-                    #endif
+                    .padding(.top, 6)
             }
-            .frame(maxWidth: 480)
-            .padding(.horizontal, 24)
-            .padding(.vertical, 48)
-            .frame(maxWidth: .infinity)
+            .animation(.spring(duration: 0.35), value: errorMessage)
         }
-        .background(Theme.background.ignoresSafeArea())
-        .navigationTitle(model.serverInfo?.name ?? "Skjold")
-        .inlineNavigationTitle()
         .task {
+            try? await Task.sleep(for: .milliseconds(450))
             focus = setupMode ? .serverName : .username
         }
     }
 
-    private var subtitle: String {
-        if setupMode {
-            return "Serveren er ny. Opprett den første brukeren – den blir administrator."
+    // MARK: Top bar: back + server chip
+
+    private var topBar: some View {
+        HStack {
+            OnboardingBackButton { model.changeServer() }
+            Spacer()
+            serverChip
         }
-        let name = model.serverInfo?.name ?? model.serverURL?.host() ?? "serveren"
-        return "Logg inn på \(name)."
+        .padding(.top, 8)
     }
 
-    @ViewBuilder
-    private func field<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        #if os(tvOS)
-        content()
-        #else
-        content()
-            .textFieldStyle(.plain)
-            .padding(12)
-            .skjoldGlass(cornerRadius: 12)
+    private var serverChip: some View {
+        Menu {
+            Section(model.serverURL?.absoluteString ?? "") {
+                Button { model.changeServer() } label: {
+                    Label("Bytt server", systemImage: "arrow.left.arrow.right")
+                }
+            }
+        } label: {
+            HStack(spacing: 10) {
+                SkjoldAppIcon(size: 30)
+                Text(model.serverInfo?.name ?? model.serverURL?.host() ?? "Skjold")
+                    .font(.headline)
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(OnboardingPalette.secondary)
+            }
+            .padding(.leading, 8)
+            .padding(.trailing, 16)
+            .padding(.vertical, 8)
+            .skjoldGlass(in: Capsule(), tint: Color(red: 0.55, green: 0.22, blue: 0.10).opacity(0.30), interactive: true)
+            .contentShape(Capsule())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        #if !os(tvOS)
+        .menuIndicator(.hidden)
         #endif
+        .accessibilityLabel("Server: \(model.serverInfo?.name ?? "Skjold")")
+    }
+
+    // MARK: Helpers
+
+    private func prompt(_ text: String) -> Text {
+        Text(text).foregroundStyle(OnboardingPalette.tertiary)
+    }
+
+    private func clearError() {
+        if errorMessage != nil { withAnimation { errorMessage = nil } }
     }
 
     private func submit() {
-        guard !username.isEmpty, !password.isEmpty, !isWorking else { return }
+        guard !isWorking else { return }
+        guard !username.isEmpty, !password.isEmpty else {
+            withAnimation { errorMessage = username.isEmpty ? "Skriv inn brukernavnet ditt." : "Skriv inn passordet ditt." }
+            focus = username.isEmpty ? .username : .password
+            return
+        }
+        if setupMode, password.count < 4 {
+            withAnimation { errorMessage = "Passordet må ha minst 4 tegn." }
+            return
+        }
         errorMessage = nil
         isWorking = true
         Task {
@@ -129,9 +186,9 @@ struct LoginView: View {
                     try await model.login(username: username, password: password)
                 }
             } catch APIError.unauthorized {
-                errorMessage = "Feil brukernavn eller passord."
+                withAnimation { errorMessage = "Feil brukernavn eller passord." }
             } catch {
-                errorMessage = error.localizedDescription
+                withAnimation { errorMessage = error.localizedDescription }
             }
         }
     }
