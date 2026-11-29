@@ -167,7 +167,7 @@ function HomeHubs({ wrap }: { wrap: boolean }) {
           title="Biblioteket er tomt"
           action={
             user?.isAdmin ? (
-              <Link to="/admin/biblioteker/biblioteker" className="btn btn--primary" data-nav>
+              <Link to="/settings/server/biblioteker" className="btn btn--primary" data-nav>
                 Legg til bibliotek
               </Link>
             ) : undefined
@@ -189,7 +189,7 @@ function HomeHubs({ wrap }: { wrap: boolean }) {
             title="Få plakater, beskrivelser og skuespillere"
             text="Legg inn en gratis TMDB-nøkkel, så henter Skjold metadata automatisk."
             cta="Legg inn nøkkel"
-            to="/admin/integrasjoner/leverandorer"
+            to="/settings/server/metadata#kilder"
           />
         </div>
       )}

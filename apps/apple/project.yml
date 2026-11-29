@@ -37,7 +37,8 @@ settings:
     # ── Fyll inn før TestFlight ──────────────────────────────────────────────
     # Team-ID: developer.apple.com → Membership → Team ID (10 tegn), eller velg i Xcode.
     DEVELOPMENT_TEAM: "23A28PYU2U"
-    # Bundle-ID-prefiks: må være unikt for deg → no.kristo.skjold.media.app / .tv / .mac
+    # Bundle-ID-prefiks: må være unikt for deg → no.kristo.skjold.media.app (iPhone/iPad + Apple TV) / .mac
+    # iOS og tvOS deler bundle-ID (universelt kjøp): Apple TV-appen er en ekstra plattform på samme app i App Store Connect.
     SKJOLD_BUNDLE_PREFIX: no.kristo.skjold.media
     # ─────────────────────────────────────────────────────────────────────────
     ENABLE_USER_SCRIPT_SANDBOXING: YES
@@ -51,7 +52,8 @@ targets:
     sources:
       - path: Shared
       - path: Resources
-        excludes: ["Fonts/**"]
+        # TVAssets.xcassets (tvOS-ikon og Top Shelf) hører bare til SkjoldTV.
+        excludes: ["Fonts/**", "TVAssets.xcassets", "TVAssets.xcassets/**"]
       # Folder reference: the fonts end up in the bundle under Fonts/ (see UIAppFonts).
       - path: Resources/Fonts
         type: folder
@@ -116,11 +118,15 @@ targets:
     sources:
       - path: Shared
       - path: Resources/PrivacyInfo.xcprivacy
+      # Lagdelt app-ikon (parallakse) og Top Shelf-bilder. Lages av tools/make_icons.py.
+      - path: Resources/TVAssets.xcassets
       - path: Resources/Fonts
         type: folder
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: $(SKJOLD_BUNDLE_PREFIX).tv
+        # Samme bundle-ID som iOS = universelt kjøp: én app-post i App Store Connect og TestFlight for iPhone, iPad og Apple TV.
+        PRODUCT_BUNDLE_IDENTIFIER: $(SKJOLD_BUNDLE_PREFIX).app
+        ASSETCATALOG_COMPILER_APPICON_NAME: "App Icon & Top Shelf Image"
         PRODUCT_NAME: Skjold
         TARGETED_DEVICE_FAMILY: "3"
     info:
@@ -154,7 +160,8 @@ targets:
     sources:
       - path: Shared
       - path: Resources
-        excludes: ["Fonts/**"]
+        # TVAssets.xcassets (tvOS-ikon og Top Shelf) hører bare til SkjoldTV.
+        excludes: ["Fonts/**", "TVAssets.xcassets", "TVAssets.xcassets/**"]
       - path: Resources/Fonts
         type: folder
     settings:

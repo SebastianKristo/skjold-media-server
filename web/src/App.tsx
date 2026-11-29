@@ -17,11 +17,11 @@ import { installSpatialNav } from './utils/spatialNav';
 import { CalendarPage } from './pages/CalendarPage';
 import { ArrSearchPage } from './pages/ArrSearchPage';
 import { ProfilesProvider } from './components/ProfilePicker';
+import { AdminRedirect } from './pages/settings/redirects';
 
 // Heavier, less frequently used screens are split out (player pulls in hls.js on demand).
 const PlayerRoute = lazy(() => import('./player/PlayerPage').then((m) => ({ default: m.PlayerRoute })));
 const SettingsPage = lazy(() => import('./pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
-const AdminShell = lazy(() => import('./pages/admin/AdminShell').then((m) => ({ default: m.AdminShell })));
 const SubtitleEditorPage = lazy(() => import('./pages/SubtitleEditorPage').then((m) => ({ default: m.SubtitleEditorPage })));
 
 function Gate() {
@@ -41,7 +41,7 @@ function Gate() {
     <Suspense fallback={<PageLoader />}>
       <Routes>
         <Route path="/play/:id" element={<PlayerRoute />} />
-        <Route path="/admin/*" element={<AdminShell />} />
+        <Route path="/admin/*" element={<AdminRedirect />} />
         <Route element={<AppShell />}>
           <Route index element={<HomePage />} />
           <Route path="movies" element={<LibraryPage key="movie" kind="movie" />} />
@@ -53,8 +53,7 @@ function Gate() {
           <Route path="downloads" element={<DownloadsPage />} />
           <Route path="calendar" element={<CalendarPage />} />
           <Route path="request" element={<ArrSearchPage />} />
-          <Route path="settings" element={<SettingsPage />} />
-          <Route path="settings/:section/:page" element={<SettingsPage />} />
+          <Route path="settings/*" element={<SettingsPage />} />
           <Route path="link" element={<LinkDevicePage />} />
           <Route path="item/:id" element={<DetailPage />} />
           <Route path="person/:id" element={<PersonPage />} />

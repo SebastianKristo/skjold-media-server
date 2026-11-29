@@ -188,7 +188,7 @@ function ProfilePicker({ onClose }: { onClose: () => void }) {
       {!pinFor && (
         <div className="pp__foot">
           {user?.isAdmin && (
-            <a className="pp-btn" href="/admin/brukere" data-nav>
+            <a className="pp-btn" href="/settings/profiler" data-nav>
               <Icon name="users" size={18} /> Administrer profiler
             </a>
           )}

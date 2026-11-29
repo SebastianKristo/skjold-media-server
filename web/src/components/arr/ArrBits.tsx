@@ -14,7 +14,7 @@ import { Modal } from '../Modal';
 import { useToast } from '../Toast';
 import '../../styles/arr.css';
 
-export const ARR_ADMIN_HREF = '/admin/integrasjoner/nedlastere';
+export const ARR_ADMIN_HREF = '/settings/server/nedlastere';
 
 const SEARCH_LABEL: Record<SearchStatus, string> = {
   available: 'Tilgjengelig',

@@ -1,10 +1,11 @@
 name: Apple apps
 
 # Builds the iOS, tvOS and macOS apps on every push that touches apps/apple (compile check, no signing).
-# Run it manually ("Run workflow") with "testflight" ticked to archive, sign and upload the iOS app
-# to TestFlight. Required repository secrets for upload (see docs/TESTFLIGHT.md):
+# Run it manually ("Run workflow") with "testflight" ticked to archive, sign and upload to TestFlight;
+# "platform" picks iOS, tvOS (Apple TV) or both. iOS and tvOS share one bundle ID (universal purchase), so both
+# land on the same app record in App Store Connect. Required repository secrets for upload (see docs/TESTFLIGHT.md):
 #   APPLE_TEAM_ID, ASC_KEY_ID, ASC_ISSUER_ID, ASC_PRIVATE_KEY (contents of the .p8 file)
-# Optional repository variable: SKJOLD_BUNDLE_PREFIX (default no.skjold)
+# Optional repository variable: SKJOLD_BUNDLE_PREFIX (default no.kristo.skjold.media, as in project.yml)
 
 on:
   push:
@@ -13,9 +14,14 @@ on:
   workflow_dispatch:
     inputs:
       testflight:
-        description: 'Last opp iOS-appen til TestFlight'
+        description: 'Last opp til TestFlight'
         type: boolean
         default: false
+      platform:
+        description: 'Plattform for TestFlight (ios = iPhone/iPad, tvos = Apple TV)'
+        type: choice
+        options: [ios, tvos, begge]
+        default: ios
 
 concurrency:
   group: apple-${{ github.ref }}
@@ -68,11 +74,16 @@ jobs:
         run: grep -E "error:" build.log | sort -u | head -100 || true
 
   testflight:
-    name: Upload iOS to TestFlight
+    name: Upload ${{ matrix.name }} to TestFlight
     needs: build
     if: github.event_name == 'workflow_dispatch' && inputs.testflight
     runs-on: macos-26
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        # Same CURRENT_PROJECT_VERSION (run number) for both platforms: build numbers are counted per platform.
+        include: ${{ fromJSON(inputs.platform == 'tvos' && '[{"name":"tvOS","scheme":"SkjoldTV","destination":"generic/platform=tvOS"}]' || inputs.platform == 'begge' && '[{"name":"iOS","scheme":"SkjoldiOS","destination":"generic/platform=iOS"},{"name":"tvOS","scheme":"SkjoldTV","destination":"generic/platform=tvOS"}]' || '[{"name":"iOS","scheme":"SkjoldiOS","destination":"generic/platform=iOS"}]') }}
     defaults:
       run:
         working-directory: apps/apple
@@ -80,7 +91,7 @@ jobs:
       TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
       ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
       ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      BUNDLE_PREFIX: ${{ vars.SKJOLD_BUNDLE_PREFIX || 'no.skjold' }}
+      BUNDLE_PREFIX: ${{ vars.SKJOLD_BUNDLE_PREFIX || 'no.kristo.skjold.media' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -112,8 +123,8 @@ jobs:
         run: |
           set -o pipefail
           xcodebuild archive \
-            -project Skjold.xcodeproj -scheme SkjoldiOS -configuration Release \
-            -destination 'generic/platform=iOS' \
+            -project Skjold.xcodeproj -scheme ${{ matrix.scheme }} -configuration Release \
+            -destination '${{ matrix.destination }}' \
             -archivePath "$RUNNER_TEMP/Skjold.xcarchive" \
             -allowProvisioningUpdates \
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
@@ -148,4 +159,4 @@ jobs:
             -authenticationKeyPath "$RUNNER_TEMP/keys/AuthKey_${ASC_KEY_ID}.p8" \
             -authenticationKeyID "$ASC_KEY_ID" \
             -authenticationKeyIssuerID "$ASC_ISSUER_ID"
-          echo "Lastet opp bygg ${{ github.run_number }} til App Store Connect. Det dukker opp i TestFlight etter behandling (5–30 min)."
+          echo "Lastet opp ${{ matrix.name }}-bygg ${{ github.run_number }} til App Store Connect. Det dukker opp i TestFlight etter behandling (5–30 min)."

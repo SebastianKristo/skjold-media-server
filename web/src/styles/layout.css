@@ -17,6 +17,10 @@
     --sidebar-cur: var(--sidebar-w);
   }
 }
+/* /settings: the settings sidebar replaces the main one (Plex); the hamburger opens the main menu as a drawer */
+.shell.shell--settings {
+  --sidebar-cur: 0px;
+}
 
 /* ── Top bar */
 .topbar {
@@ -355,7 +359,8 @@ a.popover__row:hover,
   overflow: hidden;
   transition: width 0.2s var(--ease), transform 0.22s var(--ease);
 }
-.shell--minimized .sidebar {
+.shell--minimized .sidebar,
+.shell--settings:not(.shell--drawer) .sidebar {
   transform: translateX(calc(-100% - 2 * var(--shell-gap)));
 }
 .sidebar__nav {

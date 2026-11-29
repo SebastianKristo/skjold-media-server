@@ -11,6 +11,7 @@ import { airplaySupported, chromecastSupported, endCastSession, loadCast, reques
 import { useInterval, useMediaQuery } from '../utils/hooks';
 import { readLocal, writeLocal } from '../utils/storage';
 import { ADMIN_HREF } from './adminLink';
+import { SETTINGS_HREF } from '../pages/settings/nav';
 import { ProgressBar, Spinner } from './Feedback';
 import { Icon, Wordmark, type IconName } from './Icon';
 import { Menu } from './Menu';
@@ -41,6 +42,8 @@ function Shell() {
   const [minimized, setMinimized] = useState(() => readLocal('skjold.compactLayout', false));
   const [drawer, setDrawer] = useState(false);
   const wide = useMediaQuery('(min-width: 1100px)');
+  // In /settings the settings sidebar replaces the main one (like Plex); the hamburger opens it as a drawer.
+  const inSettings = loc.pathname.startsWith('/settings');
 
   useEffect(() => {
     window.scrollTo(0, 0);
@@ -55,6 +58,10 @@ function Shell() {
   }, [drawer]);
 
   const toggleSidebar = () => {
+    if (inSettings) {
+      setDrawer((p) => !p);
+      return;
+    }
     if (!wide || minimized) {
       if (minimized && wide) {
         setMinimized(false);
@@ -75,14 +82,14 @@ function Shell() {
       return !m;
     });
 
-  const cls = ['shell', collapsed && 'shell--collapsed', minimized && 'shell--minimized', drawer && 'shell--drawer'].filter(Boolean).join(' ');
+  const cls = ['shell', collapsed && 'shell--collapsed', minimized && 'shell--minimized', inSettings && 'shell--settings', drawer && 'shell--drawer'].filter(Boolean).join(' ');
 
   return (
     <div className={cls}>
       <a href="#main" className="skip-link">
         Hopp til innhold
       </a>
-      <TopBar onToggleSidebar={toggleSidebar} sidebarOpen={drawer || (wide && !collapsed && !minimized)} minimized={minimized} onToggleMinimized={toggleMinimized} />
+      <TopBar onToggleSidebar={toggleSidebar} sidebarOpen={drawer || (wide && !collapsed && !minimized && !inSettings)} minimized={minimized} onToggleMinimized={toggleMinimized} />
       <Sidebar />
       {drawer && <div className="sidebar-scrim" onClick={() => setDrawer(false)} aria-hidden />}
       <main id="main" className="main">
@@ -178,9 +185,8 @@ function TopBar({
             }
             items={[
               ...(device?.householdDevice ? [{ label: 'Bytt profil', icon: 'users' as const, onSelect: () => openPicker() }] : []),
-              { label: 'Innstillinger', icon: 'settings', onSelect: () => navigate('/settings') },
-              { label: 'Konto', icon: 'user', onSelect: () => navigate('/settings/konto/konto') },
-              ...(user?.isAdmin ? [{ label: 'Administrer server', icon: 'shield' as const, onSelect: () => navigate('/admin/dashbord') }] : []),
+              { label: 'Innstillinger', icon: 'settings', onSelect: () => navigate(SETTINGS_HREF.account) },
+              ...(user?.isAdmin ? [{ label: 'Administrer server', icon: 'shield' as const, onSelect: () => navigate(SETTINGS_HREF.dashboard) }] : []),
               { label: 'Koble til en enhet', icon: 'link', onSelect: () => navigate('/link') },
               'separator',
               { label: 'Logg ut', icon: 'logout', danger: true, onSelect: () => void logout() },
@@ -396,7 +402,7 @@ function ActivityButton() {
               </div>
             </div>
           ))}
-          <Link to="/admin/logger/oppgaver" className="popover__more" onClick={() => setOpen(false)}>
+          <Link to={SETTINGS_HREF.tasks} className="popover__more" onClick={() => setOpen(false)}>
             Vis alle oppgaver
           </Link>
         </div>
@@ -496,8 +502,8 @@ function Sidebar() {
   const arrOn = !!(system?.arr?.sonarr || system?.arr?.radarr);
   const showArrSearch = !user?.isKid && (arrOn || !!user?.isAdmin);
   const tab = new URLSearchParams(loc.search).get('tab');
-  const moreRoutes = ['/search', '/favorites', '/settings', '/discover'];
-  const onMore = moreRoutes.includes(loc.pathname) || tab === 'categories';
+  const moreRoutes = ['/search', '/favorites', '/discover'];
+  const onMore = moreRoutes.includes(loc.pathname) || loc.pathname.startsWith('/settings') || tab === 'categories';
   const [moreOpen, setMoreOpen] = useState(() => readLocal('skjold.sidebarMore', false) || onMore);
   useEffect(() => {
     if (onMore) setMoreOpen(true);
@@ -552,7 +558,7 @@ function Sidebar() {
             <SideLink to={genreTarget} icon="tag" label="Sjangre" active={false} />
             <SideLink to="/favorites" icon="bookmark" label="Favoritter" active={loc.pathname === '/favorites'} />
             <SideLink to="/discover" icon="sparkles" label="For deg" active={loc.pathname === '/discover'} />
-            <SideLink to="/settings" icon="settings" label="Innstillinger" active={loc.pathname === '/settings'} />
+            <SideLink to="/settings" icon="settings" label="Innstillinger" active={loc.pathname.startsWith('/settings')} />
           </div>
         )}
       </nav>
