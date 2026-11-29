@@ -17,7 +17,7 @@ export interface SystemInfo {
   /** Request reached the server via Cloudflare / the internet. */
   isRemote?: boolean;
   /** Passwordless sign-in options (API v2). */
-  auth?: { passkeys: boolean; deviceLogin: boolean; skjoldId: { enabled: boolean; label: string } };
+  auth?: { passkeys: boolean; deviceLogin: boolean; skjoldId: { enabled: boolean; label: string; appClientId?: string }; cloud?: { paired: boolean } };
 }
 
 export type SubtitleMode = 'off' | 'auto' | 'always' | 'forcedOnly';
@@ -38,6 +38,15 @@ export interface User {
   username: string;
   isAdmin: boolean;
   preferences: Preferences;
+  /** false for accounts created from a Skjold account until a password is chosen */
+  hasPassword?: boolean;
+  /** Name from Skjold (shown instead of the username when set) */
+  displayName?: string | null;
+  /** `/api/users/:id/avatar?v=…` (public) or null */
+  avatarUrl?: string | null;
+  /** 'skjold' = created from a Skjold account (Skjold Cloud) */
+  source?: string | null;
+  active?: boolean;
 }
 
 export interface AuthResponse {

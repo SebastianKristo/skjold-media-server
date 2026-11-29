@@ -6,8 +6,11 @@ import { config } from '../config.js';
 import { HttpError } from '../util/misc.js';
 import { authFlags } from './passwordless.js';
 import { engineInfo } from '../engine/state.js';
+import { ipInNetworks } from '../admin/network.js';
 
 export function isRemoteRequest(cfIp: string | undefined, ip: string) {
+  // «Lokale nettverk» (Nettverk page): addresses the admin listed always count as home
+  if (ipInNetworks(cfIp || ip, getSettings().localNetworks ?? '')) return false;
   if (cfIp) return true;
   const v4 = ip.replace(/^::ffff:/, '');
   return !(/^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(v4) || ip === '::1' || /^f[cd]/i.test(ip) || /^fe80/i.test(ip));

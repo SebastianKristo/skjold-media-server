@@ -134,7 +134,7 @@ export function mediaUrl(path: string | null | undefined, params?: Record<string
     }
   }
   // Images and HLS playlists/segments are public (see API.md) – keep those URLs token-free and cacheable.
-  if (token && !/^\/api\/(images|hls)\//.test(base)) sp.set('token', token);
+  if (token && !/^\/api\/(images|hls)\//.test(base) && !/^\/api\/users\/[^/]+\/avatar$/.test(base)) sp.set('token', token);
   const qs = sp.toString();
   return `${API_BASE}${base}${qs ? `?${qs}` : ''}`;
 }
