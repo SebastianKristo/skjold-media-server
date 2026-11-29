@@ -4,7 +4,7 @@ import { newId, now, sortTitle, pool } from '../util/misc.js';
 import {
   tmdbEnabled, searchMovie, searchTv, movieDetails, tvDetails, seasonDetails, findByExternal, rankResults,
   englishFallback, pickLogo, pickBackdrop, pickTrailer, movieCertification, tvCertification, TmdbNotFound, TMDB_IMAGE_BASE,
-  personDetails,
+  personDetails, tmdbRating,
 } from './tmdb.js';
 import type { Progress } from '../tasks.js';
 
@@ -154,7 +154,7 @@ export async function refreshMovie(item: ItemRow, tmdbOverride?: number) {
       overview: d.overview?.trim() || englishFallback(d, 'overview'),
       tagline: d.tagline?.trim() || englishFallback(d, 'tagline'),
       premiere_date: d.release_date || null,
-      rating: d.vote_count > 0 ? Math.round(d.vote_average * 10) / 10 : null,
+      rating: tmdbRating(d.vote_average, d.vote_count),
       official_rating: movieCertification(d, country()),
       genres: (d.genres ?? []).map((g: any) => g.name),
       studios: (d.production_companies ?? []).slice(0, 3).map((c: any) => c.name),
@@ -193,7 +193,7 @@ export async function refreshShow(show: ItemRow, tmdbOverride?: number) {
       overview: d.overview?.trim() || englishFallback(d, 'overview'),
       tagline: d.tagline?.trim() || englishFallback(d, 'tagline'),
       premiere_date: d.first_air_date || null,
-      rating: d.vote_count > 0 ? Math.round(d.vote_average * 10) / 10 : null,
+      rating: tmdbRating(d.vote_average, d.vote_count),
       official_rating: tvCertification(d, country()),
       genres: (d.genres ?? []).map((g: any) => g.name),
       studios: (d.networks ?? []).slice(0, 3).map((c: any) => c.name),
@@ -227,7 +227,7 @@ export async function refreshShow(show: ItemRow, tmdbOverride?: number) {
         overview: sd.overview?.trim() || null,
         premiere_date: sd.air_date || null,
         year: sd.air_date ? Number(sd.air_date.slice(0, 4)) : null,
-        rating: sd.vote_average || null,
+        rating: tmdbRating(sd.vote_average),
         poster: season.poster?.startsWith('file:') ? undefined : tmdbImg(sd.poster_path) ?? null,
         tmdb_id: sd.id ?? null,
       });
@@ -249,7 +249,7 @@ export async function refreshShow(show: ItemRow, tmdbOverride?: number) {
           overview: e.overview?.trim() || null,
           premiere_date: e.air_date || null,
           year: e.air_date ? Number(e.air_date.slice(0, 4)) : null,
-          rating: e.vote_count > 0 ? Math.round(e.vote_average * 10) / 10 : null,
+          rating: tmdbRating(e.vote_average, e.vote_count),
           thumb: tmdbImg(e.still_path) ?? null,
           tmdb_id: e.id ?? null,
         });

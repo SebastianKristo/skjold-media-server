@@ -124,6 +124,8 @@ export interface Credit {
   name: string;
   role: string;
   profileUrl: string | null;
+  /** Episodes: guest star of this episode (the show's regulars come first). */
+  guest?: boolean;
 }
 
 export type HdrType = 'SDR' | 'HDR10' | 'HLG' | 'DV';

@@ -103,6 +103,28 @@ export function formatRating(r: number | null | undefined): string | null {
   return r.toLocaleString('nb-NO', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
 }
 
+/** 7.3 → "★ 7,3" (null without a rating) */
+export function starRating(r: number | null | undefined): string | null {
+  const v = formatRating(r);
+  return v ? `★ ${v}` : null;
+}
+
+/** Crew grouped for «Regi» / «Manus» / «Skapt av» (both engines send Norwegian roles; English kept for old servers). */
+export function crewGroups<T extends { role: string }>(crew: T[]): { directors: T[]; writers: T[]; creators: T[] } {
+  return {
+    directors: crew.filter((c) => /direct|regi/i.test(c.role)),
+    writers: crew.filter((c) => /writ|screenplay|manus|novel|roman|story|historie/i.test(c.role)),
+    creators: crew.filter((c) => /creator|skaper/i.test(c.role)),
+  };
+}
+
+/** Role under a portrait: «Tuco (gjest)» for an episode's guest stars. */
+export function creditRole(c: { role: string; guest?: boolean }, label: (r: string) => string = (r) => r): string {
+  const role = label(c.role);
+  if (!c.guest) return role;
+  return role ? `${role} (gjest)` : 'Gjesterolle';
+}
+
 /** "S1 · E4" style code */
 export function episodeCode(item: Pick<ItemSummary, 'seasonNumber' | 'episodeNumber' | 'episodeEnd'>): string | null {
   if (item.seasonNumber == null && item.episodeNumber == null) return null;

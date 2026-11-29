@@ -3,7 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/endpoints';
 import type { ItemSummary, UserData } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
-import { episodeCode, formatRemaining, formatRuntime, itemHref } from '../utils/format';
+import { episodeCode, formatRemaining, formatRuntime, itemHref, starRating } from '../utils/format';
 import { errorMessage } from '../utils/hooks';
 import { Icon } from './Icon';
 import { Img } from './Img';
@@ -28,18 +28,21 @@ interface Props {
   inSeason?: boolean;
 }
 
-/** Caption under the artwork (Plex): title, then muted lines. */
+/** Caption under the artwork (Plex): title, then muted lines. Episodes and posters carry a subtle «★ 7,3». */
 function caption(item: ItemSummary, variant: Variant, inSeason?: boolean): { title: string; lines: string[] } {
   const code = episodeCode(item);
+  const star = starRating(item.rating);
+  const join = (...parts: (string | null | undefined)[]) => parts.filter(Boolean).join(' · ');
   if (item.type === 'episode') {
     if (variant === 'thumb') {
       if (inSeason) {
         const n = item.episodeNumber != null ? `Episode ${item.episodeNumber}${item.episodeEnd && item.episodeEnd !== item.episodeNumber ? `–${item.episodeEnd}` : ''}` : null;
-        return { title: item.title, lines: [[n, formatRuntime(item.runtime)].filter(Boolean).join(' · ')] };
+        return { title: item.title, lines: [join(n, formatRuntime(item.runtime), star)] };
       }
-      return { title: item.title, lines: [[item.showTitle, code].filter(Boolean).join(' · ')] };
+      // «Neste episode» / «Fortsett»: show + code, then runtime and rating
+      return { title: item.title, lines: [join(item.showTitle, code), join(formatRuntime(item.runtime), star)].filter(Boolean) };
     }
-    return { title: item.showTitle || item.title, lines: [item.showTitle ? item.title : null, code].filter(Boolean) as string[] };
+    return { title: item.showTitle || item.title, lines: [item.showTitle ? item.title : null, join(code, star)].filter(Boolean) as string[] };
   }
   if (item.type === 'season') {
     const name = item.title || (item.seasonNumber != null ? `Sesong ${item.seasonNumber}` : 'Sesong');
@@ -47,9 +50,12 @@ function caption(item: ItemSummary, variant: Variant, inSeason?: boolean): { tit
     return { title: name, lines: count ? [`${count} ${count === 1 ? 'episode' : 'episoder'}`] : [] };
   }
   if (item.type === 'show') {
-    return { title: item.title, lines: item.year ? [String(item.year)] : item.childCount ? [`${item.childCount} ${item.childCount === 1 ? 'sesong' : 'sesonger'}`] : [] };
+    const first = item.year ? String(item.year) : item.childCount ? `${item.childCount} ${item.childCount === 1 ? 'sesong' : 'sesonger'}` : null;
+    const line = join(first, star);
+    return { title: item.title, lines: line ? [line] : [] };
   }
-  return { title: item.title, lines: item.year ? [String(item.year)] : [] };
+  const line = join(item.year ? String(item.year) : null, star);
+  return { title: item.title, lines: line ? [line] : [] };
 }
 
 export const MediaCard = memo(function MediaCard({ item, variant = 'poster', to, subtitle, note, showProgress = true, inSeason }: Props) {

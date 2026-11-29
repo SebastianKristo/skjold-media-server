@@ -301,14 +301,20 @@ export function summary(d: Dto) {
 }
 export type Summary = ReturnType<typeof summary>;
 
+/** Crew jobs in Norwegian, the same words the builtin engine stores (matcher.ts JOB_NO). */
+const CREW_NO: Record<string, string> = {
+  Director: 'Regi', Writer: 'Manus', Screenplay: 'Manus', Novel: 'Roman', Story: 'Historie', Creator: 'Skaper', Producer: 'Produsent',
+};
+
 export function credits(people: Dto[] | undefined) {
-  const cast: { personId: string; name: string; role: string; profileUrl: string | null }[] = [];
+  const cast: { personId: string; name: string; role: string; profileUrl: string | null; guest?: boolean }[] = [];
   const crew: typeof cast = [];
   for (const p of people ?? []) {
     if (p.PrimaryImageTag) personTags.set(p.Id, p.PrimaryImageTag);
     const c = { personId: p.Id, name: p.Name, role: p.Role || '', profileUrl: p.PrimaryImageTag ? `/api/images/people/${p.Id}` : null };
-    if (p.Type === 'Actor' || p.Type === 'GuestStar') cast.push(c);
-    else if (['Director', 'Writer', 'Creator', 'Producer'].includes(p.Type)) crew.push({ ...c, role: p.Role || p.Type });
+    if (p.Type === 'Actor') cast.push(c);
+    else if (p.Type === 'GuestStar') cast.push({ ...c, guest: true });
+    else if (['Director', 'Writer', 'Creator', 'Producer'].includes(p.Type)) crew.push({ ...c, role: CREW_NO[p.Role] ?? (p.Role || CREW_NO[p.Type] || p.Type) });
   }
   if (personTags.size > 50_000) personTags.clear();
   return { cast, crew };

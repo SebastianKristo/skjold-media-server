@@ -242,11 +242,43 @@ export function segmentsFor(itemId: string) {
   );
 }
 
-export function credits(itemId: string, kind: 'cast' | 'crew') {
+export interface Credit {
+  personId: string;
+  name: string;
+  role: string;
+  profileUrl: string | null;
+  /** Episodes: a guest star of this episode (not a series regular). */
+  guest?: boolean;
+}
+
+export function credits(itemId: string, kind: 'cast' | 'crew'): Credit[] {
   return all<{ id: string; name: string; role: string; profile: string | null }>(
     'SELECT p.id, p.name, c.role, p.profile FROM credits c JOIN people p ON p.id = c.person_id WHERE c.item_id = ? AND c.kind = ? ORDER BY c.sort_order',
     itemId, kind,
   ).map((c) => ({ personId: c.id, name: c.name, role: c.role, profileUrl: c.profile ? `/api/images/people/${c.id}` : null }));
+}
+
+const CREATOR = /^(skaper|creator)$/i;
+
+/**
+ * Episode/season credits for both engines: the show's regulars first (with the episode's own role when it has one), then
+ * other episode cast, then the episode's guest stars (`guest: true`). Crew: the item's own (Regi/Manus) plus the show's
+ * creators («Skapt av»), or the show's crew when the item has none.
+ */
+export function mergeShowCredits(own: { cast: Credit[]; crew: Credit[] }, show: { cast: Credit[]; crew: Credit[] }): { cast: Credit[]; crew: Credit[] } {
+  const guests = own.cast.filter((c) => c.guest);
+  const guestIds = new Set(guests.map((c) => c.personId));
+  const ownRegular = new Map(own.cast.filter((c) => !c.guest).map((c) => [c.personId, c]));
+  const showIds = new Set(show.cast.map((c) => c.personId));
+  const cast = [
+    ...show.cast.filter((c) => !guestIds.has(c.personId)).map((c) => ({ ...c, role: ownRegular.get(c.personId)?.role || c.role })),
+    ...own.cast.filter((c) => !c.guest && !showIds.has(c.personId)),
+    ...guests,
+  ];
+  const crew = own.crew.length
+    ? [...own.crew, ...show.crew.filter((c) => CREATOR.test(c.role) && !own.crew.some((x) => x.personId === c.personId && x.role === c.role))]
+    : show.crew;
+  return { cast, crew };
 }
 
 export function episodesOrdered(showId: string, includeSpecials = false) {
@@ -307,11 +339,9 @@ export function detail(item: ItemRow, userId: string) {
   let cast = credits(item.id, 'cast');
   let crew = credits(item.id, 'crew');
   if ((item.type === 'episode' || item.type === 'season') && item.show_id) {
-    // Show regulars first, then guest stars of the episode
-    const showCast = credits(item.show_id, 'cast');
-    const ids = new Set(cast.map((c) => c.personId));
-    cast = [...showCast.filter((c) => !ids.has(c.personId)), ...cast];
-    if (!crew.length) crew = credits(item.show_id, 'crew');
+    // Show regulars first, then guest stars of the episode (an episode's own cast comes from TMDB `guest_stars`)
+    const own = { cast: item.type === 'episode' ? cast.map((c) => ({ ...c, guest: true })) : cast, crew };
+    ({ cast, crew } = mergeShowCredits(own, { cast: credits(item.show_id, 'cast'), crew: credits(item.show_id, 'crew') }));
   }
   const show = item.show_id ? getItem(item.show_id) : undefined;
   return {

@@ -42,6 +42,14 @@ export async function tmdbGet<T = any>(pathname: string, params: Record<string, 
 
 export class TmdbNotFound extends Error {}
 
+/** TMDB `vote_average` (0–10) → Skjold `rating` with one decimal; null without votes (season details have no vote_count). */
+export function tmdbRating(voteAverage: unknown, voteCount?: unknown): number | null {
+  const avg = Number(voteAverage);
+  if (!Number.isFinite(avg) || avg <= 0) return null;
+  if (voteCount !== undefined && voteCount !== null && !(Number(voteCount) > 0)) return null;
+  return Math.round(avg * 10) / 10;
+}
+
 export interface TmdbSearchResult {
   id: number;
   title?: string;

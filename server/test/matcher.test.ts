@@ -40,6 +40,19 @@ const seasonDetails = {
   ],
 };
 
+// Episode ratings come from TMDB season details (`vote_average`, only with votes)
+const ratedSeason = {
+  id: 4000, name: 'Sesong 1', air_date: '2026-11-20', overview: '', poster_path: null, vote_average: 7.85,
+  episodes: [
+    {
+      episode_number: 1, name: 'Første', overview: 'Ep 1', air_date: '2026-11-20', still_path: null, vote_average: 7.345, vote_count: 12, id: 7001, runtime: 52,
+      guest_stars: [{ id: 5001, name: 'Gjestestjerne', character: 'Naboen', profile_path: null }],
+      crew: [{ id: 5002, name: 'Episoderegissør', job: 'Director', profile_path: null }, { id: 5003, name: 'Manusforfatter', job: 'Writer', profile_path: null }],
+    },
+    { episode_number: 2, name: 'Andre', overview: 'Ep 2', air_date: '2026-11-27', still_path: null, vote_average: 6.5, vote_count: 0, id: 7002 },
+  ],
+};
+
 const calls: string[] = [];
 before(() => {
   (globalThis as any).fetch = async (input: any) => {
@@ -59,6 +72,10 @@ before(() => {
           return tvDetails;
         case url.pathname === '/3/tv/1399/season/1':
           return seasonDetails;
+        case url.pathname === '/3/tv/1400':
+          return { ...tvDetails, id: 1400, name: 'Ratet serie', original_name: 'Ratet serie' };
+        case url.pathname === '/3/tv/1400/season/1':
+          return ratedSeason;
         default:
           return null;
       }
@@ -122,4 +139,52 @@ test('show, season and episode metadata', async () => {
   assert.equal(ep.title, 'Vinteren kommer / Kongeveien'); // multi-episode file
   assert.equal(ep.thumb, 'tmdb:/e1.jpg');
   assert.equal(get<any>("SELECT poster FROM items WHERE id = 's1'").poster, 'tmdb:/s1.jpg');
+});
+
+test('tmdbRating: one decimal, null without votes', async () => {
+  const { tmdbRating } = await import('../src/metadata/tmdb.js');
+  assert.equal(tmdbRating(7.345, 12), 7.3);
+  assert.equal(tmdbRating(8, 100), 8);
+  assert.equal(tmdbRating(6.5, 0), null);
+  assert.equal(tmdbRating(0, 10), null);
+  assert.equal(tmdbRating(7.85), 7.9); // season details have no vote_count
+  assert.equal(tmdbRating(undefined), null);
+});
+
+test('builtin engine: episode ratings from TMDB season details, in list summaries and detail with guest stars', async () => {
+  const { run, get } = await import('../src/db.js');
+  const { refreshShow } = await import('../src/metadata/matcher.js');
+  const { summary, detail } = await import('../src/items.js');
+  run("INSERT INTO libraries (id, name, type, paths, created_at) VALUES ('lib3', 'Serier 2', 'shows', '[]', 'x')");
+  run("INSERT INTO items (id, library_id, type, title, tmdb_id, added_at, updated_at) VALUES ('rs', 'lib3', 'show', 'Ratet serie', 1400, 'x', 'x')");
+  run("INSERT INTO items (id, library_id, type, parent_id, show_id, title, season_number, added_at, updated_at) VALUES ('rs1', 'lib3', 'season', 'rs', 'rs', 'Sesong 1', 1, 'x', 'x')");
+  for (const n of [1, 2]) {
+    run(
+      "INSERT INTO items (id, library_id, type, parent_id, show_id, season_id, title, season_number, episode_number, added_at, updated_at) VALUES (?, 'lib3', 'episode', 'rs1', 'rs', 'rs1', ?, 1, ?, 'x', 'x')",
+      `re${n}`, `Episode ${n}`, n,
+    );
+  }
+  await refreshShow(get<any>("SELECT * FROM items WHERE id = 'rs'"));
+  const e1 = get<any>("SELECT * FROM items WHERE id = 're1'");
+  const e2 = get<any>("SELECT * FROM items WHERE id = 're2'");
+  assert.equal(e1.rating, 7.3);
+  assert.equal(e2.rating, null); // no votes → no rating
+  assert.equal(get<any>("SELECT rating FROM items WHERE id = 'rs1'").rating, 7.9);
+  assert.equal(e1.runtime, 52 * 60);
+
+  // List summary (season episode lists, «Neste episode») carries the rating
+  const s = summary(e1, 'nobody');
+  assert.equal(s.rating, 7.3);
+  assert.equal(s.runtime, 3120);
+  assert.equal(s.premiereDate, '2026-11-20');
+
+  // Detail: show cast first, then the episode's guest stars; own crew + the show's creators
+  const d = detail(e1, 'nobody');
+  assert.equal(d.rating, 7.3);
+  assert.deepEqual(d.cast.map((c) => c.name), ['Peter Dinklage', 'Gjestestjerne']);
+  assert.equal(d.cast[0]!.guest, undefined);
+  assert.equal(d.cast[1]!.guest, true);
+  assert.equal(d.cast[1]!.role, 'Naboen');
+  assert.deepEqual(d.crew.map((c) => `${c.role}:${c.name}`), ['Regi:Episoderegissør', 'Manus:Manusforfatter', 'Skaper:David Benioff']);
+  assert.deepEqual(d.studios, ['HBO']);
 });

@@ -1,6 +1,7 @@
 /** Item fetching helpers on top of the Jellyfin API (per-user, via API key + explicit userId). */
 import { all, get } from '../../db.js';
 import { HttpError } from '../../util/misc.js';
+import { mergeShowCredits } from '../../items.js';
 import { jf, type Query } from './client.js';
 import { jfUser } from './users.js';
 import {
@@ -272,12 +273,8 @@ export async function detail(userId: string, d: Dto) {
     nextUp = n ? summary(n) : null;
   } else if ((d.Type === 'Episode' || d.Type === 'Season') && d.SeriesId) {
     series = await getDto(userId, d.SeriesId).catch(() => null);
-    if (series) {
-      const sc = credits(series.People);
-      const ids = new Set(cast.map((c) => c.personId));
-      cast = [...sc.cast.filter((c) => !ids.has(c.personId)), ...cast];
-      if (!crew.length) crew = sc.crew;
-    }
+    // Series regulars first, then the episode's guest stars (People Type GuestStar); creators stay on episodes
+    if (series) ({ cast, crew } = mergeShowCredits({ cast, crew }, credits(series.People)));
   }
   const playable = d.Type === 'Movie' || d.Type === 'Episode';
   const locks = new Set<string>((d.LockedFields ?? []).map((f: string) => LOCK_FROM_JF[f]).filter(Boolean));

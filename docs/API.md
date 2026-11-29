@@ -95,7 +95,12 @@ ItemDetail = ItemSummary & {
   lockedFields: string[],            // fields the user edited manually; not overwritten by refresh
   trailerUrl: string | null          // YouTube URL if known
 }
-Credit = { personId: string, name: string, role: string /* character or job */, profileUrl: string | null }
+Credit = { personId: string, name: string, role: string /* character or job */, profileUrl: string | null,
+  guest?: true /* episodes: guest star of this episode */ }
+// Crew roles are Norwegian in both engines: "Regi", "Manus", "Roman", "Skaper" (show creator), "Produsent".
+// Episodes/seasons: cast = the show's regulars, then the episode's guest stars; crew = own Regi/Manus + the show's creators.
+// `rating` (one decimal, null without votes) is set for episodes too – in list summaries as well (TMDB season details /
+// Jellyfin CommunityRating).
 MediaSource = { id: string, path: string, container: string, size: number, duration: number, bitrate: number,
   video: { codec: string, width: number, height: number, profile: string | null, hdr: "SDR"|"HDR10"|"HLG"|"DV", bitDepth: number } | null,
   audioTracks: AudioTrack[], subtitleTracks: SubtitleTrack[] }

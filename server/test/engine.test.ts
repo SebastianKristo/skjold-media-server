@@ -6,7 +6,8 @@ import path from 'node:path';
 
 process.env.SKJOLD_DATA_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'skjold-engine-test-'));
 
-const { summary, imageRefs, badgesFrom, subtitleTracks, audioStreams, segment, containerOf } = await import('../src/engine/jellyfin/map.js');
+const { summary, imageRefs, badgesFrom, subtitleTracks, audioStreams, segment, containerOf, credits } = await import('../src/engine/jellyfin/map.js');
+const { mergeShowCredits } = await import('../src/items.js');
 const { parseProviderQuery } = await import('../src/engine/jellyfin/browse.js');
 const { jellyfinProfile } = await import('../src/engine/jellyfin/playback.js');
 const { qualityById } = await import('../src/playback/profiles.js');
@@ -61,6 +62,40 @@ test('episode images fall back to series poster / parent backdrop', () => {
   assert.equal(s.showTitle, 'Breaking Bad');
   assert.equal(s.seasonNumber, 1);
   assert.equal(s.seasonId, id(5));
+});
+
+test('episode rating: CommunityRating → rating (one decimal), also in list summaries', () => {
+  const ep = { Id: id(7), Type: 'Episode', Name: 'Pilot', SeriesId: id(4), ParentIndexNumber: 1, IndexNumber: 1, CommunityRating: 7.26, RunTimeTicks: 34_800_000_000 };
+  const s = summary(ep);
+  assert.equal(s.type, 'episode');
+  assert.equal(s.rating, 7.3);
+  assert.equal(s.runtime, 3480);
+  assert.equal(summary({ ...ep, CommunityRating: undefined }).rating, null);
+  assert.equal(summary({ ...ep, CommunityRating: 0 }).rating, 0);
+});
+
+test('episode credits: series cast first, guest stars flagged, Norwegian crew roles, creators kept', () => {
+  const ep = credits([
+    { Id: 'a', Name: 'Bryan Cranston', Type: 'Actor', Role: 'Walter White' },
+    { Id: 'g', Name: 'Gjest', Type: 'GuestStar', Role: 'Tuco' },
+    { Id: 'd', Name: 'Vince Gilligan', Type: 'Director' },
+    { Id: 'w', Name: 'Peter Gould', Type: 'Writer', Role: 'Screenplay' },
+  ]);
+  assert.deepEqual(ep.crew.map((c) => c.role), ['Regi', 'Manus']);
+  assert.equal(ep.cast.find((c) => c.personId === 'g')!.guest, true);
+  assert.equal(ep.cast.find((c) => c.personId === 'a')!.guest, undefined);
+  const series = credits([
+    { Id: 'p', Name: 'Aaron Paul', Type: 'Actor', Role: 'Jesse Pinkman' },
+    { Id: 'a', Name: 'Bryan Cranston', Type: 'Actor', Role: 'Walter' },
+    { Id: 'c', Name: 'Vince Gilligan', Type: 'Creator' },
+  ]);
+  assert.equal(series.crew[0]!.role, 'Skaper');
+  const merged = mergeShowCredits(ep, series);
+  assert.deepEqual(merged.cast.map((c) => c.personId), ['p', 'a', 'g']);
+  assert.equal(merged.cast[1]!.role, 'Walter White'); // the episode's own role wins
+  assert.deepEqual(merged.crew.map((c) => c.role), ['Regi', 'Manus', 'Skaper']);
+  // An item without own crew takes the series crew
+  assert.deepEqual(mergeShowCredits({ cast: [], crew: [] }, series).crew.map((c) => c.personId), ['c']);
 });
 
 test('series user data → progress from unplayed count', () => {
