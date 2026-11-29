@@ -107,8 +107,54 @@ Appen prøver lokal adresse først (rask hjemme), så ekstern.
 * Lagrer `cloudServerId`, `cloudServerSecret` (aldri returnert), og fyller `skjoldId*` automatisk.
 * Heartbeat (A4) ved oppstart, ved endret ekstern adresse og hver 6. time.
 
-## D. Senere (krever beslutning)
-* **Fjerntilgang uten Cloudflare-oppsett:** Skjold Cloud lager en Cloudflare-tunnel under et Skjold-domene
-  (f.eks. `hjemme-sebastian.media.skjold-lab.com`) og leverer tunnel-tokenet i A3. Serveren kjører cloudflared
-  selv. Krever at Skjold-hjem har en Cloudflare API-nøkkel og et eget domene for medieservere.
+## D. Automatisk fjerntilgang via Skjold-domene (bestemt 29.11.2026)
+
+Ingen Cloudflare-oppsett hos eieren. Skjold Cloud lager tunnel + DNS, medieserveren kjører cloudflared selv.
+
+### D1. Adresse
+* `https://media-<navn>.skjold-lab.com` – **første nivå** under sonen, slik at Cloudflare Universal SSL dekker det
+  gratis (to nivåer, f.eks. `x.media.skjold-lab.com`, krever Advanced Certificate Manager).
+* `<navn>` foreslås fra servernavnet (a–z, 0–9, bindestrek, 3–30 tegn) og kan endres på godkjenningssiden.
+  Unikt per sone; reserverte navn (hjem, api, www, cloud, admin …) avvises.
+* Sonen er konfigurerbar hos Skjold-hjem (`MEDIA_TUNNEL_ZONE`, standard `skjold-lab.com`).
+
+### D2. Skjold-hjem ved godkjenning (avkrysning «Slå på fjerntilgang», på som standard)
+Med en Cloudflare API-nøkkel (Account › Cloudflare Tunnel: Edit, Zone › DNS: Edit for sonen):
+1. `POST /accounts/{account_id}/cfd_tunnel` `{ "name": "skjold-media-<server_id>", "config_src": "cloudflare" }`
+2. `PUT /accounts/{account_id}/cfd_tunnel/{tunnel_id}/configurations`
+   `{ "config": { "ingress": [ { "hostname": "media-<navn>.skjold-lab.com", "service": "http://127.0.0.1:7979",
+   "originRequest": { "noTLSVerify": true } }, { "service": "http_status:404" } ] } }`
+   (port fra serverens `urls.local`/start-kallet, felt `port`)
+3. DNS: `CNAME media-<navn>` → `<tunnel_id>.cfargotunnel.com`, proxied.
+4. Hentes: `GET /accounts/{account_id}/cfd_tunnel/{tunnel_id}/token`.
+5. Vertsnavnet må **ikke** ligge bak Cloudflare Access (appene og Skjold-innloggingen håndterer tilgang). Finnes
+   det en wildcard-Access-app på sonen, lag en Bypass for `media-*`.
+6. `https://media-<navn>.skjold-lab.com/api/auth/skjold/callback` legges til OIDC-klientens redirect-URI-er og
+   som `urls.remote` på tjenesten i /cloud.
+
+Poll-svaret (A3) får i tillegg:
+```json
+"remote": { "enabled": true, "hostname": "media-hjemme.skjold-lab.com", "url": "https://media-hjemme.skjold-lab.com",
+            "tunnel_id": "…", "tunnel_token": "eyJ…" }
+```
+* `PUT /api/cloud/servers/{id}/remote` (Basic) `{ "enabled": true|false, "name"?: "…" }` → slår på/av eller bytter
+  navn; svar som `remote` over (nytt token hvis tunnelen ble laget på nytt).
+* `DELETE /api/cloud/servers/{id}` sletter også tunnel og DNS-post.
+
+### D3. Medieserveren
+* Docker-imaget inneholder `cloudflared` (amd64/arm64).
+* Når `remote.tunnel_token` finnes og fjerntilgang er på: serveren starter `cloudflared tunnel --no-autoupdate
+  run --token …` som barneprosess (token via miljøvariabelen `TUNNEL_TOKEN`, ikke på kommandolinjen), restarter
+  med backoff, og leser loggen for «Registered tunnel connection» → status «Tilkoblet».
+* `remoteUrl` settes automatisk til `remote.url` (med mindre admin har satt en egen adresse).
+* Innstillinger → Server → Skjold Cloud: «Fjerntilgang» av/på, adresse med kopiknapp, status (Tilkoblet /
+  Kobler til / Feil), «Bytt adresse».
+* Egen Cloudflare-tunnel (docs/CLOUDFLARE.md) virker fortsatt for de som vil bruke eget domene.
+
+### D4. Merk
+Video gjennom Cloudflares proxy på gratisplanen er en gråsone i Cloudflares vilkår. Siden sonen også bærer
+Skjold-hjem, bør `MEDIA_TUNNEL_ZONE` på sikt være et eget domene (f.eks. et rimelig `skjold-media.net`), så et
+eventuelt problem ikke rammer resten av Skjold Lab.
+
+## E. Senere
 * Deling av servere med familie via Skjold-konto.
