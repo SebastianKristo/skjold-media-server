@@ -268,8 +268,13 @@ test('throttling: encoder is paused when far ahead and resumed on request', { sk
     while (!fs.existsSync(path.join(s.dir, 'seg-6.ts')) && Date.now() < deadline) await new Promise((r) => setTimeout(r, 100));
     throttle(s);
     assert.equal(s.paused, true, 'encoder should be paused (SIGSTOP)');
-    const stat = fs.readFileSync(`/proc/${s.proc!.pid}/stat`, 'utf8');
-    assert.match(stat.split(') ')[1]!, /^T/, 'process state should be stopped');
+    // signal delivery is asynchronous – poll /proc for the stopped state (T)
+    let state = '';
+    for (let i = 0; i < 40 && state !== 'T'; i++) {
+      state = fs.readFileSync(`/proc/${s.proc!.pid}/stat`, 'utf8').split(') ')[1]![0]!;
+      if (state !== 'T') await new Promise((r) => setTimeout(r, 25));
+    }
+    assert.equal(state, 'T', 'process state should be stopped');
     // stays paused while the client is still near segment 0
     await new Promise((r) => setTimeout(r, 300));
     throttle(s);
