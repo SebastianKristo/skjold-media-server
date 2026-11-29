@@ -1,7 +1,11 @@
 package no.skjold.core.util
 
 import no.skjold.core.model.BaseItem
+import no.skjold.core.model.Credit
+import no.skjold.core.model.ItemDetail
 import no.skjold.core.model.ItemType
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
@@ -49,6 +53,48 @@ fun formatBytes(bytes: Long?): String {
 fun formatRating(rating: Double?): String? =
     rating?.takeIf { it > 0 }?.let { String.format(nb, "%.1f", it) }
 
+/** "★ 7,3" – rating mark used on every client (movies, shows, seasons and episodes). */
+fun formatStars(rating: Double?): String? = formatRating(rating)?.let { "★ $it" }
+
+private val longDate: DateTimeFormatter = DateTimeFormatter.ofPattern("d. MMMM yyyy", nb)
+
+/** "2026-11-20" / ISO timestamp → "20. november 2026" */
+fun formatDate(iso: String?): String? {
+    val day = iso?.take(10)?.takeIf { it.length == 10 } ?: return null
+    return runCatching { LocalDate.parse(day).format(longDate) }.getOrNull()
+}
+
+/** Episode lists / «Neste episode»: "52 min · ★ 7,3" */
+fun BaseItem.episodeFacts(): String? =
+    listOfNotNull(formatRuntime(runtime), formatStars(rating)).joinToString(" · ").ifBlank { null }
+
+/** "Sesong 1 · Episode 3" */
+fun BaseItem.seasonEpisodeText(): String? =
+    listOfNotNull(seasonNumber?.let { "Sesong $it" }, episodeNumber?.let { "Episode $it" }).joinToString(" · ").ifBlank { null }
+
+/** Role under a portrait: «Tuco (gjest)» for an episode's guest stars, «Skapt av» for creators. */
+fun Credit.displayRole(): String {
+    val base = when (role.lowercase()) {
+        "director" -> "Regi"
+        "writer", "screenplay" -> "Manus"
+        "creator", "skaper" -> "Skapt av"
+        "producer" -> "Produsent"
+        else -> role
+    }
+    if (!guest) return base
+    return if (base.isBlank()) "Gjesterolle" else "$base (gjest)"
+}
+
+/** «Regi» / «Manus» / «Skapt av» → names (both engines send Norwegian crew roles; English kept for older servers). */
+fun ItemDetail.crewLines(): List<Pair<String, String>> {
+    fun names(vararg roles: String) = crew.filter { it.role.lowercase() in roles }.map { it.name }.distinct().take(3)
+    return listOf(
+        "Regi" to names("regi", "director", "regissør"),
+        "Manus" to names("manus", "writer", "screenplay", "roman", "novel", "historie", "story"),
+        "Skapt av" to names("skaper", "creator"),
+    ).filter { it.second.isNotEmpty() }.map { it.first to it.second.joinToString(", ") }
+}
+
 /** "S1 E3" */
 fun BaseItem.episodeCode(): String? {
     val s = seasonNumber ?: return null
@@ -56,12 +102,13 @@ fun BaseItem.episodeCode(): String? {
     return "S$s E$e"
 }
 
-/** Secondary line used under cards. */
+/** Secondary line used under cards; movies, shows and episodes end with a subtle "★ 7,3". */
 fun BaseItem.subtitleLine(): String? = when (type) {
-    ItemType.EPISODE -> listOfNotNull(showTitle, episodeCode()).joinToString(" · ").ifBlank { null }
-    ItemType.SHOW -> childCount?.let { if (it == 1) "1 sesong" else "$it sesonger" } ?: year?.toString()
+    ItemType.EPISODE -> listOfNotNull(showTitle, episodeCode(), formatStars(rating)).joinToString(" · ").ifBlank { null }
+    ItemType.SHOW -> listOfNotNull(childCount?.let { if (it == 1) "1 sesong" else "$it sesonger" } ?: year?.toString(), formatStars(rating))
+        .joinToString(" · ").ifBlank { null }
     ItemType.SEASON -> childCount?.let { "$it episoder" }
-    else -> year?.toString()
+    else -> listOfNotNull(year?.toString(), formatStars(rating)).joinToString(" · ").ifBlank { null }
 }
 
 /** Display name for ISO 639-2/B ("nor", "eng") or 639-1 codes, in Norwegian. */

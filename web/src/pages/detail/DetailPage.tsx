@@ -19,7 +19,7 @@ import { Shelf } from '../../components/Shelf';
 import { useToast } from '../../components/Toast';
 import { UserAvatar } from '../../components/UserAvatar';
 import { castItem, chromecastSupported, useCast } from '../../player/cast';
-import { channelLabel, episodeCode, formatDate, formatRating, formatRemaining, formatRuntime, languageName, mediaBadges, subtitleLabel } from '../../utils/format';
+import { channelLabel, creditRole, crewGroups, episodeCode, formatDate, formatRating, formatRemaining, formatRuntime, languageName, mediaBadges, subtitleLabel } from '../../utils/format';
 import { errorMessage, useAsync, useDocumentTitle } from '../../utils/hooks';
 import { readLocal, writeLocal } from '../../utils/storage';
 import { usePalette } from './artwork';
@@ -236,8 +236,9 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
 
   const source = item.mediaSources[0];
   const qualityBadges = item.badges?.length ? item.badges : mediaBadges(source);
-  const directors = item.crew.filter((c) => /direct|regi/i.test(c.role));
-  const writers = item.crew.filter((c) => /writ|screenplay|manus|creator|skaper|novel/i.test(c.role));
+  const { directors, writers, creators } = crewGroups(item.crew);
+  // Shows from older data may only list writers: then they count as creators
+  const showCreators = creators.length ? creators : isShow ? writers : [];
   const subtitleTracks = source?.subtitleTracks ?? [];
   const showId = isShow ? item.id : item.showId;
   const seasonId = isSeason ? item.id : item.seasonId;
@@ -268,7 +269,9 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
   // ----- texts -----
   const mainTitle = (isEpisode || isSeason) && item.showTitle ? item.showTitle : item.title;
   const subtitle = isEpisode ? item.title : isSeason ? item.title || `Sesong ${item.seasonNumber}` : null;
-  const date = isEpisode || isMovie ? formatDate(item.premiereDate) : null;
+  // Movies: release date in the meta row; episodes: «Sendt 20. november 2026» next to «Sesong X · Episode Y»
+  const date = isMovie ? formatDate(item.premiereDate) : null;
+  const airDate = isEpisode ? formatDate(item.premiereDate) : null;
   const year = isShow || isSeason ? item.year ?? (item.premiereDate ? Number(item.premiereDate.slice(0, 4)) : null) : null;
   const runtime = isMovie || isEpisode ? formatRuntime(item.runtime) : null;
   const rating = formatRating(item.rating);
@@ -300,7 +303,7 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
 
   const people: Credit[] = useMemo(() => {
     const seen = new Set<string>();
-    return [...item.cast.slice(0, 40), ...directors, ...writers].filter((c) => {
+    return [...item.cast.slice(0, 40), ...directors, ...writers, ...creators].filter((c) => {
       const k = c.personId + '|' + c.role;
       if (seen.has(k)) return false;
       seen.add(k);
@@ -387,15 +390,16 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
           <div className="detail__info">
             <h1 className="detail__title">{titleLink ? <Link to={titleLink}>{mainTitle}</Link> : mainTitle}</h1>
             {subtitle && <h2 className="detail__subtitle">{subtitle}</h2>}
-            {isEpisode && (item.seasonNumber != null || item.episodeNumber != null) && (
+            {isEpisode && (item.seasonNumber != null || item.episodeNumber != null || airDate) && (
               <div className="detail__se">
-                {item.seasonNumber != null && (item.seasonId ? <Link to={`/item/${encodeURIComponent(item.seasonId)}`}>Sesong {item.seasonNumber}</Link> : <span>Sesong {item.seasonNumber}</span>)}
-                {item.episodeNumber != null && (
+                {(item.seasonNumber != null || item.episodeNumber != null) && (
                   <span>
-                    Episode {item.episodeNumber}
-                    {item.episodeEnd && item.episodeEnd !== item.episodeNumber ? `–${item.episodeEnd}` : ''}
+                    {item.seasonNumber != null && (item.seasonId ? <Link to={`/item/${encodeURIComponent(item.seasonId)}`}>Sesong {item.seasonNumber}</Link> : `Sesong ${item.seasonNumber}`)}
+                    {item.seasonNumber != null && item.episodeNumber != null && ' · '}
+                    {item.episodeNumber != null && `Episode ${item.episodeNumber}${item.episodeEnd && item.episodeEnd !== item.episodeNumber ? `–${item.episodeEnd}` : ''}`}
                   </span>
                 )}
+                {airDate && <span className="detail__aired">Sendt {airDate}</span>}
                 {remaining && <span className="detail__left">{remaining}</span>}
               </div>
             )}
@@ -408,11 +412,11 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
               {episodesCount != null && episodesCount > 0 && <span>{`${episodesCount} ${episodesCount === 1 ? 'episode' : 'episoder'}`}</span>}
               {isShow && item.childCount ? <span>{`${item.childCount} ${item.childCount === 1 ? 'sesong' : 'sesonger'}`}</span> : null}
             </div>
-            {(isShow || isMovie) && genreLine(item.genres) && <div className="detail__genres">{genreLine(item.genres)}</div>}
+            {genreLine(item.genres) && <div className="detail__genres">{genreLine(item.genres)}</div>}
 
             <div className="detail__ratings">
               {rating && (
-                <span className="rating-chip" title="Snittvurdering fra TMDB">
+                <span className="rating-chip" title="Snittvurdering fra TMDB" aria-label={`Vurdering ${rating} av 10`}>
                   <span className="rating-chip__star">★</span> {rating}
                 </span>
               )}
@@ -495,9 +499,10 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
             {(isMovie || isEpisode) && (
               <dl className="tech">
                 <div className="tech__col">
-                  {directors.length > 0 && <TechRow label="Regissert av">{people2links(directors.slice(0, 3))}</TechRow>}
-                  {writers.length > 0 && <TechRow label="Skrevet av">{people2links(writers.slice(0, 4))}</TechRow>}
-                  {!directors.length && !writers.length && item.studios.length > 0 && <TechRow label="Studio">{item.studios.slice(0, 3).join(', ')}</TechRow>}
+                  {directors.length > 0 && <TechRow label="Regi">{people2links(directors.slice(0, 3))}</TechRow>}
+                  {writers.length > 0 && <TechRow label="Manus">{people2links(writers.slice(0, 4))}</TechRow>}
+                  {isEpisode && creators.length > 0 && <TechRow label="Skapt av">{people2links(creators.slice(0, 3))}</TechRow>}
+                  {item.studios.length > 0 && <TechRow label={isEpisode ? 'Kanal' : 'Studio'}>{item.studios.slice(0, 3).join(', ')}</TechRow>}
                 </div>
                 <div className="tech__col">
                   {videoLabel(source) && <TechRow label="Video">{videoLabel(source)}</TechRow>}
@@ -526,15 +531,15 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
                 </div>
               </dl>
             )}
-            {isShow && (writers.length > 0 || item.studios.length > 0 || item.status) && (
+            {(isShow || isSeason) && (showCreators.length > 0 || item.studios.length > 0 || item.status || item.premiereDate) && (
               <dl className="tech">
                 <div className="tech__col">
-                  {writers.length > 0 && <TechRow label="Skapt av">{people2links(writers.slice(0, 4))}</TechRow>}
-                  {item.studios.length > 0 && <TechRow label="Studio">{item.studios.slice(0, 3).join(', ')}</TechRow>}
+                  {showCreators.length > 0 && <TechRow label="Skapt av">{people2links(showCreators.slice(0, 4))}</TechRow>}
+                  {item.studios.length > 0 && <TechRow label="Kanal">{item.studios.slice(0, 3).join(', ')}</TechRow>}
                 </div>
                 <div className="tech__col">
-                  {item.status && <TechRow label="Status">{item.status === 'Ended' ? 'Avsluttet' : item.status === 'Returning Series' ? 'Pågående' : item.status}</TechRow>}
-                  {item.premiereDate && <TechRow label="Første episode">{formatDate(item.premiereDate)}</TechRow>}
+                  {isShow && item.status && <TechRow label="Status">{item.status === 'Ended' ? 'Avsluttet' : item.status === 'Returning Series' ? 'Pågående' : item.status}</TechRow>}
+                  {item.premiereDate && <TechRow label={isShow ? 'Første episode' : 'Premiere'}>{formatDate(item.premiereDate)}</TechRow>}
                 </div>
               </dl>
             )}
@@ -570,7 +575,7 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
         {people.length > 0 && (
           <Shelf title="Skuespillere og team" variant="person">
             {people.map((c) => (
-              <PersonCard key={c.personId + c.role} id={c.personId} name={c.name} role={roleLabel(c.role)} profileUrl={c.profileUrl} />
+              <PersonCard key={c.personId + c.role} id={c.personId} name={c.name} role={creditRole(c, roleLabel)} profileUrl={c.profileUrl} />
             ))}
           </Shelf>
         )}
@@ -594,7 +599,7 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
   );
 }
 
-const ROLE_NB: Record<string, string> = { Director: 'Regissør', Writer: 'Manus', Screenplay: 'Manus', Creator: 'Skaper', Producer: 'Produsent', 'Executive Producer': 'Utøvende produsent', Novel: 'Roman' };
+const ROLE_NB: Record<string, string> = { Director: 'Regi', Writer: 'Manus', Screenplay: 'Manus', Creator: 'Skapt av', Skaper: 'Skapt av', Producer: 'Produsent', 'Executive Producer': 'Utøvende produsent', Novel: 'Roman' };
 const roleLabel = (r: string) => ROLE_NB[r] ?? r;
 
 /** «Aktivitet fra deg»: avatar + last watched / play count / progress. */

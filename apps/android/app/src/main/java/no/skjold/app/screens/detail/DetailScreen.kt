@@ -102,8 +102,12 @@ import no.skjold.core.model.BaseItem
 import no.skjold.core.model.ItemDetail
 import no.skjold.core.model.ItemSummary
 import no.skjold.core.model.ItemType
-import no.skjold.core.util.formatRating
+import no.skjold.core.util.crewLines
+import no.skjold.core.util.displayRole
+import no.skjold.core.util.formatDate
 import no.skjold.core.util.formatRuntime
+import no.skjold.core.util.formatStars
+import no.skjold.core.util.seasonEpisodeText
 
 @Composable
 fun DetailScreen(id: String, navigator: Navigator) {
@@ -366,13 +370,14 @@ private fun DetailContent(detail: ItemDetail, state: DetailUiState, vm: DetailVi
                 }
             }
 
-            if (detail.cast.isNotEmpty()) {
+            if (detail.cast.isNotEmpty() || detail.crew.isNotEmpty()) {
                 item("cast") {
                     Column {
                         SectionHeader(stringResource(R.string.cast_and_crew))
                         LazyRow(contentPadding = PaddingValues(horizontal = Skj.gutter), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            // Episodes: the show's regulars first, then the episode's guest stars («Tuco (gjest)»)
                             items(detail.cast + detail.crew) { credit ->
-                                PersonCircle(credit.name, credit.role, Img.person(credit.profileUrl), onClick = { navigator.person(credit.personId) })
+                                PersonCircle(credit.name, credit.displayRole(), Img.person(credit.profileUrl), onClick = { navigator.person(credit.personId) })
                             }
                         }
                     }
@@ -429,10 +434,12 @@ private fun MetaLine(detail: ItemDetail, modifier: Modifier) {
     val c = Skj.colors
     val source = detail.mediaSources.firstOrNull()
     FlowRow(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val isEpisode = detail.type == ItemType.EPISODE
         val line = listOfNotNull(
-            if (detail.type == ItemType.EPISODE && detail.seasonNumber != null) "S${detail.seasonNumber} E${detail.episodeNumber ?: 0}" else null,
-            detail.year?.toString(),
-            formatRating(detail.rating)?.let { "★ $it" },
+            if (isEpisode) detail.seasonEpisodeText() else null,
+            // Episodes: air date «20. november 2026»; others: year
+            if (isEpisode) formatDate(detail.premiereDate) ?: detail.year?.toString() else detail.year?.toString(),
+            formatStars(detail.rating),
             formatRuntime(detail.runtime),
             if (detail.type == ItemType.SHOW) detail.childCount?.let { n -> if (n == 1) "1 sesong" else "$n sesonger" } else null,
         ).joinToString("  ·  ")
@@ -528,13 +535,9 @@ private fun Overview(detail: ItemDetail, modifier: Modifier) {
                 modifier = Modifier.clickable { expanded = !expanded },
             )
         }
-        val directors = detail.crew.filter { it.role.contains("Director", true) || it.role.contains("Regi", true) }
-        if (directors.isNotEmpty()) {
-            Text(
-                stringResource(R.string.directed_by, directors.joinToString { it.name }),
-                style = MaterialTheme.typography.bodySmall,
-                color = c.secondaryLabel,
-            )
+        // «Regi: …» / «Manus: …» / «Skapt av: …»
+        detail.crewLines().forEach { (label, names) ->
+            Text("$label: $names", style = MaterialTheme.typography.bodySmall, color = c.secondaryLabel)
         }
         if (detail.genres.isNotEmpty()) {
             Text(detail.genres.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = c.secondaryLabel)
@@ -592,7 +595,10 @@ private fun EpisodeRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.clickable(onClick = onOpen),
             )
-            formatRuntime(ep.runtime)?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = c.secondaryLabel) }
+            // «17. januar 2025 · 53 min · ★ 7,6»
+            listOfNotNull(formatDate(ep.premiereDate), formatRuntime(ep.runtime), formatStars(ep.rating)).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = c.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
             ep.overview?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, color = c.secondaryLabel, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
@@ -610,11 +616,21 @@ private fun EpisodeRow(
 @Composable
 private fun InfoSection(detail: ItemDetail, modifier: Modifier) {
     val c = Skj.colors
+    val dateLabel = stringResource(
+        when (detail.type) {
+            ItemType.EPISODE -> R.string.info_aired
+            ItemType.SHOW -> R.string.info_first_episode
+            else -> R.string.info_premiere
+        },
+    )
     val rows = listOfNotNull(
         detail.originalTitle?.takeIf { it != detail.title }?.let { stringResource(R.string.info_original_title) to it },
-        detail.premiereDate?.take(10)?.let { stringResource(R.string.info_premiere) to it },
-        detail.studios.takeIf { it.isNotEmpty() }?.let { stringResource(R.string.info_studio) to it.joinToString() },
-        detail.status?.let { stringResource(R.string.info_status) to it },
+        if (detail.type == ItemType.EPISODE) detail.seasonEpisodeText()?.let { stringResource(R.string.info_episode) to it } else null,
+        formatDate(detail.premiereDate)?.let { dateLabel to it },
+        detail.studios.takeIf { it.isNotEmpty() }?.let {
+            stringResource(if (detail.type == ItemType.MOVIE) R.string.info_studio else R.string.info_network) to it.take(3).joinToString()
+        },
+        detail.status?.let { stringResource(R.string.info_status) to (if (it == "Ended") "Avsluttet" else if (it == "Returning Series") "Pågående" else it) },
         detail.mediaSources.firstOrNull()?.let { s ->
             stringResource(R.string.info_file) to listOfNotNull(
                 s.container.uppercase(),

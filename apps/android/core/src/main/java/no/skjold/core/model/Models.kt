@@ -230,6 +230,8 @@ data class Credit(
     val name: String = "",
     val role: String = "",
     val profileUrl: String? = null,
+    /** Episodes: guest star of this episode (the show's regulars come first). */
+    val guest: Boolean = false,
 )
 
 @Serializable

@@ -287,6 +287,8 @@ struct Credit: Codable, Hashable, Sendable, Identifiable {
     var name: String
     var role: String
     var profileUrl: String?
+    /// Episodes: guest star of this episode (the show's regulars come first).
+    var guest: Bool = false
 
     var id: String { personId + "|" + role }
 
@@ -296,6 +298,7 @@ struct Credit: Codable, Hashable, Sendable, Identifiable {
         name = c.value(.name, "")
         role = c.value(.role, "")
         profileUrl = c.optional(.profileUrl)
+        guest = c.value(.guest, false)
     }
 }
 

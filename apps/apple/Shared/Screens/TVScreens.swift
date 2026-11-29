@@ -381,33 +381,24 @@ struct TVTitleArt: View {
     }
 }
 
-/// «TMDB ▮▮▮▯▯ 8,1»
+/// «★ 8,1» – same rating mark as the other clients (movies, shows, seasons and episodes).
 struct TVRatingChip: View {
     let rating: Double
 
     var body: some View {
-        HStack(spacing: 10) {
-            Text("TMDB")
-                .font(.system(size: 15, weight: .heavy))
-                .foregroundStyle(.black)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(Brand.gold))
-            HStack(spacing: 3) {
-                ForEach(0..<5, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 1.5)
-                        .fill(Double(index) < (rating / 2).rounded() ? Brand.goldLight : Color.white.opacity(0.22))
-                        .frame(width: 6, height: 18)
-                }
-            }
+        HStack(spacing: 8) {
+            Image(systemName: "star.fill")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Brand.goldLight)
             Text(Format.rating(rating) ?? "")
+                .monospacedDigit()
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("TMDB \(Format.rating(rating) ?? "") av 10")
+        .accessibilityLabel("Vurdering \(Format.rating(rating) ?? "") av 10")
     }
 }
 
-/// Rating box · year · genres · runtime · TMDB · «1 t 9 min igjen»
+/// Rating box · year · genres · runtime · ★ · «1 t 9 min igjen»
 struct TVMetaLine: View {
     let item: ItemSummary
     var genres: [String]? = nil
@@ -516,6 +507,12 @@ struct TVThumbCard: View {
                         .foregroundStyle(.white.opacity(0.6))
                         .lineLimit(1)
                 }
+                if subtitle == nil, item.type == .episode, let facts = item.episodeFacts {
+                    Text(facts)
+                        .font(.system(size: 19, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.45))
+                        .lineLimit(1)
+                }
             }
         }
         .frame(width: width, alignment: .leading)
@@ -573,7 +570,7 @@ struct TVPosterCard: View {
                     .font(.system(size: 22, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
-                if let line = item.type == .episode ? TVFormat.code(item) : item.year.map(String.init) {
+                if let line = item.type == .episode ? TVFormat.code(item) : item.posterCaption {
                     Text(line)
                         .font(.system(size: 19, weight: .medium))
                         .foregroundStyle(.white.opacity(0.6))
@@ -911,9 +908,14 @@ struct TVDetailView: View {
             TVTitleArt(logo: d.logoUrl, title: d.type == .episode || d.type == .season ? (d.showTitle ?? d.title) : d.title,
                        maxWidth: 760, maxHeight: 210)
             if d.type == .episode {
-                Text(TVFormat.episodeLine(d.summary))
+                Text(d.title)
                     .font(.system(size: 30, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.92))
+                if let line = episodeInfoLine(d) {
+                    Text(line)
+                        .font(.system(size: 23, weight: .medium))
+                        .foregroundStyle(.white.opacity(0.7))
+                }
             } else if d.type == .season {
                 Text(d.title)
                     .font(.system(size: 30, weight: .semibold))
@@ -931,7 +933,8 @@ struct TVDetailView: View {
                 Text(credit)
                     .font(.system(size: 22, weight: .medium))
                     .foregroundStyle(.white.opacity(0.6))
-                    .lineLimit(1)
+                    .lineLimit(2)
+                    .frame(maxWidth: 1300, alignment: .leading)
             }
             if d.type == .movie || d.type == .episode, let source = currentSource(d) {
                 trackLine(d, source: source)
@@ -948,12 +951,20 @@ struct TVDetailView: View {
         .padding(.horizontal, TVChrome.gutter)
     }
 
+    /// «Regi: … · Manus: … · Skapt av: … · Kanal: NRK1»
     private func creditLine(_ d: ItemDetail) -> String? {
-        let directors = d.crew.filter { ["director", "regi", "regissør"].contains($0.role.lowercased()) }.map(\.name)
-        if !directors.isEmpty { return "Regi: " + directors.prefix(3).joined(separator: ", ") }
-        let creators = d.crew.filter { ["skaper", "creator"].contains($0.role.lowercased()) }.map(\.name)
-        if !creators.isEmpty { return "Skapt av: " + creators.prefix(3).joined(separator: ", ") }
-        return nil
+        var parts = d.crewLines.map { "\($0.label): \($0.names)" }
+        if !d.studios.isEmpty { parts.append("\(d.studioLabel): " + d.studios.prefix(2).joined(separator: ", ")) }
+        if d.type == .show || d.type == .season, let date = Format.date(d.premiereDate) {
+            parts.append((d.type == .show ? "Første episode: " : "Premiere: ") + date)
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
+    }
+
+    /// «Sesong 1 · Episode 3 · Sendt 20. november 2026»
+    private func episodeInfoLine(_ d: ItemDetail) -> String? {
+        let parts = [d.summary.seasonEpisodeText, Format.date(d.premiereDate).map { "Sendt \($0)" }].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     // MARK: Track line (VERSJON / LYD / UNDERTEKSTER)
@@ -1227,8 +1238,11 @@ struct TVDetailView: View {
     }
 
     private func episodeSubtitle(_ episode: ItemSummary) -> String? {
-        if episode.userData.isResumable { return Format.remaining(position: episode.userData.position, runtime: episode.runtime) }
-        return [Format.runtime(episode.runtime), Format.shortDate(episode.premiereDate)].compactMap { $0 }.joined(separator: " · ")
+        if episode.userData.isResumable {
+            return [Format.remaining(position: episode.userData.position, runtime: episode.runtime), episode.ratingText]
+                .compactMap { $0 }.joined(separator: " · ")
+        }
+        return [Format.runtime(episode.runtime), episode.ratingText, Format.shortDate(episode.premiereDate)].compactMap { $0 }.joined(separator: " · ")
     }
 
     // MARK: Cast
@@ -1246,7 +1260,7 @@ struct TVDetailView: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 40) {
                         ForEach(credits) { credit in
-                            PersonCircle(personId: credit.personId, name: credit.name, detail: credit.role,
+                            PersonCircle(personId: credit.personId, name: credit.name, detail: credit.displayRole,
                                          profileUrl: credit.profileUrl, size: 160)
                         }
                     }

@@ -1,7 +1,7 @@
 import type { ItemSummary } from '../api/types';
 import { Icon } from '../components/Icon';
 import { Img } from '../components/Img';
-import { episodeCode } from '../utils/format';
+import { episodeCode, formatRuntime, starRating } from '../utils/format';
 
 export function NextEpisodeCard({
   episode,
@@ -28,6 +28,9 @@ export function NextEpisodeCard({
           {episodeCode(episode) && <span className="muted">{episodeCode(episode)} · </span>}
           {episode.title}
         </div>
+        {(formatRuntime(episode.runtime) || starRating(episode.rating)) && (
+          <div className="next-card__meta">{[formatRuntime(episode.runtime), starRating(episode.rating)].filter(Boolean).join(' · ')}</div>
+        )}
         <div className="next-card__actions">
           <button className="btn btn--primary btn--sm next-card__play" onClick={onPlay} autoFocus>
             {countdown != null && <span className="next-card__fill" style={{ width: `${100 - pct}%` }} aria-hidden />}

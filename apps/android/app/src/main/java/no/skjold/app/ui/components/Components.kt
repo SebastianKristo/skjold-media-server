@@ -61,6 +61,8 @@ import no.skjold.app.ui.theme.Skj
 import no.skjold.core.Skjold
 import no.skjold.core.model.BaseItem
 import no.skjold.core.model.ItemType
+import no.skjold.core.util.episodeCode
+import no.skjold.core.util.episodeFacts
 import no.skjold.core.util.subtitleLine
 
 // ---------------------------------------------------------------- surfaces
@@ -248,9 +250,11 @@ fun ThumbCard(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     title: String = if (item.type == ItemType.EPISODE) (item.showTitle ?: item.title) else item.title,
-    caption: String? = if (item.type == ItemType.EPISODE) item.subtitleLine()?.let { line ->
-        listOfNotNull(line.substringAfter(" · ", line).takeIf { it.isNotBlank() }, item.title).joinToString(" · ")
+    caption: String? = if (item.type == ItemType.EPISODE) {
+        listOfNotNull(item.episodeCode(), item.title.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { null }
     } else item.subtitleLine(),
+    /** Episodes («Neste episode», «Fortsett»): "52 min · ★ 7,3" under the caption. */
+    facts: String? = if (item.type == ItemType.EPISODE) item.episodeFacts() else null,
     imageModel: Any? = Img.thumb(item),
     onLongClick: (() -> Unit)? = null,
 ) {
@@ -288,6 +292,9 @@ fun ThumbCard(
         Text(title, style = MaterialTheme.typography.bodySmall, fontWeight = FontWeight.SemiBold, color = Skj.colors.label, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (caption != null) {
             Text(caption, style = MaterialTheme.typography.bodySmall, color = Skj.colors.secondaryLabel, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (facts != null) {
+            Text(facts, style = MaterialTheme.typography.labelSmall, color = Skj.colors.secondaryLabel.copy(alpha = 0.8f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }

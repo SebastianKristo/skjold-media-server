@@ -520,6 +520,12 @@
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+.next-card__meta {
+  margin-top: 2px;
+  font-size: 13px;
+  color: var(--label-2);
+  font-variant-numeric: tabular-nums;
+}
 .next-card__actions {
   display: flex;
   gap: 6px;

@@ -997,6 +997,9 @@
 .detail__left {
   color: var(--accent);
 }
+.detail__aired {
+  color: var(--label-2);
+}
 .detail__meta {
   display: flex;
   flex-wrap: wrap;

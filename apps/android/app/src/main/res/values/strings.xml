@@ -105,6 +105,10 @@
     <string name="info_original_title">Originaltittel</string>
     <string name="info_premiere">Premiere</string>
     <string name="info_studio">Studio</string>
+    <string name="info_network">Kanal</string>
+    <string name="info_aired">Sendt</string>
+    <string name="info_first_episode">Første episode</string>
+    <string name="info_episode">Episode</string>
     <string name="info_status">Status</string>
     <string name="info_file">Fil</string>
 

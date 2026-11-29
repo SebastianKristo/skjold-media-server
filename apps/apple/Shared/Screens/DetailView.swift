@@ -145,9 +145,10 @@ struct DetailView: View {
                         .padding(.horizontal, layout.gutter)
                 }
 
+                // Episodes: the show's regulars first, then the episode's guest stars («Tuco (gjest)»)
                 let credits = d.cast + d.crew
-                Shelf("Rolleliste og stab", items: credits) { credit in
-                    PersonCircle(personId: credit.personId, name: credit.name, detail: credit.role,
+                Shelf("Skuespillere og team", items: credits) { credit in
+                    PersonCircle(personId: credit.personId, name: credit.name, detail: credit.displayRole,
                                  profileUrl: credit.profileUrl, size: layout.castSize)
                 }
 
@@ -280,9 +281,14 @@ struct DetailView: View {
         HStack(spacing: 14) {
             switch d.type {
             case .episode:
-                if let s = d.seasonNumber, let e = d.episodeNumber { Text("S\(s) • E\(e)") }
-                if let date = Format.shortDate(d.premiereDate) { Text(date) }
-                if let runtime = Format.compactRuntime(d.runtime) { Text(runtime) }
+                // Phones: «S1 · E3 · 20. nov. 2026 · 52m» (the full «Sesong 1 · Episode 3» is under Informasjon)
+                if let se = compact ? Format.episodeCode(season: d.seasonNumber, episode: d.episodeNumber) : d.summary.seasonEpisodeText {
+                    Text(se)
+                }
+                if let date = compact ? Format.shortDate(d.premiereDate) : Format.date(d.premiereDate) {
+                    Text(date).accessibilityLabel("Sendt \(date)")
+                }
+                if let runtime = compact ? Format.compactRuntime(d.runtime) : Format.runtime(d.runtime) { Text(runtime) }
             case .movie:
                 if let year = d.year { Text(String(year)) }
                 if let runtime = Format.compactRuntime(d.runtime) { Text(runtime) }
@@ -310,20 +316,32 @@ struct DetailView: View {
         .foregroundStyle(.white.opacity(0.9))
     }
 
+    /// «★ 7,3» glass chip (movies, shows, seasons and episodes) + genres.
     @ViewBuilder
     private func ratingLine(_ d: ItemDetail) -> some View {
-        if let rating = Format.rating(d.rating) {
-            HStack(spacing: 6) {
-                Text("TMDB")
-                    .font(.system(size: 10, weight: .heavy))
-                    .foregroundStyle(.black)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(RoundedRectangle(cornerRadius: 3).fill(Theme.accent))
-                Text(rating).font(.body.weight(.semibold))
+        let rating = Format.rating(d.rating)
+        if rating != nil || !d.genres.isEmpty {
+            HStack(spacing: 12) {
+                if let rating {
+                    HStack(spacing: 5) {
+                        Image(systemName: "star.fill")
+                            .font(.subheadline)
+                            .foregroundStyle(Theme.accent)
+                        Text(rating).font(.body.weight(.semibold)).monospacedDigit()
+                    }
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5)
+                    .skjoldGlass(.clear, in: Capsule(), tint: Color.white.opacity(0.08))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel("Vurdering \(rating) av 10")
+                }
+                if !d.genres.isEmpty {
+                    Text(d.genres.prefix(3).joined(separator: ", "))
+                        .font(.subheadline.weight(.medium))
+                        .foregroundStyle(.white.opacity(0.7))
+                        .lineLimit(1)
+                }
             }
-            .accessibilityElement(children: .combine)
-            .accessibilityLabel("Vurdering \(rating) av 10")
         }
     }
 
@@ -535,16 +553,12 @@ struct DetailView: View {
                     .onTapGesture { withAnimation(.easeInOut) { overviewExpanded.toggle() } }
                     .accessibilityAddTraits(.isButton)
             }
-            let directors = d.crew.filter { ["director", "regi", "regissør"].contains($0.role.lowercased()) }.map(\.name)
-            let creators = d.crew.filter { $0.role.lowercased() == "skaper" }.map(\.name)
-            if !directors.isEmpty {
-                Text("Regissert av \(directors.joined(separator: ", "))")
+            // «Regi: …» / «Manus: …» / «Skapt av: …»
+            ForEach(d.crewLines) { line in
+                Text("\(Text(line.label + ":").foregroundStyle(.white.opacity(0.5))) \(line.names)")
                     .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.6))
-            } else if !creators.isEmpty {
-                Text("Skapt av \(creators.joined(separator: ", "))")
-                    .font(.subheadline.weight(.semibold))
-                    .foregroundStyle(.white.opacity(0.6))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .lineLimit(2)
             }
         }
     }
@@ -669,8 +683,8 @@ struct DetailView: View {
                                 Text("\(episode.episodeNumber.map { "\($0). " } ?? "")\(episode.title)")
                                     .font(.headline)
                                     .lineLimit(1)
-                                if let runtime = Format.runtime(episode.runtime) {
-                                    Text(runtime).font(.caption).foregroundStyle(.secondary)
+                                if let facts = episode.episodeFacts {
+                                    Text(facts).font(.caption).foregroundStyle(.secondary)
                                 }
                             }
                         }
@@ -732,8 +746,11 @@ struct DetailView: View {
     private func infoRows(_ d: ItemDetail) -> [InfoItem] {
         var rows: [InfoItem] = []
         if let original = d.originalTitle, !original.isEmpty, original != d.title { rows.append(InfoItem(title: "Originaltittel", value: original)) }
-        if let date = Format.date(d.premiereDate) { rows.append(InfoItem(title: "Premiere", value: date)) }
-        if !d.studios.isEmpty { rows.append(InfoItem(title: "Studio", value: d.studios.prefix(3).joined(separator: ", "))) }
+        if let se = d.summary.seasonEpisodeText, d.type == .episode { rows.append(InfoItem(title: "Episode", value: se)) }
+        if let date = Format.date(d.premiereDate) {
+            rows.append(InfoItem(title: d.type == .episode ? "Sendt" : (d.type == .show ? "Første episode" : "Premiere"), value: date))
+        }
+        if !d.studios.isEmpty { rows.append(InfoItem(title: d.studioLabel, value: d.studios.prefix(3).joined(separator: ", "))) }
         if let status = d.status, !status.isEmpty {
             rows.append(InfoItem(title: "Status", value: status == "Ended" ? "Avsluttet" : (status == "Returning Series" ? "Pågående" : status)))
         }

@@ -16,6 +16,8 @@ interface AuthCtx {
   completeAuth: (res: AuthResponse) => void;
   logout: () => Promise<void>;
   updatePreferences: (p: Partial<Preferences>) => Promise<void>;
+  /** Reload the signed-in user (after changing name, avatar or PIN in Innstillinger). */
+  refreshUser: () => Promise<void>;
   retry: () => void;
 }
 
@@ -127,6 +129,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(next);
   }, []);
 
+  const refreshUser = useCallback(async () => {
+    setUser(await api.me());
+  }, []);
+
   const value = useMemo<AuthCtx>(
     () => ({
       status,
@@ -137,9 +143,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       completeAuth,
       logout,
       updatePreferences,
+      refreshUser,
       retry: () => setAttempt((a) => a + 1),
     }),
-    [status, error, system, user, qualities, completeAuth, logout, updatePreferences],
+    [status, error, system, user, qualities, completeAuth, logout, updatePreferences, refreshUser],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

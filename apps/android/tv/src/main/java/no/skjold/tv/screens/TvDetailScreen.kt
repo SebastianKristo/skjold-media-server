@@ -57,8 +57,12 @@ import no.skjold.core.model.ItemSummary
 import no.skjold.core.model.ItemType
 import no.skjold.core.ui.Async
 import no.skjold.core.ui.AsyncViewModel
-import no.skjold.core.util.formatRating
+import no.skjold.core.util.crewLines
+import no.skjold.core.util.displayRole
+import no.skjold.core.util.formatDate
 import no.skjold.core.util.formatRuntime
+import no.skjold.core.util.formatStars
+import no.skjold.core.util.seasonEpisodeText
 import no.skjold.tv.R
 import no.skjold.tv.TvNavigator
 import no.skjold.tv.ui.TvButton
@@ -171,10 +175,15 @@ private fun TvDetailContent(d: ItemDetail, state: TvDetailViewModel.State, vm: T
                     } else {
                         Text(d.title, style = MaterialTheme.typography.displaySmall, color = TvColors.label)
                     }
+                    // Episodes: «Sesong 1 · Episode 3 · Sendt 20. november 2026»
+                    if (d.type == ItemType.EPISODE) {
+                        listOfNotNull(d.seasonEpisodeText(), formatDate(d.premiereDate)?.let { "Sendt $it" }).joinToString(" · ").takeIf { it.isNotEmpty() }?.let {
+                            Text(it, style = MaterialTheme.typography.titleMedium, color = TvColors.label)
+                        }
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (d.type == ItemType.EPISODE && d.seasonNumber != null) TvPill("S${d.seasonNumber} E${d.episodeNumber ?: 0}")
-                        d.year?.let { TvPill(it.toString()) }
-                        formatRating(d.rating)?.let { TvPill("★ $it") }
+                        if (d.type != ItemType.EPISODE) d.year?.let { TvPill(it.toString()) }
+                        formatStars(d.rating)?.let { TvPill(it) }
                         formatRuntime(d.runtime)?.let { TvPill(it) }
                         d.officialRating?.let { TvPill(it) }
                         d.mediaSources.firstOrNull()?.video?.let { v ->
@@ -185,6 +194,17 @@ private fun TvDetailContent(d: ItemDetail, state: TvDetailViewModel.State, vm: T
                     d.tagline?.takeIf { it.isNotBlank() }?.let { Text(it, style = MaterialTheme.typography.titleMedium, color = TvColors.label) }
                     d.overview?.let { Text(it, style = MaterialTheme.typography.bodyLarge, color = TvColors.secondaryLabel, maxLines = 4, overflow = TextOverflow.Ellipsis) }
                     if (d.genres.isNotEmpty()) Text(d.genres.joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = TvColors.secondaryLabel)
+                    // «Regi: … · Manus: … · Skapt av: … · Kanal: NRK1 · Første episode: …»
+                    val facts = buildList<String> {
+                        d.crewLines().forEach { (label, names) -> add("$label: $names") }
+                        if (d.studios.isNotEmpty()) add((if (d.type == ItemType.MOVIE) "Studio: " else "Kanal: ") + d.studios.take(2).joinToString())
+                        if (d.type == ItemType.SHOW || d.type == ItemType.SEASON) {
+                            formatDate(d.premiereDate)?.let { add((if (d.type == ItemType.SHOW) "Første episode: " else "Premiere: ") + it) }
+                        }
+                    }
+                    if (facts.isNotEmpty()) {
+                        Text(facts.joinToString("  ·  "), style = MaterialTheme.typography.bodySmall, color = TvColors.secondaryLabel, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp), modifier = Modifier.padding(top = 8.dp)) {
                         val target: BaseItem? = when (d.type) {
                             ItemType.SHOW -> d.nextUp
@@ -242,17 +262,17 @@ private fun TvDetailContent(d: ItemDetail, state: TvDetailViewModel.State, vm: T
                         state.episodes,
                         onClick = { ep -> navigator.play(ep.id, ep.userData.position.takeIf { !ep.userData.played && it > 0 }) },
                         style = TvCardStyle.Thumb,
-                        caption = { ep -> listOfNotNull(ep.episodeNumber?.let { "Episode $it" }, formatRuntime(ep.runtime)).joinToString(" · ") },
+                        caption = { ep -> listOfNotNull(ep.episodeNumber?.let { "Episode $it" }, formatRuntime(ep.runtime), formatStars(ep.rating)).joinToString(" · ") },
                     )
                 }
             }
-            if (d.cast.isNotEmpty()) {
+            if (d.cast.isNotEmpty() || d.crew.isNotEmpty()) {
                 item("cast") {
                     Column(Modifier.padding(top = 20.dp)) {
                         Text(stringResource(R.string.cast_and_crew), style = MaterialTheme.typography.titleLarge, color = TvColors.label, modifier = Modifier.padding(start = TvGutter, bottom = 12.dp))
                         LazyRow(contentPadding = PaddingValues(horizontal = TvGutter, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(20.dp)) {
                             items(d.cast + d.crew) { c ->
-                                TvPersonCard(c.name, c.role, Skjold.graph.urls.image(c.profileUrl, 300)) { navigator.person(c.personId) }
+                                TvPersonCard(c.name, c.displayRole(), Skjold.graph.urls.image(c.profileUrl, 300)) { navigator.person(c.personId) }
                             }
                         }
                     }

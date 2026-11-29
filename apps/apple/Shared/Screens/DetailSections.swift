@@ -42,6 +42,14 @@ struct EpisodeRow: View {
                         HStack(spacing: 8) {
                             if let date = Format.shortDate(item.premiereDate) { Text(date) }
                             if let runtime = Format.compactRuntime(item.runtime) { Text(runtime) }
+                            if let rating = Format.rating(item.rating) {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "star.fill").font(.caption2).foregroundStyle(Theme.accent)
+                                    Text(rating).monospacedDigit()
+                                }
+                                .accessibilityElement(children: .combine)
+                                .accessibilityLabel("Vurdering \(rating) av 10")
+                            }
                             if item.userData.isResumable, let left = Format.remaining(position: item.userData.position, runtime: item.runtime) {
                                 Text(left).foregroundStyle(Theme.accent)
                             }

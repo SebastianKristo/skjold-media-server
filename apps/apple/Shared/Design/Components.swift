@@ -148,7 +148,7 @@ struct PosterCard: View {
                 Text(item.title)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
-                if let sub = caption ?? item.year.map(String.init) {
+                if let sub = caption ?? item.posterCaption {
                     Text(sub)
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -192,11 +192,18 @@ struct ThumbCard: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
+                // «Neste episode» / «Fortsett å se»: «52 min · ★ 7,3»
+                if item.type == .episode, let facts = item.episodeFacts {
+                    Text(facts)
+                        .font(.caption)
+                        .foregroundStyle(.tertiary)
+                        .lineLimit(1)
+                }
             }
         }
         .frame(width: width)
         .itemContextMenu(item)
-        .accessibilityLabel([item.cardTitle, secondaryLine].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([item.cardTitle, secondaryLine, item.type == .episode ? item.episodeFacts : nil].compactMap { $0 }.joined(separator: ", "))
     }
 
     private var secondaryLine: String? {

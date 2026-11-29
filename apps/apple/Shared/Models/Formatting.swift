@@ -45,6 +45,11 @@ enum Format {
         return String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",")
     }
 
+    /// "★ 7,3"
+    static func stars(_ value: Double?) -> String? {
+        rating(value).map { "★ \($0)" }
+    }
+
     static func channels(_ count: Int) -> String {
         switch count {
         case 1: "Mono"
@@ -152,6 +157,81 @@ extension ItemSummary {
     var landscapeImagePath: String? {
         type == .episode ? (thumbUrl ?? backdropUrl) : (backdropUrl ?? thumbUrl)
     }
+
+    /// «★ 7,3» – TMDB/Jellyfin rating, also for episodes (nil without one).
+    var ratingText: String? { Format.stars(rating) }
+
+    /// Episode lists and «Neste episode»: «52 min · ★ 7,3».
+    var episodeFacts: String? {
+        let parts = [Format.runtime(runtime), ratingText].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// Subtle poster caption for movies/shows: «2024 · ★ 7,3».
+    var posterCaption: String? {
+        let parts = [year.map(String.init), ratingText].compactMap { $0 }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// «Sesong 1 · Episode 3» (multi-episode files: «Episode 3–4»).
+    var seasonEpisodeText: String? {
+        var parts: [String] = []
+        if let s = seasonNumber { parts.append("Sesong \(s)") }
+        if let e = episodeNumber {
+            if let end = episodeEnd, end > e { parts.append("Episode \(e)–\(end)") } else { parts.append("Episode \(e)") }
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+}
+
+extension Credit {
+    /// Role under the portrait: «Tuco (gjest)» for an episode's guest stars, «Skapt av» for creators.
+    var displayRole: String {
+        let base: String = {
+            switch role.lowercased() {
+            case "director": return "Regi"
+            case "writer", "screenplay": return "Manus"
+            case "creator", "skaper": return "Skapt av"
+            case "producer": return "Produsent"
+            default: return role
+            }
+        }()
+        guard guest else { return base }
+        return base.isEmpty ? "Gjesterolle" : "\(base) (gjest)"
+    }
+}
+
+struct CrewLine: Identifiable, Hashable, Sendable {
+    let label: String
+    let names: String
+    var id: String { label }
+}
+
+extension ItemDetail {
+    /// «Regi» – both engines send Norwegian crew roles; English kept for older servers.
+    var directors: [Credit] { crew.filter { ["regi", "director", "regissør"].contains($0.role.lowercased()) } }
+    /// «Manus»
+    var writers: [Credit] {
+        crew.filter { ["manus", "writer", "screenplay", "roman", "novel", "historie", "story"].contains($0.role.lowercased()) }
+    }
+    /// «Skapt av»
+    var creators: [Credit] { crew.filter { ["skaper", "creator"].contains($0.role.lowercased()) } }
+
+    /// «Regi: …», «Manus: …», «Skapt av: …» lines (names joined, at most three each).
+    var crewLines: [CrewLine] {
+        var lines: [CrewLine] = []
+        func add(_ label: String, _ list: [Credit]) {
+            let names = list.map(\.name).uniqued().prefix(3)
+            if !names.isEmpty { lines.append(CrewLine(label: label, names: names.joined(separator: ", "))) }
+        }
+        add("Regi", directors)
+        add("Manus", writers)
+        add("Skapt av", creators)
+        return lines
+    }
+
+    /// Studio for movies, channel/network for shows, seasons and episodes.
+    var studioLabel: String { summary.type == .movie ? "Studio" : "Kanal" }
 }
 
 /// ISO 639-2/B helpers. The server uses 639-2/B ("nor", "eng", "ger" ...), but media files

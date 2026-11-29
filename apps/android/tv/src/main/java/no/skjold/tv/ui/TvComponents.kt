@@ -58,6 +58,8 @@ import coil3.compose.AsyncImage
 import no.skjold.core.Skjold
 import no.skjold.core.model.BaseItem
 import no.skjold.core.model.ItemType
+import no.skjold.core.util.episodeCode
+import no.skjold.core.util.episodeFacts
 import no.skjold.core.util.subtitleLine
 
 object TvImg {
@@ -110,13 +112,19 @@ private fun cardGlow() = ClickableSurfaceDefaults.glow(focusedGlow = Glow(elevat
 
 enum class TvCardStyle { Poster, Thumb }
 
+/** Card caption: thumb-style episodes («Neste episode») show «S1 E3 · 52 min · ★ 7,3» (the title is the show). */
+fun BaseItem.tvCaption(style: TvCardStyle): String? =
+    if (type == ItemType.EPISODE && style == TvCardStyle.Thumb) {
+        listOfNotNull(episodeCode(), episodeFacts()).joinToString(" · ").ifBlank { null }
+    } else subtitleLine()
+
 @Composable
 fun TvItemCard(
     item: BaseItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     style: TvCardStyle = TvCardStyle.Poster,
-    caption: String? = item.subtitleLine(),
+    caption: String? = item.tvCaption(style),
     onFocus: (() -> Unit)? = null,
 ) {
     var focused by remember { mutableStateOf(false) }
@@ -201,7 +209,7 @@ fun <T : BaseItem> TvShelf(
                     item,
                     onClick = { onClick(item) },
                     style = style,
-                    caption = if (caption != null) caption(item) else item.subtitleLine(),
+                    caption = if (caption != null) caption(item) else item.tvCaption(style),
                     onFocus = onFocus?.let { { it(item) } },
                 )
             }

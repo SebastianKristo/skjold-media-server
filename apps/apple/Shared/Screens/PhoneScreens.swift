@@ -113,7 +113,7 @@ struct SiloPosterCard: View {
     }
 
     private var defaultSubtitle: String? {
-        item.type == .episode ? PhoneFormat.episodeLine(item) : item.year.map(String.init)
+        item.type == .episode ? PhoneFormat.episodeLine(item) : item.posterCaption
     }
 }
 
@@ -153,6 +153,12 @@ struct SiloContinueCard: View {
                         Text(line)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    if item.type == .episode, let facts = item.episodeFacts {
+                        Text(facts)
+                            .font(.footnote)
+                            .foregroundStyle(.tertiary)
                             .lineLimit(1)
                     }
                 }

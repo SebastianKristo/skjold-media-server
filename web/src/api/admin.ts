@@ -68,6 +68,14 @@ export interface AdminSettings extends ServerSettings {
   maxBackgroundTranscodes: number;
   localNetworks: string;
   remoteStreamLimitMbps: number;
+  // «Logg inn med Skjold» (OIDC) – filled in by Skjold Cloud pairing; the secret is write-only (GET returns skjoldIdHasSecret)
+  skjoldIdIssuer?: string;
+  skjoldIdClientId?: string;
+  skjoldIdClientSecret?: string;
+  skjoldIdHasSecret?: boolean;
+  skjoldIdAutoCreateUsers?: boolean;
+  skjoldIdLabel?: string;
+  skjoldIdScopes?: string;
 }
 
 export interface LiveSession {
