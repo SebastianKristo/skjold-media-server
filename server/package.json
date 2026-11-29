@@ -1,6 +1,6 @@
 {
   "name": "skjold-server",
-  "version": "0.1.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Skjold media server",
   "type": "module",

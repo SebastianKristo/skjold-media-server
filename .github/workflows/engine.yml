@@ -60,6 +60,7 @@ jobs:
           docker run -d --name skjold -p 7979:7979 \
             -v "$PWD/e2e-media:/media:ro" \
             -e SKJOLD_LIBRARIES="movies:Filmer:/media/movies;shows:Serier:/media/tv" \
+            -e SKJOLD_ENGINE=jellyfin \
             skjold:e2e
           # Jellyfin must not be reachable from outside the container
           sleep 5

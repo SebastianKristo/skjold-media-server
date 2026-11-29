@@ -45,19 +45,18 @@ Cloudflare peker du public hostname til `http://<unraid-ip>:7979`. Sett *Ekstern
 **Docker → Skjold → Check for updates** (eller «Force update» i avansert visning). Data i appdata beholdes.
 `:latest` er alltid en testet utgivelse; `:next` er siste byggede utviklingsversjon (kan være uferdig).
 
-### Oppdatering til 0.4 (Jellyfin-motor, Skjold Cloud, casting)
+### Oppdatering til 0.4 (ny web, admin, Skjold Cloud, casting)
 1. **Rediger containeren** og legg inn **Lokal adresse** (`SKJOLD_LOCAL_URLS`) = `http://<unraid-ip>:7979`
    (mangler feltet: «Add another Path, Port, Variable…» → Variable, key `SKJOLD_LOCAL_URLS`). Brukes av casting
    (Chromecast/AirPlay) og Skjold Cloud – i Docker ser Skjold ellers bare containerens egen IP.
-2. **Apply / Force update.** Første oppstart tar 1–3 minutter ekstra: Skjold starter den innebygde Jellyfin-motoren,
-   setter den opp, flytter bibliotekene og hva du har sett, og Jellyfin henter metadata og bilder. Følg med i
-   **Logs** («Medie-motor: Jellyfin … klar»). Store bibliotek fyller seg gradvis inn de neste minuttene.
+2. Lag gjerne en kopi av appdata-mappa til Skjold først, og trykk så **Apply / Force update**.
 3. Åpne Skjold → avatar → **Administrer server**: Dashbordet viser «Trenger oppmerksomhet» hvis noe mangler.
    Under **Konfigurer › Server › Skjold Cloud** kan du koble til med kode (fjerntilgang, «Logg inn med Skjold»,
    brukere med profilbilder).
-4. Noe galt? Sett repository til `ghcr.io/sebastiankristo/skjold-media-server:sha-c5a6977` for å gå tilbake til forrige
-   versjon (data i appdata beholdes, men lag gjerne en kopi av appdata-mappa før oppdateringen). Eller velg
-   **Admin › Integrasjoner › Motor → Innebygd** for å bruke Skjolds egen motor uten Jellyfin.
+4. Skjold bruker fortsatt sin egen motor. **Jellyfin-motoren er beta** og slås på under
+   **Admin › Integrasjoner › Motor** (eller `SKJOLD_ENGINE=jellyfin`) – ikke anbefalt ennå: serier vises foreløpig
+   uten sesonger i Jellyfin-modus.
+5. Noe galt? Sett repository til `ghcr.io/sebastiankristo/skjold-media-server:sha-c5a6977` for å gå tilbake.
 
 ## Feilsøking
 * **Får ikke lastet ned imaget («denied» / «unauthorized»):** pakken på GitHub kan være privat. Gå til
