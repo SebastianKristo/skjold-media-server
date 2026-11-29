@@ -17,8 +17,10 @@ RUN npm run build && npm prune --omit=dev
 # ---- Runtime ----
 FROM node:22-bookworm-slim
 # ffmpeg from Debian is built with chromaprint (intro detection), libzimg (HDR tonemapping), VAAPI and libass.
+# VAAPI drivers: Intel iGPU (intel-media-va-driver, amd64 only) and AMD (mesa-va-drivers) for SKJOLD_HWACCEL=vaapi.
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ffmpeg ca-certificates tini \
+ && apt-get install -y --no-install-recommends ffmpeg ca-certificates tini mesa-va-drivers \
+ && if [ "$(dpkg --print-architecture)" = "amd64" ]; then apt-get install -y --no-install-recommends intel-media-va-driver i965-va-driver; fi \
  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY --from=server /src/server/node_modules ./server/node_modules

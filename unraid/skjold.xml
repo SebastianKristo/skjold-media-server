@@ -1,0 +1,27 @@
+<?xml version="1.0"?>
+<Container version="2">
+  <Name>Skjold</Name>
+  <Repository>ghcr.io/sebastiankristo/skjold-media-server:latest</Repository>
+  <Registry>https://github.com/SebastianKristo/skjold-media-server/pkgs/container/skjold-media-server</Registry>
+  <Network>bridge</Network>
+  <Privileged>false</Privileged>
+  <Support>https://github.com/SebastianKristo/skjold-media-server</Support>
+  <Project>https://github.com/SebastianKristo/skjold-media-server</Project>
+  <Overview>Skjold – selvhostet medieserver for filmer og serier med apper for web, iPhone, iPad, Mac, Apple TV, Android og Android TV. Hopp over intro, undertekster, nedlasting og transkoding.</Overview>
+  <Category>MediaServer:Video</Category>
+  <WebUI>http://[IP]:[PORT:7979]/</WebUI>
+  <Icon>https://raw.githubusercontent.com/SebastianKristo/skjold-media-server/claude/pensive-gates-lyq6tn/web/public/favicon.svg</Icon>
+  <ExtraParams>--restart unless-stopped</ExtraParams>
+  <Config Name="Web-port" Target="7979" Default="7979" Mode="tcp" Description="Port for webgrensesnitt og apper" Type="Port" Display="always" Required="true" Mask="false">7979</Config>
+  <Config Name="Appdata" Target="/config" Default="/mnt/user/appdata/skjold" Mode="rw" Description="Database, bildecache og innstillinger" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/appdata/skjold</Config>
+  <Config Name="Filmer" Target="/media/movies" Default="/mnt/user/Media/Filmer" Mode="ro" Description="Mappe med filmer" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/Media/Filmer</Config>
+  <Config Name="Serier" Target="/media/tv" Default="/mnt/user/Media/Serier" Mode="ro" Description="Mappe med serier" Type="Path" Display="always" Required="true" Mask="false">/mnt/user/Media/Serier</Config>
+  <Config Name="Transkodingsmappe (valgfri, RAM/SSD)" Target="/config/transcode" Default="" Mode="rw" Description="Valgfritt: f.eks. /tmp/skjold-transcode (RAM) eller en cache-SSD" Type="Path" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Biblioteker ved første start" Target="SKJOLD_LIBRARIES" Default="movies:Filmer:/media/movies;shows:Serier:/media/tv" Description="Opprettes automatisk første gang" Type="Variable" Display="advanced" Required="false" Mask="false">movies:Filmer:/media/movies;shows:Serier:/media/tv</Config>
+  <Config Name="TMDB API-nøkkel" Target="TMDB_API_KEY" Default="" Description="Gratis fra themoviedb.org/settings/api – gir plakater, beskrivelser og skuespillere" Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="OpenSubtitles API-nøkkel" Target="OPENSUBTITLES_API_KEY" Default="" Description="Valgfri – søk etter undertekster" Type="Variable" Display="always" Required="false" Mask="true"></Config>
+  <Config Name="Ekstern adresse" Target="SKJOLD_REMOTE_URL" Default="" Description="F.eks. https://media.dittdomene.no (Cloudflare Tunnel)" Type="Variable" Display="always" Required="false" Mask="false"></Config>
+  <Config Name="Maskinvarekoding" Target="SKJOLD_HWACCEL" Default="none|vaapi|qsv|nvenc" Description="none, vaapi (Intel/AMD), qsv (Intel) eller nvenc (NVIDIA)" Type="Variable" Display="always" Required="false" Mask="false">none</Config>
+  <Config Name="Intel/AMD GPU" Target="/dev/dri" Default="/dev/dri" Mode="" Description="Fjern hvis du ikke har iGPU/AMD-kort" Type="Device" Display="advanced" Required="false" Mask="false"></Config>
+  <Config Name="Tidssone" Target="TZ" Default="Europe/Oslo" Type="Variable" Display="advanced" Required="false" Mask="false">Europe/Oslo</Config>
+</Container>
