@@ -17,6 +17,7 @@ export interface HlsSession {
   duration: number;
   plan: EncodePlan;
   video: VideoInfo | null;
+  audioCodec: string | null; // codec of the selected source audio track
   dir: string;
   proc: ChildProcess | null;
   procStartSegment: number;
@@ -70,7 +71,8 @@ function codecsString(s: HlsSession) {
   if (v?.codec === 'hevc') vc = v.bitDepth > 8 ? 'hvc1.2.4.L150.B0' : 'hvc1.1.6.L150.90';
   else if (v?.codec === 'av1') vc = 'av01.0.08M.08';
   else if (v?.codec === 'h264') vc = 'avc1.640029';
-  return `${vc},mp4a.40.2`;
+  const ac = !s.plan.audioCopy ? 'mp4a.40.2' : ({ aac: 'mp4a.40.2', ac3: 'ac-3', eac3: 'ec-3', mp3: 'mp4a.40.34' } as Record<string, string>)[s.audioCodec ?? 'aac'] ?? 'mp4a.40.2';
+  return `${vc},${ac}`;
 }
 
 export function masterPlaylist(s: HlsSession) {

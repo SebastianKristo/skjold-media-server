@@ -128,6 +128,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
     } else {
       const s = createSession({
         userId: req.user.id, itemId: item.id, sourceId: src.id, sourcePath: src.path, duration: src.duration, plan: p, video, deviceName: device.name,
+        audioCodec: audio[p.audioIndex]?.codec ?? null,
       });
       s.position = startPosition;
       sessionId = s.id;
