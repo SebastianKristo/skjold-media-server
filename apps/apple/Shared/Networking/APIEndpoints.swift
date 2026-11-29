@@ -62,6 +62,9 @@ private struct SetupBody: Encodable {
     var serverName: String?
 }
 
+private struct DeviceStartBody: Encodable { var deviceName: String; var deviceType: String }
+private struct ExchangeBody: Encodable { var code: String; var deviceName: String; var deviceType: String }
+
 private struct PasswordBody: Encodable { var currentPassword: String; var newPassword: String }
 private struct IdentifyBody: Encodable { var tmdbId: Int }
 private struct SegmentBody: Encodable { var type: String; var start: Double; var end: Double }
@@ -96,6 +99,35 @@ extension APIClient {
 
     func setup(username: String, password: String, serverName: String?) async throws -> AuthResponse {
         try await send("POST", "/api/setup", body: SetupBody(username: username, password: password, serverName: serverName))
+    }
+
+    // MARK: Passwordless sign-in (v2)
+
+    /// New device: ask for a code + QR to show («Logg inn med kode»).
+    func deviceLoginStart(deviceName: String, deviceType: String) async throws -> DeviceLoginStart {
+        try await send("POST", "/api/auth/device/start", body: DeviceStartBody(deviceName: deviceName, deviceType: deviceType))
+    }
+
+    func deviceLoginPoll(pollToken: String) async throws -> DeviceLoginPoll {
+        try await get("/api/auth/device/poll", query: [URLQueryItem(name: "pollToken", value: pollToken)])
+    }
+
+    /// Signed-in device: what is asking to be approved.
+    func deviceLoginInfo(code: String) async throws -> DeviceLoginInfo {
+        try await get("/api/auth/device/\(p(code))")
+    }
+
+    func approveDeviceLogin(code: String) async throws {
+        try await perform("POST", "/api/auth/device/\(p(code))/approve")
+    }
+
+    func denyDeviceLogin(code: String) async throws {
+        try await perform("POST", "/api/auth/device/\(p(code))/deny")
+    }
+
+    /// One-time code from the browser flow (`skjold://auth?code=…`) → session token.
+    func exchangeLoginCode(_ code: String, deviceName: String, deviceType: String) async throws -> AuthResponse {
+        try await send("POST", "/api/auth/exchange", body: ExchangeBody(code: code, deviceName: deviceName, deviceType: deviceType))
     }
 
     func logout() async throws {

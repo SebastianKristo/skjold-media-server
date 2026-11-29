@@ -293,13 +293,83 @@ struct OnboardingPrimaryButton: View {
     }
 }
 
-/// Subtle press feedback for custom buttons.
+/// Subtle press feedback for custom buttons. On tvOS the focused button lifts and gets a light rim.
 struct PressScaleStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.97 : 1)
-            .opacity(configuration.isPressed ? 0.9 : 1)
-            .animation(.spring(duration: 0.25), value: configuration.isPressed)
+        PressScaleBody(configuration: configuration)
+    }
+
+    private struct PressScaleBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isFocused) private var isFocused
+
+        var body: some View {
+            #if os(tvOS)
+            configuration.label
+                .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.05 : 1))
+                .brightness(isFocused ? 0.06 : 0)
+                .shadow(color: .black.opacity(isFocused ? 0.45 : 0), radius: 18, y: 10)
+                .overlay {
+                    Capsule().stroke(Color.white.opacity(isFocused ? 0.85 : 0), lineWidth: 2)
+                }
+                .animation(.spring(duration: 0.25), value: isFocused)
+                .animation(.spring(duration: 0.25), value: configuration.isPressed)
+            #else
+            configuration.label
+                .scaleEffect(configuration.isPressed ? 0.97 : 1)
+                .opacity(configuration.isPressed ? 0.9 : 1)
+                .animation(.spring(duration: 0.25), value: configuration.isPressed)
+            #endif
+        }
+    }
+}
+
+/// Full-width Liquid Glass capsule for alternative actions («Logg inn med kode», «Logg inn med passkey» …).
+struct OnboardingSecondaryButton: View {
+    let title: String
+    var systemImage: String?
+    var isLoading = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                HStack(spacing: 10) {
+                    if let systemImage {
+                        Image(systemName: systemImage)
+                            .font(.system(size: 18, weight: .semibold))
+                            .accessibilityHidden(true)
+                    }
+                    Text(title)
+                }
+                .opacity(isLoading ? 0 : 1)
+                if isLoading { ProgressView().tint(.white) }
+            }
+            .font(.headline)
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity, minHeight: 52)
+            .skjoldGlass(.clear, in: Capsule(), tint: Color.white.opacity(0.08), interactive: true)
+            .overlay { Capsule().stroke(OnboardingPalette.fieldStroke, lineWidth: 1) }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressScaleStyle())
+        .disabled(isLoading)
+    }
+}
+
+/// Thin «eller» separator between the primary form and the alternative sign-in buttons.
+struct OnboardingOrDivider: View {
+    var label = "eller"
+    var body: some View {
+        HStack(spacing: 14) {
+            Rectangle().fill(Color.white.opacity(0.14)).frame(height: 0.5)
+            Text(label)
+                .font(.callout.weight(.medium))
+                .foregroundStyle(OnboardingPalette.tertiary)
+            Rectangle().fill(Color.white.opacity(0.14)).frame(height: 0.5)
+        }
+        .padding(.vertical, 4)
+        .accessibilityHidden(true)
     }
 }
 

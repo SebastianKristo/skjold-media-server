@@ -23,6 +23,8 @@ struct SystemInfo: Codable, Hashable, Sendable {
     var remoteUrl: String?
     /// True when the request reached the server via Cloudflare / the internet.
     var isRemote: Bool
+    /// Passwordless sign-in methods (v2). nil on older servers.
+    var auth: AuthCapabilities?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -31,6 +33,7 @@ struct SystemInfo: Codable, Hashable, Sendable {
         setupRequired = c.value(.setupRequired, false)
         remoteUrl = c.optional(.remoteUrl)
         isRemote = c.value(.isRemote, false)
+        auth = c.optional(.auth)
     }
 }
 

@@ -54,6 +54,8 @@ final class AppModel {
     var libraryVersion = 0
     /// macOS: a play request the root view turns into a player window.
     var pendingPlayRequest: PlayRequest?
+    /// «Koble til en enhet» opened from a `skjold://link?code=…` link; shown once signed in.
+    var linkRequest: LinkRequest?
 
     let network = NetworkMonitor()
     let progressQueue = ProgressQueue()
@@ -272,6 +274,82 @@ final class AppModel {
         let response = try await api.setup(username: username, password: password, serverName: serverName)
         completeSignIn(response)
         serverInfo = try? await api.systemInfo()
+    }
+
+    // MARK: Passwordless sign-in
+
+    /// The code sign-in on this device was approved: store the token (fetch the user if the poll didn't include it).
+    func completeDeviceLogin(token: String, user: User?) async throws {
+        let resolved: User
+        if let user {
+            resolved = user
+        } else {
+            resolved = try await APIClient(baseURL: api.baseURL, token: token).me()
+        }
+        completeSignIn(AuthResponse(token: token, user: resolved))
+    }
+
+    /// Exchanges the one-time code from the browser flow for a session.
+    func exchange(code: String) async throws {
+        let response = try await api.exchangeLoginCode(code, deviceName: Self.deviceName, deviceType: Self.deviceType)
+        completeSignIn(response)
+    }
+
+    /// `<server>/auth/app?redirect=skjold://auth&deviceName=…&method=passkey|skjold`
+    func webSignInURL(_ method: WebSignInMethod) -> URL? {
+        api.url("/auth/app", query: [
+            URLQueryItem(name: "redirect", value: "skjold://auth"),
+            URLQueryItem(name: "deviceName", value: Self.deviceName),
+            URLQueryItem(name: "deviceType", value: Self.deviceType),
+            URLQueryItem(name: "method", value: method.rawValue),
+        ])
+    }
+
+    #if os(iOS) || os(macOS)
+    /// «Logg inn med passkey» / «Logg inn med Skjold»: the server's web page in ASWebAuthenticationSession,
+    /// then POST /api/auth/exchange with the returned code. Throws CancellationError when the user closes it.
+    func signInInBrowser(_ method: WebSignInMethod) async throws {
+        guard let url = webSignInURL(method) else { throw APIError.invalidURL }
+        let callback = try await WebAuthenticator.authenticate(url: url, callbackScheme: "skjold")
+        let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        if let error = items.first(where: { $0.name == "error" })?.value, !error.isEmpty {
+            throw APIError.server(status: 0, message: Self.webSignInErrorMessage(error))
+        }
+        guard let code = items.first(where: { $0.name == "code" })?.value, !code.isEmpty else {
+            throw APIError.server(status: 0, message: "Innloggingen ga ingen kode tilbake. Prøv igjen.")
+        }
+        try await exchange(code: code)
+    }
+    #endif
+
+    private static func webSignInErrorMessage(_ code: String) -> String {
+        switch code {
+        case "access_denied", "cancelled", "canceled": "Innloggingen ble avbrutt."
+        case "no_account", "user_not_found": "Fant ingen konto på serveren for denne innloggingen. Spør administratoren."
+        default: code.contains(" ") ? code : "Innloggingen mislyktes (\(code))."
+        }
+    }
+
+    /// `skjold://link?code=…` (approve another device), `skjold://auth?code=…` (browser sign-in that came back
+    /// outside ASWebAuthenticationSession) and web links ending in `/link?code=…`.
+    func handleOpenURL(_ url: URL) {
+        let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let code = components?.queryItems?.first(where: { $0.name.lowercased() == "code" })?.value
+        let target: String
+        if url.scheme?.lowercased() == "skjold" {
+            target = (url.host() ?? url.pathComponents.dropFirst().first ?? "").lowercased()
+        } else {
+            target = url.lastPathComponent.lowercased()
+        }
+        switch target {
+        case "link":
+            linkRequest = LinkRequest(code: code.map(DeviceCode.normalize))
+        case "auth":
+            guard let code, !code.isEmpty, phase == .needsLogin else { return }
+            Task { try? await exchange(code: code) }
+        default:
+            break
+        }
     }
 
     private func completeSignIn(_ response: AuthResponse) {

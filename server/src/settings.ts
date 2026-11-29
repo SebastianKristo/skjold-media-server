@@ -14,6 +14,13 @@ export interface Settings {
   transcodeThreads: number;
   segmentDetection: boolean;
   subtitleLanguages: string; // comma list for subtitle search, e.g. "nor,eng"
+  // Logg inn med Skjold (Skjold-ID, OIDC) – see passwordless/skjoldId.ts
+  skjoldIdIssuer: string;
+  skjoldIdClientId: string;
+  skjoldIdClientSecret: string;
+  skjoldIdAutoCreateUsers: boolean;
+  skjoldIdLabel: string;
+  skjoldIdScopes: string;
 }
 
 const defaults: Settings = {
@@ -29,9 +36,15 @@ const defaults: Settings = {
   transcodeThreads: 0,
   segmentDetection: true,
   subtitleLanguages: 'nor,eng',
+  skjoldIdIssuer: process.env.SKJOLD_ID_ISSUER ?? '',
+  skjoldIdClientId: process.env.SKJOLD_ID_CLIENT_ID ?? '',
+  skjoldIdClientSecret: process.env.SKJOLD_ID_CLIENT_SECRET ?? '',
+  skjoldIdAutoCreateUsers: false,
+  skjoldIdLabel: 'Logg inn med Skjold',
+  skjoldIdScopes: 'openid profile email',
 };
 
-const SECRET_KEYS: (keyof Settings)[] = ['tmdbApiKey', 'openSubtitlesApiKey', 'openSubtitlesPassword'];
+const SECRET_KEYS: (keyof Settings)[] = ['tmdbApiKey', 'openSubtitlesApiKey', 'openSubtitlesPassword', 'skjoldIdClientSecret'];
 let cache: Settings | null = null;
 
 export function getSettings(): Settings {

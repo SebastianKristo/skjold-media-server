@@ -12,11 +12,12 @@ import playbackRoutes from './routes/playback.js';
 import subtitleRoutes from './routes/subtitles.js';
 import downloadRoutes from './routes/downloads.js';
 import adminRoutes from './routes/admin.js';
+import passwordlessRoutes, { PASSWORDLESS_PUBLIC } from './routes/passwordless.js';
 import { startReaper } from './playback/hls.js';
 import { resumeDownloads } from './downloads.js';
 import { scanLibraryTask, watchLibraries } from './library/scanner.js';
 
-const PUBLIC = [/^\/api\/health$/, /^\/api\/system\/info$/, /^\/api\/setup$/, /^\/api\/auth\/login$/, /^\/api\/hls\//, /^\/api\/images\//, /^\/api\/trickplay\//];
+const PUBLIC = [/^\/api\/health$/, /^\/api\/system\/info$/, /^\/api\/setup$/, /^\/api\/auth\/login$/, /^\/api\/hls\//, /^\/api\/images\//, /^\/api\/trickplay\//, PASSWORDLESS_PUBLIC];
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL ?? 'info', transport: undefined },
@@ -66,6 +67,7 @@ await app.register(playbackRoutes);
 await app.register(subtitleRoutes);
 await app.register(downloadRoutes);
 await app.register(adminRoutes);
+await app.register(passwordlessRoutes);
 
 app.get('/api/health', async () => ({ ok: true }));
 
