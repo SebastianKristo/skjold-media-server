@@ -485,7 +485,9 @@ test('members (F): create, update, disable on removal, re-enable; avatars cached
   // avatar: public, JPEG 256 px, ETag / 304, not re-fetched within 24 h
   const av = await app.inject({ method: 'GET', url: k.avatarUrl });
   assert.equal(av.statusCode, 200);
-  assert.equal(av.headers['content-type'], 'image/jpeg');
+  // resized to JPEG when ffmpeg is available (always in the image); without ffmpeg the original PNG is kept
+  const ffmpegOk = (await import('node:child_process')).spawnSync('ffmpeg', ['-version']).status === 0;
+  assert.equal(av.headers['content-type'], ffmpegOk ? 'image/jpeg' : 'image/png');
   assert.ok(av.headers.etag);
   assert.equal((await app.inject({ method: 'GET', url: k.avatarUrl, headers: { 'if-none-match': String(av.headers.etag) } })).statusCode, 304);
   const hits = picHits.filter((h) => h === '/ok-kari.png').length;
