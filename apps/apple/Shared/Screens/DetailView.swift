@@ -6,6 +6,9 @@ private enum DetailSheet: String, Identifiable {
 }
 
 /// Movie / show / season / episode page.
+/// Layout: page tinted with the artwork's colour, backdrop on the right fading into it, logo + switcher
+/// ("Sesong 3 ⌄"), meta line, white play capsule + labelled round buttons, overview, technical table,
+/// cast circles, episode list, more like this.
 struct DetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.layout) private var layout
@@ -23,6 +26,14 @@ struct DetailView: View {
     @State private var sheet: DetailSheet?
     @State private var downloadTarget: ItemSummary?
     @State private var notice: String?
+    @State private var tint: Color?
+    @State private var showSeasonPicker = false
+    @State private var pickerSeasons: [ItemSummary] = []
+    @State private var overviewExpanded = false
+    /// nil = automatic (preferences), "" = off, otherwise a subtitle track id.
+    @State private var subtitleChoice: String?
+
+    private var compact: Bool { layout.gutter <= 16 }
 
     var body: some View {
         Group {
@@ -34,11 +45,18 @@ struct DetailView: View {
                 LoadingView()
             }
         }
-        .background(Theme.background.ignoresSafeArea())
+        .background(pageBackground)
+        .environment(\.colorScheme, .dark)
         .navigationTitle(detail?.title ?? "")
         .inlineNavigationTitle()
         .task(id: model.libraryVersion) { await load() }
         .task(id: selectedSeasonId) { await loadEpisodes() }
+        .task(id: detail?.backdropUrl ?? detail?.posterUrl) {
+            guard let d = detail else { return }
+            let url = model.api.imageURL(d.backdropUrl ?? d.posterUrl, width: ImageWidth.thumb)
+            let color = await ArtworkTint.color(for: url)
+            withAnimation(.easeInOut(duration: 0.6)) { tint = color }
+        }
         .sheet(item: $sheet) { kind in
             if let detail {
                 NavigationStack {
@@ -52,6 +70,21 @@ struct DetailView: View {
                     }
                 }
                 .tint(Theme.accent)
+            }
+        }
+        .sheet(isPresented: $showSeasonPicker) {
+            if let d = detail {
+                SeasonPickerSheet(
+                    showTitle: d.type == .show ? d.title : (d.showTitle ?? d.title),
+                    seasons: d.type == .show ? seasons : pickerSeasons,
+                    selectedId: d.type == .show ? selectedSeasonId : (d.type == .season ? d.id : d.seasonId),
+                    showGoToShow: d.type != .show,
+                    onSelect: { season in
+                        if d.type == .show { selectedSeasonId = season.id } else { navigate(.item(season.id)) }
+                    },
+                    onGoToShow: { if let showId = d.showId { navigate(.item(showId)) } }
+                )
+                .environment(model)
             }
         }
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
@@ -72,290 +105,386 @@ struct DetailView: View {
         #endif
     }
 
+    // MARK: Background
+
+    private var pageBackground: some View {
+        ZStack {
+            Color(red: 0.05, green: 0.05, blue: 0.06)
+            if let tint {
+                LinearGradient(stops: [
+                    .init(color: tint, location: 0),
+                    .init(color: tint.opacity(0.85), location: 0.45),
+                    .init(color: Color(red: 0.05, green: 0.05, blue: 0.06).opacity(0.4), location: 1),
+                ], startPoint: .topLeading, endPoint: .bottomTrailing)
+            }
+        }
+        .ignoresSafeArea()
+    }
+
     // MARK: Layout
 
-    private var headerHeight: CGFloat {
+    private var artHeight: CGFloat {
         #if os(tvOS)
-        layout.heroHeight * 0.75
+        layout.heroHeight * 0.8
         #else
-        layout.heroHeight * 0.78
+        compact ? 330 : layout.heroHeight * 0.92
         #endif
     }
 
     @ViewBuilder
     private func content(_ d: ItemDetail) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                backdrop(d)
-                VStack(alignment: .leading, spacing: 24) {
-                    summaryBlock(d)
-                        .padding(.horizontal, layout.gutter)
+            VStack(alignment: .leading, spacing: 34) {
+                header(d)
 
-                    if d.type == .show {
-                        seasonsSection(d)
-                    } else if d.type == .season {
-                        episodesSection(season: d.summary)
-                    }
+                overviewBlock(d)
+                    .padding(.horizontal, layout.gutter)
 
-                    let credits = d.cast + d.crew
-                    Shelf("Skuespillere og team", items: credits) { credit in
-                        PersonCircle(personId: credit.personId, name: credit.name, detail: credit.role,
-                                     profileUrl: credit.profileUrl, size: layout.castSize)
-                    }
-
-                    Shelf("Mer som dette", items: similar) { item in
-                        PosterCard(item: item, width: layout.posterWidth)
-                    }
-
-                    infoSection(d)
+                if d.type == .movie || d.type == .episode, let source = d.mediaSources.first {
+                    techTable(d, source: source)
                         .padding(.horizontal, layout.gutter)
                 }
-                .padding(.bottom, 48)
-                .background(Theme.background)
+
+                let credits = d.cast + d.crew
+                Shelf("Rolleliste og stab", items: credits) { credit in
+                    PersonCircle(personId: credit.personId, name: credit.name, detail: credit.role,
+                                 profileUrl: credit.profileUrl, size: layout.castSize)
+                }
+
+                if d.type == .show || d.type == .season {
+                    episodesSection(d)
+                }
+
+                Shelf("Mer som dette", items: similar) { item in
+                    PosterCard(item: item, width: layout.posterWidth)
+                }
+
+                infoSection(d)
+                    .padding(.horizontal, layout.gutter)
             }
+            .padding(.bottom, 60)
         }
-        .coordinateSpace(.named("detailScroll"))
         .skjoldSoftScrollEdge()
         #if os(iOS)
         .ignoresSafeArea(edges: .top)
         #endif
     }
 
-    /// Backdrop with stretch on pull-down and parallax while scrolling; title/logo on top.
-    private func backdrop(_ d: ItemDetail) -> some View {
-        let path = d.type == .episode ? (d.thumbUrl ?? d.backdropUrl) : (d.backdropUrl ?? d.thumbUrl)
-        let height = headerHeight
-        return ZStack(alignment: .bottomLeading) {
-            GeometryReader { geo in
-                let minY = geo.frame(in: .named("detailScroll")).minY
-                RemoteImage(url: model.api.imageURL(path, width: ImageWidth.backdrop), placeholderSymbol: nil)
-                    .frame(width: geo.size.width, height: height + max(0, minY))
-                    .clipped()
-                    .skjoldBackgroundExtension()
-                    .offset(y: minY > 0 ? -minY : -minY * 0.35)
+    // MARK: Header
+
+    private func header(_ d: ItemDetail) -> some View {
+        ZStack(alignment: .topLeading) {
+            artwork(d)
+            VStack(alignment: .leading, spacing: 16) {
+                titleView(d)
+                switcher(d)
+                metaLine(d)
+                ratingLine(d)
+                actions(d)
+                    .padding(.top, 8)
             }
-            .accessibilityHidden(true)
-
-            LinearGradient(stops: [
-                .init(color: Theme.background.opacity(0), location: 0.3),
-                .init(color: Theme.background.opacity(0.7), location: 0.72),
-                .init(color: Theme.background, location: 1),
-            ], startPoint: .top, endPoint: .bottom)
-            .accessibilityHidden(true)
-
-            titleBlock(d)
-                .padding(.horizontal, layout.gutter)
-                .padding(.bottom, 12)
+            .padding(.horizontal, layout.gutter)
+            .padding(.top, compact ? artHeight * 0.52 : artHeight * 0.24)
+            .frame(maxWidth: compact ? .infinity : 900, alignment: .leading)
         }
-        .frame(height: height)
+    }
+
+    /// Backdrop pinned top-right, fading into the tinted page to the left and bottom.
+    private func artwork(_ d: ItemDetail) -> some View {
+        let path = d.backdropUrl ?? d.thumbUrl
+        return RemoteImage(url: model.api.imageURL(path, width: ImageWidth.backdrop), placeholderSymbol: nil)
+            .frame(maxWidth: .infinity)
+            .frame(height: artHeight)
+            .clipped()
+            .mask {
+                LinearGradient(stops: [
+                    .init(color: .black.opacity(compact ? 1 : 0), location: 0),
+                    .init(color: .black, location: compact ? 0.0 : 0.45),
+                ], startPoint: .leading, endPoint: .trailing)
+            }
+            .mask {
+                LinearGradient(stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .black, location: 0.55),
+                    .init(color: .clear, location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+            }
+            .skjoldBackgroundExtension()
+            .accessibilityHidden(true)
     }
 
     @ViewBuilder
-    private func titleBlock(_ d: ItemDetail) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            if d.type == .episode || d.type == .season, let show = d.showTitle {
+    private func titleView(_ d: ItemDetail) -> some View {
+        if let logo = d.logoUrl {
+            RemoteImage(url: model.api.imageURL(logo, width: ImageWidth.logo), contentMode: .fit, placeholderSymbol: nil)
+                .frame(maxWidth: compact ? 260 : 460, maxHeight: compact ? 110 : 190, alignment: .bottomLeading)
+                .accessibilityLabel(d.showTitle ?? d.title)
+        } else {
+            Text(d.type == .episode || d.type == .season ? (d.showTitle ?? d.title) : d.title)
+                .font(.system(size: compact ? 36 : 52, weight: .heavy))
+                .tracking(-0.8)
+                .lineLimit(3)
+                .shadow(color: .black.opacity(0.35), radius: 10)
+        }
+    }
+
+    /// "Sesong 3 ⌄" on shows/seasons, the episode title "⌄" on episodes – opens the season list.
+    @ViewBuilder
+    private func switcher(_ d: ItemDetail) -> some View {
+        let label: String? = {
+            switch d.type {
+            case .show: return seasons.first(where: { $0.id == selectedSeasonId })?.title
+            case .season, .episode: return d.title
+            case .movie: return d.tagline
+            default: return nil
+            }
+        }()
+        if let label, !label.isEmpty {
+            if d.type == .movie {
+                Text(label)
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.75))
+            } else {
                 Button {
-                    if let showId = d.showId { navigate(.item(showId)) }
+                    Task { await openSeasonPicker(d) }
                 } label: {
-                    Text(show)
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        Text(label)
+                            .font(.system(size: compact ? 24 : 30, weight: .bold))
+                            .lineLimit(2)
+                            .multilineTextAlignment(.leading)
+                        if d.type != .show || seasons.count > 1 {
+                            Image(systemName: "chevron.down")
+                                .font(.system(size: compact ? 16 : 19, weight: .semibold))
+                        }
+                    }
+                    .foregroundStyle(.white.opacity(0.85))
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                if d.type == .episode, let code = Format.episodeCode(season: d.seasonNumber, episode: d.episodeNumber) {
-                    Text(code).font(.subheadline.weight(.semibold)).foregroundStyle(Theme.accent)
-                }
-            }
-            if let logo = d.logoUrl, d.type == .movie || d.type == .show {
-                RemoteImage(url: model.api.imageURL(logo, width: ImageWidth.logo), contentMode: .fit, placeholderSymbol: nil)
-                    .frame(maxWidth: min(headerHeight * 0.9, 520), maxHeight: headerHeight * 0.26, alignment: .bottomLeading)
-                    .accessibilityLabel(d.title)
-            } else {
-                Text(d.title)
-                    .font(.largeTitle.weight(.bold))
-                    .lineLimit(3)
+                .disabled(d.type == .show && seasons.count <= 1)
+                .accessibilityHint("Velg sesong")
             }
         }
     }
 
-    // MARK: Summary (metadata, buttons, overview)
-
-    @ViewBuilder
-    private func summaryBlock(_ d: ItemDetail) -> some View {
-        VStack(alignment: .leading, spacing: 16) {
-            metadataLine(d)
-            actionButtons(d)
-            if let tagline = d.tagline, !tagline.isEmpty {
-                Text(tagline)
-                    .font(.headline)
-                    .italic()
-                    .foregroundStyle(.secondary)
-            }
-            if let overview = d.overview, !overview.isEmpty {
-                Text(overview)
-                    .font(.body)
-                    .frame(maxWidth: 760, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            let directors = d.crew.filter { ["director", "regi", "regissør"].contains($0.role.lowercased()) }.map(\.name)
-            if !directors.isEmpty {
-                Text("Regi: \(directors.joined(separator: ", "))")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func metadataLine(_ d: ItemDetail) -> some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
+    private func metaLine(_ d: ItemDetail) -> some View {
+        HStack(spacing: 14) {
+            switch d.type {
+            case .episode:
+                if let s = d.seasonNumber, let e = d.episodeNumber { Text("S\(s) • E\(e)") }
+                if let date = Format.shortDate(d.premiereDate) { Text(date) }
+                if let runtime = Format.compactRuntime(d.runtime) { Text(runtime) }
+            case .movie:
                 if let year = d.year { Text(String(year)) }
-                if let runtime = Format.runtime(d.runtime), d.type == .movie || d.type == .episode { Text(runtime) }
-                if d.type == .show, let count = d.childCount ?? d.seasons?.count, count > 0 {
-                    Text(count == 1 ? "1 sesong" : "\(count) sesonger")
-                }
-                if let rating = Format.rating(d.rating) {
-                    Label(rating, systemImage: "star.fill").labelStyle(.titleAndIcon)
-                }
-                if let age = d.officialRating, !age.isEmpty { MetaPill(text: age) }
-                ForEach(d.mediaSources.first?.badges ?? [], id: \.self) { badge in
-                    MetaPill(text: badge)
-                }
-                let genres = d.genres.prefix(3).joined(separator: ", ")
-                if !genres.isEmpty {
-                    Text(genres)
-                }
+                if let runtime = Format.compactRuntime(d.runtime) { Text(runtime) }
+            case .show:
+                if let year = d.year { Text(String(year)) }
+                if let count = d.childCount ?? d.seasons?.count, count > 0 { Text(count == 1 ? "1 sesong" : "\(count) sesonger") }
+            case .season:
+                if let year = d.year { Text(String(year)) }
+                if let count = d.childCount, count > 0 { Text("\(count) episoder") }
+            default:
+                EmptyView()
             }
-            .font(.subheadline)
-            .foregroundStyle(.secondary)
-        }
-        .scrollClipDisabled()
-    }
-
-    private func actionButtons(_ d: ItemDetail) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            GlassGroup(spacing: 12) {
-                HStack(spacing: 12) {
-                    Button {
-                        play(d, fromStart: false)
-                    } label: {
-                        Label(playTitle(d), systemImage: "play.fill")
-                            .padding(.horizontal, 8)
-                            .frame(minWidth: 120)
-                    }
-                    .skjoldPrimaryButton()
-
-                    iconButton(d.userData.played ? "checkmark.circle.fill" : "checkmark.circle",
-                               label: d.userData.played ? "Marker som usett" : "Marker som sett") {
-                        Task { await togglePlayed(d) }
-                    }
-                    iconButton(d.userData.favorite ? "heart.fill" : "heart",
-                               label: d.userData.favorite ? "Fjern fra favoritter" : "Legg til i favoritter") {
-                        Task { await toggleFavorite(d) }
-                    }
-                    #if !os(tvOS)
-                    if d.type == .movie || d.type == .episode {
-                        downloadButton(d)
-                    }
-                    if let trailer = d.trailerUrl, let url = URL(string: trailer) {
-                        iconButton("play.rectangle", label: "Trailer") { openURL(url) }
-                    }
-                    #endif
-                    moreMenu(d)
-                }
-                .largeControlSize()
+            if let age = d.officialRating, !age.isEmpty {
+                Text(age)
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 3)
+                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Color.white.opacity(0.55), lineWidth: 1))
             }
-
-            if let resume = resumeInfo(d) {
-                HStack(spacing: 8) {
-                    ProgressBar(value: resume.progress)
-                        .frame(width: 120)
-                    Text(resume.text)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
+            ForEach((d.mediaSources.first?.badges ?? []).prefix(2), id: \.self) { badge in
+                MetaPill(text: badge)
             }
         }
+        .font(.body.weight(.medium))
+        .foregroundStyle(.white.opacity(0.9))
     }
 
-    private func iconButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .contentTransition(.symbolEffect(.replace))
-                .frame(minWidth: 24, minHeight: 24)
-        }
-        .skjoldSecondaryButton()
-        .buttonBorderShape(.circle)
-        .accessibilityLabel(label)
-        .help(label)
-    }
-
-    #if !os(tvOS)
     @ViewBuilder
-    private func downloadButton(_ d: ItemDetail) -> some View {
-        let entry = model.downloads.entry(forItem: d.id)
-        Button {
-            if entry == nil {
-                downloadTarget = d.summary
-            } else {
-                model.selectedTab = .downloads
+    private func ratingLine(_ d: ItemDetail) -> some View {
+        if let rating = Format.rating(d.rating) {
+            HStack(spacing: 6) {
+                Text("TMDB")
+                    .font(.system(size: 10, weight: .heavy))
+                    .foregroundStyle(.black)
+                    .padding(.horizontal, 5)
+                    .padding(.vertical, 2)
+                    .background(RoundedRectangle(cornerRadius: 3).fill(Theme.accent))
+                Text(rating).font(.body.weight(.semibold))
             }
-        } label: {
-            Group {
-                if let entry, entry.state == .downloading || entry.state == .preparing {
-                    ProgressRing(value: entry.overallProgress).frame(width: 20, height: 20)
-                } else {
-                    Image(systemName: entry?.state == .completed ? "arrow.down.circle.fill" : "arrow.down.circle")
-                }
-            }
-            .frame(minWidth: 24, minHeight: 24)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Vurdering \(rating) av 10")
         }
-        .skjoldSecondaryButton()
-        .buttonBorderShape(.circle)
-        .accessibilityLabel(entry == nil ? "Last ned" : "Vis nedlasting")
-        .help("Last ned")
     }
-    #endif
 
-    private func moreMenu(_ d: ItemDetail) -> some View {
-        Menu {
-            if (d.type == .movie || d.type == .episode), d.userData.isResumable {
-                Button { play(d, fromStart: true) } label: { Label("Spill fra start", systemImage: "backward.end.fill") }
+    // MARK: Actions row
+
+    @ViewBuilder
+    private func actions(_ d: ItemDetail) -> some View {
+        if compact {
+            VStack(alignment: .leading, spacing: 18) {
+                playColumn(d)
+                HStack(alignment: .top, spacing: 0) { actionIcons(d) }
+                    .frame(maxWidth: .infinity)
             }
-            if d.type == .episode, let showId = d.showId {
-                Button { navigate(.item(showId)) } label: { Label("Gå til serien", systemImage: "tv") }
+        } else {
+            HStack(alignment: .top, spacing: 26) {
+                playColumn(d).frame(width: 300)
+                actionIcons(d)
             }
-            #if !os(tvOS)
-            if d.type == .show {
-                Button { downloadTarget = d.summary } label: { Label("Last ned hele serien", systemImage: "arrow.down.circle") }
-            }
-            #endif
-            if model.isAdmin {
-                Section("Administrator") {
-                    if d.type == .movie || d.type == .show {
-                        Button { sheet = .identify } label: { Label("Rett treff …", systemImage: "wand.and.stars") }
-                    }
-                    Button { sheet = .metadata } label: { Label("Rediger metadata …", systemImage: "pencil") }
-                    Button { Task { await refreshMetadata(d) } } label: { Label("Oppdater metadata", systemImage: "arrow.clockwise") }
-                    if d.type == .movie || d.type == .episode {
-                        Button { sheet = .segments } label: { Label("Rediger intro og rulletekst …", systemImage: "timeline.selection") }
-                    }
-                    if d.type == .show || d.type == .season || d.type == .episode {
-                        Button { Task { await detectSegments(d) } } label: { Label("Finn intro automatisk", systemImage: "waveform") }
-                    }
+        }
+    }
+
+    private func playColumn(_ d: ItemDetail) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            playButton(d)
+            if let resume = resumeInfo(d) {
+                HStack(spacing: 10) {
+                    ProgressBar(value: resume.progress).frame(width: 110)
+                    Text(resume.text).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.7))
                 }
             }
+        }
+    }
+
+    @ViewBuilder
+    private func playButton(_ d: ItemDetail) -> some View {
+        #if os(tvOS)
+        Button { play(d, fromStart: false) } label: {
+            Label(playTitle(d), systemImage: "play.fill").frame(maxWidth: .infinity)
+        }
+        .skjoldPrimaryButton()
+        #else
+        Button { play(d, fromStart: false) } label: {
+            HStack(spacing: 10) {
+                Image(systemName: "play.fill")
+                Text(playTitle(d))
+            }
+            .font(.title3.weight(.semibold))
+            .foregroundStyle(.black)
+            .frame(maxWidth: .infinity, minHeight: 54)
+            .background(Capsule().fill(Color.white))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressScaleStyle())
+        #endif
+    }
+
+    @ViewBuilder
+    private func actionIcons(_ d: ItemDetail) -> some View {
+        labeledButton(d.userData.favorite ? "heart.fill" : "heart",
+                      label: d.userData.favorite ? "Fjern favoritt" : "Favoritt") {
+            Task { await toggleFavorite(d) }
+        }
+        labeledButton(d.userData.played ? "checkmark.circle.fill" : "checkmark.circle",
+                      label: d.userData.played ? "Merk som usett" : "Merk som sett") {
+            Task { await togglePlayed(d) }
+        }
+        #if !os(tvOS)
+        downloadAction(d)
+        if let trailer = d.trailerUrl, let url = URL(string: trailer) {
+            labeledButton("play.rectangle", label: "Trailer") { openURL(url) }
+        }
+        #endif
+        Menu {
+            moreMenuItems(d)
         } label: {
-            Image(systemName: "ellipsis")
-                .frame(minWidth: 24, minHeight: 24)
+            labeledIcon("ellipsis", label: "Mer")
         }
         .menuStyle(.button)
-        .skjoldSecondaryButton()
-        .buttonBorderShape(.circle)
+        .buttonStyle(.plain)
         #if !os(tvOS)
         .menuIndicator(.hidden)
         #endif
         .accessibilityLabel("Flere valg")
+    }
+
+    private func labeledButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) { labeledIcon(symbol, label: label) }
+            #if os(tvOS)
+            .buttonStyle(.borderless)
+            #else
+            .buttonStyle(PressScaleStyle())
+            #endif
+            .accessibilityLabel(label)
+    }
+
+    private func labeledIcon(_ symbol: String, label: String) -> some View {
+        VStack(spacing: 8) {
+            Image(systemName: symbol)
+                .font(.system(size: 21, weight: .medium))
+                .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(.white)
+                .frame(width: 52, height: 52)
+                .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.10), interactive: true)
+            Text(label)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.white.opacity(0.7))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .frame(width: compact ? 70 : 92)
+        }
+        .frame(maxWidth: compact ? .infinity : nil)
+        .contentShape(Rectangle())
+    }
+
+    #if !os(tvOS)
+    @ViewBuilder
+    private func downloadAction(_ d: ItemDetail) -> some View {
+        let entry = model.downloads.entry(forItem: d.id)
+        if d.type == .movie || d.type == .episode {
+            Button {
+                if entry == nil { downloadTarget = d.summary } else { model.selectedTab = .downloads }
+            } label: {
+                if let entry, entry.state == .downloading || entry.state == .preparing {
+                    VStack(spacing: 8) {
+                        ProgressRing(value: entry.overallProgress)
+                            .frame(width: 24, height: 24)
+                            .frame(width: 52, height: 52)
+                            .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.10))
+                        Text("Laster ned").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.7))
+                            .frame(width: compact ? 70 : 92)
+                    }
+                    .frame(maxWidth: compact ? .infinity : nil)
+                } else {
+                    labeledIcon(entry?.state == .completed ? "arrow.down.circle.fill" : "arrow.down.circle",
+                                label: entry?.state == .completed ? "Lastet ned" : "Last ned")
+                }
+            }
+            .buttonStyle(PressScaleStyle())
+        } else if d.type == .show || d.type == .season {
+            labeledButton("arrow.down.circle", label: d.type == .show ? "Last ned serien" : "Last ned sesongen") {
+                downloadTarget = d.summary
+            }
+        }
+    }
+    #endif
+
+    @ViewBuilder
+    private func moreMenuItems(_ d: ItemDetail) -> some View {
+        if (d.type == .movie || d.type == .episode), d.userData.isResumable {
+            Button { play(d, fromStart: true) } label: { Label("Spill fra start", systemImage: "backward.end.fill") }
+        }
+        if d.type == .episode, let showId = d.showId {
+            Button { navigate(.item(showId)) } label: { Label("Gå til serien", systemImage: "tv") }
+        }
+        if model.isAdmin {
+            Section("Administrator") {
+                if d.type == .movie || d.type == .show {
+                    Button { sheet = .identify } label: { Label("Rett treff …", systemImage: "wand.and.stars") }
+                }
+                Button { sheet = .metadata } label: { Label("Rediger metadata …", systemImage: "pencil") }
+                Button { Task { await refreshMetadata(d) } } label: { Label("Oppdater metadata", systemImage: "arrow.clockwise") }
+                if d.type == .movie || d.type == .episode {
+                    Button { sheet = .segments } label: { Label("Rediger intro og rulletekst …", systemImage: "timeline.selection") }
+                }
+                if d.type == .show || d.type == .season || d.type == .episode {
+                    Button { Task { await detectSegments(d) } } label: { Label("Finn intro automatisk", systemImage: "waveform") }
+                }
+            }
+        }
     }
 
     private func playTitle(_ d: ItemDetail) -> String {
@@ -378,64 +507,125 @@ struct DetailView: View {
         return (item.userData.progress, text)
     }
 
-    // MARK: Seasons & episodes
+    // MARK: Overview & technical table
 
     @ViewBuilder
-    private func seasonsSection(_ d: ItemDetail) -> some View {
-        if !seasons.isEmpty {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack {
-                    Text("Sesonger").font(.title2.weight(.bold))
-                    Spacer()
-                    #if !os(tvOS)
-                    if let season = seasons.first(where: { $0.id == selectedSeasonId }) {
-                        Button {
-                            downloadTarget = season
-                        } label: {
-                            Label("Last ned sesong", systemImage: "arrow.down.circle")
-                        }
-                        .buttonStyle(.borderless)
-                    }
-                    #endif
-                }
-                .padding(.horizontal, layout.gutter)
-
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(seasons) { season in
-                            FilterChip(title: season.title, systemImage: nil, isOn: season.id == selectedSeasonId) {
-                                selectedSeasonId = season.id
-                            }
-                        }
-                    }
-                    .padding(.horizontal, layout.gutter)
-                    #if os(tvOS)
-                    .padding(.vertical, 20)
-                    #endif
-                }
-                .scrollClipDisabled()
-                #if os(tvOS)
-                .focusSection()
-                #endif
-
-                episodeList
+    private func overviewBlock(_ d: ItemDetail) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let overview = d.overview, !overview.isEmpty {
+                Text(overview)
+                    .font(compact ? .body : .title3)
+                    .foregroundStyle(.white.opacity(0.92))
+                    .lineLimit(overviewExpanded ? nil : 3)
+                    .frame(maxWidth: 900, alignment: .leading)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onTapGesture { withAnimation(.easeInOut) { overviewExpanded.toggle() } }
+                    .accessibilityAddTraits(.isButton)
+            }
+            let directors = d.crew.filter { ["director", "regi", "regissør"].contains($0.role.lowercased()) }.map(\.name)
+            let creators = d.crew.filter { $0.role.lowercased() == "skaper" }.map(\.name)
+            if !directors.isEmpty {
+                Text("Regissert av \(directors.joined(separator: ", "))")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+            } else if !creators.isEmpty {
+                Text("Skapt av \(creators.joined(separator: ", "))")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.white.opacity(0.6))
             }
         }
     }
 
+    private func techTable(_ d: ItemDetail, source: MediaSource) -> some View {
+        Grid(alignment: .leading, horizontalSpacing: compact ? 24 : 60, verticalSpacing: 18) {
+            if let video = source.video {
+                GridRow {
+                    techLabel("Video")
+                    Text(videoDescription(video))
+                }
+            }
+            if let audio = source.audioTracks.first(where: { $0.default }) ?? source.audioTracks.first {
+                GridRow {
+                    techLabel("Lyd")
+                    Text("\(Lang.name(audio.language)) (\(audio.codec.uppercased()) \(Format.channels(audio.channels)))")
+                }
+            }
+            GridRow {
+                techLabel("Undertekster")
+                Menu {
+                    Button { subtitleChoice = nil } label: { checkLabel("Automatisk", subtitleChoice == nil) }
+                    Button { subtitleChoice = "" } label: { checkLabel("Av", subtitleChoice == "") }
+                    ForEach(source.subtitleTracks) { track in
+                        Button { subtitleChoice = track.id } label: { checkLabel(track.displayName, subtitleChoice == track.id) }
+                    }
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(subtitleLabel(source))
+                        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                    }
+                    .foregroundStyle(Theme.accent)
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                #if !os(tvOS)
+                .menuIndicator(.hidden)
+                #endif
+            }
+        }
+        .font(compact ? .body : .title3)
+        .foregroundStyle(.white.opacity(0.92))
+    }
+
+    private func techLabel(_ text: String) -> some View {
+        Text(text)
+            .foregroundStyle(.white.opacity(0.55))
+            .frame(minWidth: compact ? 110 : 280, alignment: .leading)
+    }
+
     @ViewBuilder
-    private func episodesSection(season: ItemSummary) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
+    private func checkLabel(_ title: String, _ on: Bool) -> some View {
+        if on { Label(title, systemImage: "checkmark") } else { Text(title) }
+    }
+
+    private func subtitleLabel(_ source: MediaSource) -> String {
+        guard let choice = subtitleChoice else { return source.subtitleTracks.isEmpty ? "Av" : "Automatisk" }
+        if choice.isEmpty { return "Av" }
+        return source.subtitleTracks.first(where: { $0.id == choice })?.displayName ?? "Automatisk"
+    }
+
+    private func videoDescription(_ v: VideoInfo) -> String {
+        let resolution = v.height >= 2000 || v.width >= 3800 ? "4K" : "\(v.height)p"
+        let codec: String = {
+            switch v.codec.lowercased() {
+            case "h264": return "H.264"
+            case "hevc": return "HEVC"
+            case "av1": return "AV1"
+            default: return v.codec.uppercased()
+            }
+        }()
+        var inner = codec
+        if let profile = v.profile, !profile.isEmpty { inner += " " + profile }
+        if let hdr = v.hdr.badge { inner += " · " + hdr }
+        return "\(resolution) (\(inner))"
+    }
+
+    // MARK: Episodes
+
+    @ViewBuilder
+    private func episodesSection(_ d: ItemDetail) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text("Episoder").font(.title2.weight(.bold))
+                Text(episodes.isEmpty ? "Episoder" : "\(episodes.count) episoder")
+                    .font(.title2.weight(.bold))
                 Spacer()
                 #if !os(tvOS)
-                Button {
-                    downloadTarget = season
-                } label: {
-                    Label("Last ned sesong", systemImage: "arrow.down.circle")
+                if d.type == .show, let season = seasons.first(where: { $0.id == selectedSeasonId }) {
+                    Button { downloadTarget = season } label: {
+                        Label("Last ned sesong", systemImage: "arrow.down.circle")
+                    }
+                    .buttonStyle(.borderless)
+                    .foregroundStyle(.white.opacity(0.8))
                 }
-                .buttonStyle(.borderless)
                 #endif
             }
             .padding(.horizontal, layout.gutter)
@@ -481,17 +671,25 @@ struct DetailView: View {
             .scrollClipDisabled()
             .focusSection()
             #else
-            LazyVStack(alignment: .leading, spacing: 14) {
+            LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(episodes) { episode in
                     EpisodeRow(item: episode) { downloadTarget = episode }
+                        .padding(.vertical, 12)
                     if episode.id != episodes.last?.id {
-                        Divider().padding(.leading, layout.episodeThumbWidth + 14)
+                        Rectangle().fill(Color.white.opacity(0.1)).frame(height: 0.5)
                     }
                 }
             }
             .padding(.horizontal, layout.gutter)
             #endif
         }
+    }
+
+    private func openSeasonPicker(_ d: ItemDetail) async {
+        if d.type != .show, pickerSeasons.isEmpty, let showId = d.showId {
+            pickerSeasons = (try? await model.api.children(showId)) ?? []
+        }
+        showSeasonPicker = true
     }
 
     // MARK: Info
@@ -529,13 +727,8 @@ struct DetailView: View {
         if !d.genres.isEmpty { rows.append(InfoItem(title: "Sjangre", value: d.genres.joined(separator: ", "))) }
         if let source = d.mediaSources.first {
             var parts = [source.container.uppercased()]
-            if let video = source.video { parts.append("\(video.width)×\(video.height) \(video.codec.uppercased())") }
             if source.size > 0 { parts.append(Format.bytes(source.size)) }
             rows.append(InfoItem(title: "Fil", value: parts.joined(separator: " · ")))
-            let audio = source.audioTracks.map { Lang.name($0.language) }
-            if !audio.isEmpty { rows.append(InfoItem(title: "Lyd", value: audio.uniqued().joined(separator: ", "))) }
-            let subs = source.subtitleTracks.map { Lang.name($0.language) }
-            if !subs.isEmpty { rows.append(InfoItem(title: "Undertekster", value: subs.uniqued().joined(separator: ", "))) }
         }
         return rows
     }
@@ -599,7 +792,7 @@ struct DetailView: View {
                 model.play(next.id, startPosition: start)
             }
         default:
-            model.play(d.id, startPosition: start)
+            model.play(d.id, startPosition: start, subtitleChoice: subtitleChoice)
         }
     }
 

@@ -33,6 +33,15 @@ final class PlayerController {
     private(set) var nextEpisode: ItemSummary?
     /// Seconds until autoplay of `nextEpisode` (nil = no autoplay).
     private(set) var nextCountdown: Int?
+    /// Big title in the custom player (episode title / movie title) and the line under it
+    /// ("S3 • E1 • Serie • 39 minutter").
+    private(set) var headline = ""
+    private(set) var detailLine: String?
+
+    /// Total length in seconds (0 until known).
+    var totalDuration: Double { duration }
+    /// True when a following episode is known (enables the "next" transport button).
+    var hasNextEpisode: Bool { nextCandidate != nil }
 
     // MARK: Hooks for the platform UI
 
@@ -202,6 +211,11 @@ final class PlayerController {
             selectedSubtitle = subtitleTracks.first { $0.id == burnedId }
             cues = []
             currentSubtitleText = nil
+        } else if initialSelection, itemId == request.itemId, let choice = request.subtitleChoice {
+            // Chosen on the detail page ("" = off).
+            if !choice.isEmpty, let track = subtitleTracks.first(where: { $0.id == choice }) {
+                selectSubtitle(track)
+            }
         } else if initialSelection {
             let audioLanguage = audioTracks.first(where: { $0.index == selectedAudioIndex })?.language
                 ?? audioTracks.first(where: { $0.default })?.language
@@ -237,13 +251,19 @@ final class PlayerController {
     #endif
 
     private func applyTitles(_ item: ItemSummary) {
+        let minutes = item.runtime.map { "\(Int(($0 / 60).rounded())) minutter" }
         if item.type == .episode {
             title = item.showTitle ?? item.title
             let code = Format.episodeCode(season: item.seasonNumber, episode: item.episodeNumber)
             subtitleLine = [code, item.title].compactMap { $0 }.joined(separator: " · ")
+            headline = item.title
+            let parts: [String?] = [item.seasonNumber.map { "S\($0)" }, item.episodeNumber.map { "E\($0)" }, item.showTitle, minutes]
+            detailLine = parts.compactMap { $0 }.joined(separator: " • ")
         } else {
             title = item.title
             subtitleLine = item.year.map(String.init)
+            headline = item.title
+            detailLine = [item.year.map(String.init), item.officialRating, minutes].compactMap { $0 }.joined(separator: " • ")
         }
     }
 

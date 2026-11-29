@@ -118,6 +118,8 @@ struct PlayRequest: Codable, Hashable, Sendable, Identifiable {
     var itemId: String
     /// nil = resume from the saved position, 0 = from start.
     var startPosition: Double?
+    /// Subtitle picked on the detail page: nil = automatic, "" = off, otherwise a subtitle track id.
+    var subtitleChoice: String? = nil
     var nonce = UUID()
 
     var id: UUID { nonce }

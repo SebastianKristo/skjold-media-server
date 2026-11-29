@@ -340,8 +340,8 @@ final class AppModel {
 
     // MARK: Playback
 
-    func play(_ itemId: String, startPosition: Double? = nil) {
-        let request = PlayRequest(itemId: itemId, startPosition: startPosition)
+    func play(_ itemId: String, startPosition: Double? = nil, subtitleChoice: String? = nil) {
+        let request = PlayRequest(itemId: itemId, startPosition: startPosition, subtitleChoice: subtitleChoice)
         #if os(macOS)
         pendingPlayRequest = request
         #else

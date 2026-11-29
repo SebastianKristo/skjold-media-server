@@ -65,10 +65,10 @@ struct LayoutMetrics: Sendable {
 
     static let phone = LayoutMetrics(gutter: 16, posterWidth: 118, thumbWidth: 250, heroHeight: 540,
                                      cardSpacing: 12, shelfSpacing: 28, castSize: 76, episodeThumbWidth: 150)
-    static let tablet = LayoutMetrics(gutter: 24, posterWidth: 150, thumbWidth: 300, heroHeight: 620,
-                                      cardSpacing: 16, shelfSpacing: 32, castSize: 90, episodeThumbWidth: 220)
-    static let desktop = LayoutMetrics(gutter: 32, posterWidth: 160, thumbWidth: 300, heroHeight: 540,
-                                       cardSpacing: 18, shelfSpacing: 32, castSize: 90, episodeThumbWidth: 220)
+    static let tablet = LayoutMetrics(gutter: 40, posterWidth: 150, thumbWidth: 300, heroHeight: 620,
+                                      cardSpacing: 22, shelfSpacing: 32, castSize: 140, episodeThumbWidth: 200)
+    static let desktop = LayoutMetrics(gutter: 40, posterWidth: 160, thumbWidth: 300, heroHeight: 560,
+                                       cardSpacing: 22, shelfSpacing: 32, castSize: 130, episodeThumbWidth: 200)
     static let tv = LayoutMetrics(gutter: 80, posterWidth: 240, thumbWidth: 440, heroHeight: 860,
                                   cardSpacing: 40, shelfSpacing: 48, castSize: 160, episodeThumbWidth: 400)
 

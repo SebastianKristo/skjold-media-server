@@ -27,49 +27,32 @@ struct EpisodeRow: View {
     var onDownload: (() -> Void)?
 
     var body: some View {
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: 18) {
             Button {
                 model.play(item.id)
             } label: {
-                HStack(alignment: .center, spacing: 14) {
-                    ArtworkView(url: model.api.imageURL(item.thumbUrl ?? item.backdropUrl, width: ImageWidth.thumb),
-                                aspectRatio: 16.0 / 9.0, cornerRadius: 8, placeholderSymbol: "play.rectangle")
-                        .frame(width: layout.episodeThumbWidth)
-                        .overlay {
-                            Image(systemName: "play.fill")
-                                .font(.title3)
-                                .foregroundStyle(.white)
-                                .padding(10)
-                                .skjoldGlass(.clear, in: Circle())
-                        }
-                        .overlay(alignment: .bottom) {
-                            if item.userData.isResumable {
-                                ProgressBar(value: item.userData.progress, height: 3).padding(6)
-                            }
-                        }
-
+                HStack(alignment: .center, spacing: 18) {
+                    thumbnail
                     VStack(alignment: .leading, spacing: 4) {
-                        Text(title)
-                            .font(.headline)
+                        Text(item.title)
+                            .font(layout.gutter <= 16 ? .headline : .title3)
+                            .foregroundStyle(.white)
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
-                        HStack(spacing: 6) {
-                            if let runtime = Format.runtime(item.runtime) { Text(runtime) }
+                        HStack(spacing: 8) {
+                            if let date = Format.shortDate(item.premiereDate) { Text(date) }
+                            if let runtime = Format.compactRuntime(item.runtime) { Text(runtime) }
                             if item.userData.isResumable, let left = Format.remaining(position: item.userData.position, runtime: item.runtime) {
-                                Text("· \(left)")
-                            }
-                            if item.userData.played {
-                                Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.played)
-                                    .accessibilityLabel("Sett")
+                                Text(left).foregroundStyle(Theme.accent)
                             }
                         }
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.6))
                         if let overview = item.overview, !overview.isEmpty {
                             Text(overview)
-                                .font(.footnote)
-                                .foregroundStyle(.secondary)
-                                .lineLimit(3)
+                                .font(.subheadline)
+                                .foregroundStyle(.white.opacity(0.7))
+                                .lineLimit(2)
                                 .multilineTextAlignment(.leading)
                         }
                     }
@@ -88,10 +71,130 @@ struct EpisodeRow: View {
         .itemContextMenu(item)
     }
 
-    private var title: String {
-        guard let n = item.episodeNumber else { return item.title }
-        if let end = item.episodeEnd, end > n { return "\(n)–\(end). \(item.title)" }
-        return "\(n). \(item.title)"
+    /// 16:9 still with an "E1" tab in the top-right corner, progress bar and watched check.
+    private var thumbnail: some View {
+        ArtworkView(url: model.api.imageURL(item.thumbUrl ?? item.backdropUrl, width: ImageWidth.thumb),
+                    aspectRatio: 16.0 / 9.0, cornerRadius: 10, placeholderSymbol: "play.rectangle")
+            .frame(width: layout.episodeThumbWidth)
+            .overlay(alignment: .topTrailing) {
+                if let code = episodeCode {
+                    Text(code)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 5)
+                        .background(
+                            UnevenRoundedRectangle(topLeadingRadius: 0, bottomLeadingRadius: 8,
+                                                   bottomTrailingRadius: 0, topTrailingRadius: 10, style: .continuous)
+                                .fill(Color.black.opacity(0.78))
+                        )
+                }
+            }
+            .overlay(alignment: .bottom) {
+                if item.userData.isResumable {
+                    ProgressBar(value: item.userData.progress, height: 3).padding(7)
+                }
+            }
+            .overlay(alignment: .bottomTrailing) {
+                if item.userData.played {
+                    Image(systemName: "checkmark.circle.fill")
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, Theme.played)
+                        .font(.title3)
+                        .padding(6)
+                        .accessibilityLabel("Sett")
+                }
+            }
+    }
+
+    private var episodeCode: String? {
+        guard let n = item.episodeNumber else { return nil }
+        if let end = item.episodeEnd, end > n { return "E\(n)–\(end)" }
+        return "E\(n)"
+    }
+}
+
+/// Sheet listing the seasons of a show (poster, "8 episoder", watched check) + "Gå til serie".
+struct SeasonPickerSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let showTitle: String
+    let seasons: [ItemSummary]
+    let selectedId: String?
+    var showGoToShow: Bool
+    let onSelect: (ItemSummary) -> Void
+    let onGoToShow: () -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Text(showTitle)
+                .font(.title2.weight(.bold))
+                .multilineTextAlignment(.center)
+                .padding(.horizontal, 24)
+                .padding(.top, 28)
+                .padding(.bottom, 14)
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(seasons) { season in
+                        Button {
+                            onSelect(season)
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 18) {
+                                ArtworkView(url: model.api.imageURL(season.posterUrl, width: ImageWidth.poster),
+                                            aspectRatio: 2.0 / 3.0, cornerRadius: 8, placeholderSymbol: "tv")
+                                    .frame(width: 58)
+                                    .overlay(alignment: .top) {
+                                        if season.userData.played {
+                                            Image(systemName: "checkmark")
+                                                .font(.headline.weight(.bold))
+                                                .foregroundStyle(.white)
+                                                .shadow(radius: 3)
+                                                .padding(.top, 8)
+                                        }
+                                    }
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text(season.title).font(.title3)
+                                    if let count = season.childCount {
+                                        Text(count == 1 ? "1 episode" : "\(count) episoder")
+                                            .font(.subheadline.weight(.semibold))
+                                            .foregroundStyle(.secondary)
+                                    }
+                                }
+                                Spacer()
+                                if season.id == selectedId {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.accent).font(.title3)
+                                }
+                            }
+                            .padding(.horizontal, 24)
+                            .padding(.vertical, 10)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        Rectangle().fill(Color.white.opacity(0.1)).frame(height: 0.5).padding(.horizontal, 16)
+                    }
+                }
+            }
+            if showGoToShow {
+                Button {
+                    onGoToShow()
+                    dismiss()
+                } label: {
+                    Text("Gå til serie")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .background(Capsule().fill(Color.white.opacity(0.12)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 18)
+            }
+        }
+        .foregroundStyle(.white)
+        .presentationDetents([.medium, .large])
+        .presentationDragIndicator(.visible)
+        .environment(\.colorScheme, .dark)
     }
 }
 

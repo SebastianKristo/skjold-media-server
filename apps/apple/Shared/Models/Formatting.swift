@@ -83,6 +83,26 @@ enum Format {
         return out.string(from: date)
     }
 
+    /// "20. nov. 2026"
+    static func shortDate(_ iso: String?) -> String? {
+        guard let iso, !iso.isEmpty else { return nil }
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.dateFormat = "yyyy-MM-dd"
+        guard let date = parser.date(from: String(iso.prefix(10))) else { return nil }
+        let out = DateFormatter()
+        out.locale = Locale(identifier: "nb_NO")
+        out.dateStyle = .medium
+        return out.string(from: date)
+    }
+
+    /// "39m", "1t 52m"
+    static func compactRuntime(_ seconds: Double?) -> String? {
+        guard let seconds, seconds > 0 else { return nil }
+        let minutes = Int((seconds / 60).rounded())
+        return minutes >= 60 ? "\(minutes / 60)t \(minutes % 60)m" : "\(minutes)m"
+    }
+
     /// Parses "1:23.4", "01:02:03,5" or "83.4" into seconds.
     static func parseTime(_ text: String) -> Double? {
         let trimmed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
