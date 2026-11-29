@@ -771,7 +771,7 @@ export function SaveBar({ dirty, saving, onSave, onDiscard, note }: { dirty: boo
 }
 
 /** Rows that only exist for the server form: shows loading / error, then the children and the save bar. */
-export function FormBody({ f, children, note }: { f: ReturnType<typeof useSettingsForm>; children: ReactNode; note?: ReactNode }) {
+export function FormBody({ f, children, note }: { f: Pick<ReturnType<typeof useSettingsForm>, 'form' | 'error' | 'reload' | 'dirty' | 'saving' | 'discard'> & { save: () => unknown }; children: ReactNode; note?: ReactNode }) {
   if (f.error && !f.form) return <ErrorBox error={f.error} onRetry={f.reload} />;
   if (!f.form) return <Loading />;
   return (
