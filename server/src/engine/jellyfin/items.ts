@@ -65,8 +65,24 @@ export async function playableDto(userId: string, id: string) {
 
 export async function seasonsOf(userId: string, seriesId: string): Promise<Summary[]> {
   const uid = await jfUser(userId);
-  const r = await jf<ItemsResult>('GET', `/Shows/${seriesId}/Seasons`, { query: { userId: uid, fields: LIST_FIELDS, enableImageTypes: IMAGE_TYPES } });
-  const s = r.Items.map(summary);
+  const q = { userId: uid, fields: LIST_FIELDS, enableImageTypes: IMAGE_TYPES };
+  let items: Dto[] = [];
+  try {
+    items = (await jf<ItemsResult>('GET', `/Shows/${seriesId}/Seasons`, { query: q })).Items;
+  } catch (e: any) {
+    console.warn(`[engine] /Shows/${seriesId}/Seasons feilet: ${e?.message ?? e}`);
+  }
+  // Fallbacks: seasons as direct children, then seasons derived from the episodes (seen after TMDB refreshes)
+  if (!items.length) {
+    items = (await jf<ItemsResult>('GET', '/Items', { query: { ...q, parentId: seriesId, includeItemTypes: 'Season', recursive: false, sortBy: 'IndexNumber' } }).catch(() => ({ Items: [] as Dto[] }))).Items;
+  }
+  if (!items.length) {
+    const eps = await episodesOf(userId, seriesId, { limit: 2000 }).catch(() => [] as Dto[]);
+    const ids = [...new Set(eps.map((e) => e.SeasonId ?? e.ParentId).filter(Boolean))];
+    if (ids.length) items = (await jf<ItemsResult>('GET', '/Items', { query: { ...q, ids, sortBy: 'IndexNumber' } }).catch(() => ({ Items: [] as Dto[] }))).Items;
+    if (!items.length && eps.length) console.warn(`[engine] serie ${seriesId}: ${eps.length} episoder men ingen sesonger`);
+  }
+  const s = items.filter((x) => x.Type === 'Season').sort((a, b) => (a.IndexNumber ?? 9999) - (b.IndexNumber ?? 9999)).map(summary);
   // Specials last, like builtin
   return [...s.filter((x) => x.seasonNumber !== 0), ...s.filter((x) => x.seasonNumber === 0)];
 }
@@ -156,7 +172,11 @@ export async function detail(userId: string, d: Dto) {
   let { cast, crew } = credits(d.People);
   let series: Dto | null = null;
   if (d.Type === 'Series') {
-    const [s, n] = await Promise.all([seasonsOf(userId, d.Id), nextUpFor(userId, d.Id)]);
+    // A failing sub-request must not take the whole detail page down
+    const [s, n] = await Promise.all([
+      seasonsOf(userId, d.Id).catch((e) => (console.warn(`[engine] sesonger for ${d.Id}: ${e?.message ?? e}`), [] as Summary[])),
+      nextUpFor(userId, d.Id).catch((e) => (console.warn(`[engine] neste episode for ${d.Id}: ${e?.message ?? e}`), null)),
+    ]);
     seasons = s;
     nextUp = n ? summary(n) : null;
   } else if ((d.Type === 'Episode' || d.Type === 'Season') && d.SeriesId) {
@@ -189,11 +209,11 @@ export async function detail(userId: string, d: Dto) {
     mediaSources: playable ? (d.MediaSources ?? []).map((ms: Dto) => mediaSource(d.Id, ms)) : [],
     seasons,
     nextUp,
-    segments: playable ? await segmentsFor(d.Id) : [],
+    segments: playable ? await segmentsFor(d.Id).catch(() => []) : [],
     lockedFields: [...locks],
     trailerUrl: d.RemoteTrailers?.[0]?.Url ?? null,
     path: d.Path ?? null,
-    libraryId: await libraryIdForPath(d.Path),
+    libraryId: await libraryIdForPath(d.Path).catch(() => null),
   };
 }
 

@@ -37,6 +37,7 @@ async function until(label, fn, timeoutMs = 600_000, every = 5000) {
       }
     } catch (e) {
       last = e;
+      log(`  (${label}) feil: ${e.message}`);
     }
     await sleep(every);
   }
@@ -100,12 +101,16 @@ if (withPhoto) {
 // ---- Show with seasons / episodes ----
 const show = await until('Breaking Bad har sesonger og episoder', async () => {
   const r = (await api('/api/items?type=show&search=Breaking')).data;
+  const all = (await api('/api/items?type=show&limit=20')).data;
   const hit = r.items[0];
+  log(`  søk «Breaking»: ${r.items.length} treff · alle serier: ${all.items.map((i) => `${i.title} [${i.id.slice(0, 8)} sesonger=${i.childCount}]`).join(', ') || '–'}`);
   if (!hit) return null;
   const d = (await api(`/api/items/${hit.id}`)).data;
+  const kids = (await api(`/api/items/${hit.id}/children`)).data;
+  log(`  ${d.title}: tmdb=${d.externalIds.tmdb} seasons=${d.seasons?.length ?? 'null'} children=${kids.map((k) => `${k.title}(${k.childCount})`).join(', ') || '–'}`);
   if (!d.seasons?.length) return null;
   const eps = (await api(`/api/items/${d.seasons[0].id}/children`)).data;
-  log(`  ${d.title} tmdb=${d.externalIds.tmdb} sesonger=${d.seasons.length} episoder=${eps.length} ep1="${eps[0]?.title}"`);
+  log(`  episoder i ${d.seasons[0].title}: ${eps.length} ep1="${eps[0]?.title}"`);
   return eps.length && d.externalIds.tmdb ? { d, eps } : null;
 }, 600_000, 10_000);
 assert(show.d.externalIds.tmdb === 1396, `serien matchet TMDB 1396 (${show.d.externalIds.tmdb})`);

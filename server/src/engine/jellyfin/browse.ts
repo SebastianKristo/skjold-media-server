@@ -314,7 +314,11 @@ export function registerBrowse() {
   on('GET', '/api/items/:id/children', async (req, _r, p) => {
     const d = await getDto(uid(req), p.id!);
     if (d.Type === 'Series') return seasonsOf(uid(req), d.Id);
-    if (d.Type === 'Season') return (await episodesOf(uid(req), d.SeriesId, { seasonId: d.Id })).map(summary);
+    if (d.Type === 'Season') {
+      let eps = d.SeriesId ? await episodesOf(uid(req), d.SeriesId, { seasonId: d.Id }).catch(() => [] as Dto[]) : [];
+      if (!eps.length) eps = (await queryItems(uid(req), { parentId: d.Id, includeItemTypes: 'Episode', sortBy: 'IndexNumber' })).Items;
+      return eps.map(summary);
+    }
     return [];
   });
 

@@ -14,6 +14,7 @@
  *  ScheduledTasks triggers         RefreshLibrary ← libraryScanIntervalHours; trickplay / chapter images / media segments /
  *                                  cache + transcode cleanup / database optimisation run inside the maintenance window
  */
+import fs from 'node:fs';
 import path from 'node:path';
 import { getSettings, onSettingsChange, type Settings } from '../../settings.js';
 import { engineActive, engineState } from '../state.js';
@@ -95,15 +96,35 @@ export function triggersFor(task: { Key?: string; Name?: string }, s: Settings):
 async function syncNow(): Promise<SyncResult> {
   const s = getSettings();
   const applied: string[] = [];
-  try {
+  const errors: string[] = [];
+  // Every step is independent: one failing step (e.g. a bad path) must never block the others.
+  const step = async (label: string, fn: () => Promise<string | void>) => {
+    try {
+      applied.push((await fn()) || label);
+    } catch (e: any) {
+      errors.push(`${label}: ${String(e?.message ?? e)}`);
+    }
+  };
+
+  await step('System/Configuration', async () => {
     const sys = await jf<Dto>('GET', '/System/Configuration');
     await jf('POST', '/System/Configuration', { body: { ...sys, ...systemConfigPatch(s) } });
-    applied.push('System/Configuration');
+  });
 
+  await step('System/Configuration/encoding', async () => {
+    const patch = encodingPatch(s, engineState.managed);
+    if (patch.TranscodingTempPath) {
+      try {
+        fs.mkdirSync(patch.TranscodingTempPath, { recursive: true });
+      } catch {
+        delete patch.TranscodingTempPath; // keep Jellyfin's own default rather than failing
+      }
+    }
     const enc = await jf<Dto>('GET', '/System/Configuration/encoding');
-    await jf('POST', '/System/Configuration/encoding', { body: { ...enc, ...encodingPatch(s, engineState.managed) } });
-    applied.push('System/Configuration/encoding');
+    await jf('POST', '/System/Configuration/encoding', { body: { ...enc, ...patch } });
+  });
 
+  await step('LibraryOptions', async () => {
     const vfs = await jf<Dto[]>('GET', '/Library/VirtualFolders');
     for (const v of vfs) {
       const o = v.LibraryOptions ?? {};
@@ -116,8 +137,10 @@ async function syncNow(): Promise<SyncResult> {
       };
       if (JSON.stringify(next) !== JSON.stringify(o)) await jf('POST', '/Library/VirtualFolders/LibraryOptions', { body: { Id: v.ItemId, LibraryOptions: next } });
     }
-    applied.push(`LibraryOptions (${vfs.length})`);
+    return `LibraryOptions (${vfs.length})`;
+  });
 
+  await step('brukerpolicy', async () => {
     const { mappedUsers } = await import('./users.js');
     const ids = new Set(mappedUsers().map((m: Dto) => m.jf_user_id));
     const users = await jf<Dto[]>('GET', '/Users');
@@ -129,8 +152,10 @@ async function syncNow(): Promise<SyncResult> {
       await jf('POST', `/Users/${u.Id}/Policy`, { body: { ...u.Policy, EnableVideoPlaybackTranscoding: want } });
       n++;
     }
-    applied.push(`brukerpolicy (${n})`);
+    return `brukerpolicy (${n})`;
+  });
 
+  await step('planlagte oppgaver', async () => {
     const tasks = await jf<Dto[]>('GET', '/ScheduledTasks', { query: { isHidden: false } });
     let t = 0;
     for (const task of tasks) {
@@ -142,12 +167,17 @@ async function syncNow(): Promise<SyncResult> {
       await jf('POST', `/ScheduledTasks/${task.Id}/Triggers`, { body: triggers });
       t++;
     }
-    applied.push(`planlagte oppgaver (${t})`);
-    Object.assign(lastSync, { at: new Date().toISOString(), ok: true, error: null, applied });
-  } catch (e: any) {
-    const msg = String(e?.message ?? e);
-    Object.assign(lastSync, { at: new Date().toISOString(), ok: false, error: msg, applied });
-    recordAlert('error', 'jellyfin', `Kunne ikke overføre innstillinger til Jellyfin: ${msg}`);
+    return `planlagte oppgaver (${t})`;
+  });
+
+  const error = errors.length ? errors.join(' · ') : null;
+  Object.assign(lastSync, { at: new Date().toISOString(), ok: !error, error, applied });
+  if (error) {
+    try {
+      recordAlert('error', 'jellyfin', `Kunne ikke overføre innstillinger til Jellyfin: ${error}`);
+    } catch {
+      /* never let alerting break the sync */
+    }
   }
   return { ...lastSync };
 }
