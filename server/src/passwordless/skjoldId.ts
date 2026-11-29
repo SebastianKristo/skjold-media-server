@@ -109,8 +109,9 @@ export async function oidcConfig(force = false): Promise<oidc.Configuration> {
     cached = { key, at: Date.now(), config };
     return config;
   } catch (e) {
-    if (e instanceof HttpError) throw e;
-    throw new HttpError(502, `Fikk ikke kontakt med Skjold-ID (${issuer}): ${(e as Error).message}. Sjekk at ${issuer}/.well-known/openid-configuration svarer.`);
+    const own = ownError(e);
+    if (own) throw own;
+    throw new HttpError(502, `Fikk ikke kontakt med Skjold-ID (${issuer}): ${describe(e)}. Sjekk at ${issuer}/.well-known/openid-configuration svarer.`);
   }
 }
 
@@ -277,17 +278,28 @@ export async function handleCallback(req: FastifyRequest): Promise<string> {
     return back({ code: createExchangeCode(userId).code });
   } catch (e) {
     req.log.warn({ err: e }, 'Skjold-ID callback failed');
-    return back({ error: e instanceof HttpError ? e.message : `Innlogging med Skjold feilet: ${describe(e)}` });
+    const own = ownError(e);
+    return back({ error: own ? own.message : `Innlogging med Skjold feilet: ${describe(e)}` });
   }
+}
+
+/** Our own HttpError (e.g. the «not JSON» message from jsonOnlyFetch), possibly wrapped by openid-client as `cause`. */
+function ownError(e: unknown): HttpError | null {
+  for (let cur: unknown = e, i = 0; cur && i < 5; cur = (cur as { cause?: unknown }).cause, i++) if (cur instanceof HttpError) return cur;
+  return null;
 }
 
 /** Short Norwegian description of openid-client / oauth4webapi errors. */
 function describe(e: unknown): string {
-  const err = e as { code?: string; error?: string; error_description?: string; message?: string; cause?: unknown };
+  const err = e as { code?: string; error?: string; error_description?: string; message?: string; cause?: { message?: string } };
+  const text = `${err?.message ?? ''} ${err?.cause?.message ?? ''}`;
   if (err?.error === 'invalid_grant') return 'koden er ugyldig eller utløpt (gyldig i 2 min, kan brukes én gang) – prøv igjen';
   if (err?.error === 'invalid_client') return 'klient-ID eller hemmeligheten er feil';
-  if (err?.cause instanceof HttpError) return err.cause.message;
-  return err?.error_description || err?.message || 'ukjent feil';
+  if (/signature/i.test(text)) return 'signaturen på id_token kunne ikke verifiseres mot Skjold-IDs nøkler (JWKS)';
+  if (/nonce/i.test(text)) return 'nonce i id_token stemmer ikke';
+  if (/\baud\b|audience/i.test(text)) return 'id_token er ikke utstedt til denne klienten (aud)';
+  if (/\bexp\b|expired|timestamp/i.test(text)) return 'id_token er utløpt – sjekk klokken på serveren';
+  return err?.error_description || err?.cause?.message || err?.message || 'ukjent feil';
 }
 
 export function linkStatus(userId: string) {

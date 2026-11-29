@@ -237,7 +237,7 @@ with `/api/playback/progress` when back online (queue offline progress events).
 
 `GET /api/system/info` gets `auth: { passkeys: boolean, deviceLogin: boolean, skjoldId: { enabled: boolean, label: string } }`
 and `engine: { mode: "builtin" | "jellyfin", version: string | null }`. `skjoldId.enabled` is true only when the admin has set
-both issuer and client ID – clients hide «Logg inn med Skjold» otherwise.
+client ID and secret (the issuer defaults to Skjold-hjem) – clients hide «Logg inn med Skjold» otherwise.
 Public (no token): `device/start`, `device/poll`, `device/qr.svg`, `passkey/login/*`, `skjold/start`, `skjold/callback`, `exchange`.
 Abuse limits (in memory, per IP unless noted): 20 code starts / 10 min and max 5 pending codes per IP; 20 wrong codes / 10 min per
 approving user; 10 failed passkey verifications / 5 min; 20 failed exchanges / 5 min. Over the limit → `429 { error }`.
@@ -274,37 +274,49 @@ is needed. Challenges are stored server-side for 5 min and are single use. Nativ
 
 `Passkey = { id, name, createdAt, lastUsedAt, backedUp: boolean /* synced passkey */, provider: string | null /* e.g. "iCloud-nøkkelring" */ }`
 
-### Logg inn med Skjold (Skjold-ID, OIDC)
-Server-side, generic OIDC client (authorization code + PKCE S256 + `state` + `nonce`, `openid-client`). Settings (admin, `GET/PATCH /api/settings`):
-`skjoldIdIssuer` (e.g. `https://hjem.skjold-lab.com` once it speaks OIDC), `skjoldIdClientId`, `skjoldIdClientSecret` (secret, returned masked;
-empty = public client), `skjoldIdAutoCreateUsers` (default false), `skjoldIdLabel` (default «Logg inn med Skjold»),
-`skjoldIdScopes` (default `openid profile email`). Env defaults: `SKJOLD_ID_ISSUER`, `SKJOLD_ID_CLIENT_ID`, `SKJOLD_ID_CLIENT_SECRET`.
-Users link their Skjold account under Konto; a link is `(issuer, sub) → user` (one Skjold account per user per issuer).
+### Logg inn med Skjold (Skjold-ID, OIDC mot Skjold-hjem)
+Server-side OIDC client (authorization code + PKCE S256 + `state` + `nonce`, `openid-client` v6) against Skjold-hjem
+(`https://hjem.skjold-lab.com`, the default issuer) – or any OIDC issuer the admin configures. Settings (admin, `GET/PATCH /api/settings`):
+`skjoldIdIssuer` (default `https://hjem.skjold-lab.com`), `skjoldIdClientId` (`skjold_…`), `skjoldIdClientSecret` (`skh_…`, **write-only**:
+GET never returns it, only `skjoldIdHasSecret: boolean`), `skjoldIdAutoCreateUsers` (default false), `skjoldIdLabel`
+(default «Logg inn med Skjold»), `skjoldIdScopes` (default `openid profile email`). Env defaults: `SKJOLD_ID_ISSUER`, `SKJOLD_ID_CLIENT_ID`,
+`SKJOLD_ID_CLIENT_SECRET`. `auth.skjoldId.enabled` is true only when client ID **and** secret are set.
+Users link their Skjold account under Konto; a link is `(issuer, sub) → user` (`sub` is stable; one Skjold account per user per issuer).
 
 | Method | Path | Auth | |
 |---|---|---|---|
-| GET | `/api/auth/skjold/start?redirect=<target>&link=0\|1&format=json` | public (link=1 needs `token`) | 302 → Skjold-ID authorize; `format=json` returns `{ url }` instead (so errors can be shown inline) |
+| GET | `/api/auth/skjold/start?redirect=<target>&link=0\|1&format=json` | public (link=1 needs `token`) | 302 → `<issuer>/oauth/authorize`; `format=json` returns `{ url }` instead (so errors can be shown inline) |
 | GET | `/api/auth/skjold/callback` | public | 302 → `<target>?code=<one-time>` (or `?error=<Norwegian message>`); link mode → `<target>?linked=1` |
-| GET | `/api/auth/skjold/link` | user | `{ linked: false }` or `{ linked: true, issuer, sub, email, name, createdAt, lastLoginAt }` |
+| GET | `/api/auth/skjold/link` | user | `{ linked: false }` or `{ linked: true, issuer, sub, email, name, picture, createdAt, lastLoginAt }` |
 | DELETE | `/api/auth/skjold/link` | user | unlink |
-| GET | `/api/auth/skjold/config` | admin | `{ redirectUri, enabled, label }` – the redirect URI to register at the issuer |
-| POST | `/api/auth/skjold/test` | admin | runs discovery → `{ ok, issuer, authorizationEndpoint, tokenEndpoint }` or `502 { error }` (Norwegian) |
+| GET | `/api/auth/skjold/config` | admin | `{ redirectUri, redirectUriAllowed, defaultIssuer, enabled, label }` – the redirect URI to register |
+| POST | `/api/auth/skjold/test` | admin | discovery + JWKS → `{ ok, issuer, authorizationEndpoint, tokenEndpoint, keys }` or `502 { error }` (Norwegian) |
 
 Sign-in: an existing link → that user; no link and `skjoldIdAutoCreateUsers` → a new non-admin user (username from
 `preferred_username` / e-mail / `name`, made unique) is created and linked; otherwise the error is
 «Kontoen er ikke koblet til en bruker – logg inn og koble den under Konto». Default targets: `/` (sign-in), `/settings?tab=account` (link).
 Same-origin path targets return to the origin the flow *started* on, even when the callback runs on `remoteUrl`.
 
-**What the issuer (Skjold-ID / Skjold-hjem) must provide**
-* OIDC discovery at `<issuer>/.well-known/openid-configuration` with `issuer` equal to the configured value (trailing `/` ignored),
-  `authorization_endpoint`, `token_endpoint`, `jwks_uri`, `code_challenge_methods_supported: ["S256"]`.
-* Authorization code flow with PKCE (S256), `state` and `nonce` echoed; signed ID token (RS256/ES256/EdDSA via JWKS) with
-  `iss`, `aud` = client ID, `exp`, `iat`, `nonce`, a stable `sub`, and preferably `email`, `name`, `preferred_username`.
-* Client authentication `client_secret_post` (confidential) or `none` (public client, PKCE only).
-* Registered redirect URI: **`<server>/api/auth/skjold/callback`**, where `<server>` is the «Ekstern adresse» (`remoteUrl`) when set,
-  else the address the browser used. The admin page shows the exact value with a copy button.
-* Errors are reported back as `?error=access_denied` etc. (shown as «Innloggingen ble avbrutt»). If discovery fails, sign-in shows
-  «Fikk ikke kontakt med Skjold-ID (…)» and the admin «Test tilkobling» explains why.
+**Contract with Skjold-hjem (what the server does)**
+* Discovery `<issuer>/.well-known/openid-configuration` (cached 1 h); JWKS `<issuer>/.well-known/jwks.json`.
+* `/oauth/authorize`: `response_type=code`, `scope=openid profile email`, `state`, `nonce`, `code_challenge` + `code_challenge_method=S256`.
+  The redirect back carries `code`, `state`, `iss`; `iss` must equal the issuer (RFC 9207), `state` must match a stored, unexpired (10 min) flow.
+* `/oauth/token`: `grant_type=authorization_code`, `code`, `redirect_uri` (same as in authorize), `code_verifier`; client auth
+  `client_secret_post` (Skjold-hjem also accepts basic). Codes are single use and valid 2 min (`invalid_grant` → «prøv igjen»).
+  Response `{ access_token, id_token, token_type, expires_in, scope }` – no refresh token is used or stored.
+* `id_token`: signature verified against the JWKS with **ES256** (the algorithm is taken from
+  `id_token_signing_alg_values_supported`, ES256 preferred); `iss`, `aud` = client ID, `exp`, `iat`, `nonce` validated.
+  Claims used: `sub` (link key), `email`, `name`, `picture` (https only). `/oauth/userinfo` is called only if `email`/`name` are missing.
+* No `end_session_endpoint`: signing out of Skjold Media doesn't sign out of Skjold-hjem.
+* Every server-to-server response (discovery, JWKS, token, userinfo) must be JSON. Cloudflare Access may answer with an HTML login page
+  until the owner adds a bypass; that fails with «Skjold-hjem svarte ikke med JSON på <path> … – Cloudflare Access må slippe gjennom
+  /oauth/token og /.well-known/».
+* **Redirect URI to register** at hjem.skjold-lab.com/konto → «Tilkoblede apper» → «Dine apper»:
+  **`<server>/api/auth/skjold/callback`**, e.g. `https://media.example.no/api/auth/skjold/callback`, where `<server>` is the
+  «Ekstern adresse» (`remoteUrl`) when set, else the address the browser used. Skjold-hjem only accepts https, or http to a local
+  address (private IP, `*.local`, `*.lan`, `localhost`, dot-less host), and no fragment – the admin page shows the exact value with a
+  copy button and warns when it wouldn't be accepted.
+* `?error=access_denied` from the issuer is shown as «Innloggingen ble avbrutt».
 
 ### One-time exchange codes
 | Method | Path | Auth | |

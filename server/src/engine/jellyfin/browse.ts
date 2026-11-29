@@ -203,11 +203,15 @@ async function reapplyLocks(userId: string, id: string) {
   await writeMetadata(d, patch, false);
 }
 
-async function writeMetadata(d: Dto, patch: Record<string, unknown>, lock: boolean) {
+/** BaseItemDto for POST /Items/{id}: drop read-only parts Jellyfin can't deserialize (trickplay, streams …). */
+function updateBody(d: Dto): Dto {
   const body: Dto = { ...d };
-  delete body.MediaSources;
-  delete body.MediaStreams;
-  delete body.UserData;
+  for (const k of ['MediaSources', 'MediaStreams', 'UserData', 'Trickplay', 'Chapters', 'ImageBlurHashes', 'MediaSourceCount', 'CurrentProgram']) delete body[k];
+  return body;
+}
+
+async function writeMetadata(d: Dto, patch: Record<string, unknown>, lock: boolean) {
+  const body = updateBody(d);
   const locked = new Set<string>(d.LockedFields ?? []);
   for (const [k, v] of Object.entries(patch)) {
     const s = v === '' ? null : v;
@@ -459,9 +463,7 @@ export function registerBrowse() {
     const fields = ((req.body as any)?.fields ?? []) as string[];
     const d = await getDto(uid(req), p.id!, { fresh: true, fields: [...DETAIL_FIELDS, 'Tags'] });
     const remove = new Set(fields.map((f) => LOCK_FIELDS[f]).filter(Boolean));
-    const body: Dto = { ...d, LockedFields: (d.LockedFields ?? []).filter((f: string) => !remove.has(f)) };
-    delete body.MediaSources;
-    delete body.UserData;
+    const body = { ...updateBody(d), LockedFields: (d.LockedFields ?? []).filter((f: string) => !remove.has(f)) };
     await jf('POST', `/Items/${d.Id}`, { body });
     for (const f of fields) run('DELETE FROM jf_locks WHERE item_id = ? AND field = ?', d.Id, f);
     return detailById(uid(req), d.Id, true);
