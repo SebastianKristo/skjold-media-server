@@ -325,15 +325,18 @@ export async function identifySearch(itemId: string, query: string, year: number
   });
 }
 
-export async function refreshLibraryMetadata(libraryId: string, full: boolean, progress: Progress) {
+export async function refreshLibraryMetadata(libraryId: string, full: boolean, progress: Progress, opts: { retryUnmatched?: boolean } = {}) {
   if (!tmdbEnabled()) return;
+  // Not full: new items, plus items without a TMDB match – those are retried right away when asked
+  // (e.g. the TMDB key was just added) and otherwise at most once a day.
+  const cutoff = opts.retryUnmatched ? '9999' : new Date(Date.now() - 24 * 3600_000).toISOString();
   const movies = all<ItemRow>(
-    `SELECT * FROM items WHERE library_id = ? AND type = 'movie' ${full ? '' : 'AND metadata_at IS NULL'}`,
-    libraryId,
+    `SELECT * FROM items WHERE library_id = ? AND type = 'movie' ${full ? '' : 'AND (metadata_at IS NULL OR (tmdb_id IS NULL AND metadata_at < ?))'}`,
+    ...(full ? [libraryId] : [libraryId, cutoff]),
   );
   const shows = all<ItemRow>(
-    `SELECT * FROM items s WHERE s.library_id = ? AND s.type = 'show' ${full ? '' : `AND (s.metadata_at IS NULL OR EXISTS (SELECT 1 FROM items c WHERE c.show_id = s.id AND c.metadata_at IS NULL))`}`,
-    libraryId,
+    `SELECT * FROM items s WHERE s.library_id = ? AND s.type = 'show' ${full ? '' : `AND (s.metadata_at IS NULL OR (s.tmdb_id IS NULL AND s.metadata_at < ?) OR EXISTS (SELECT 1 FROM items c WHERE c.show_id = s.id AND c.metadata_at IS NULL))`}`,
+    ...(full ? [libraryId] : [libraryId, cutoff]),
   );
   const jobs: (() => Promise<void>)[] = [
     ...movies.map((m) => () => refreshMovie(m)),
@@ -368,5 +371,14 @@ export async function ensurePersonDetails(personId: string) {
     );
   } catch (e: any) {
     console.warn('[person]', e?.message);
+  }
+}
+
+/** Match every library again (new + unmatched items) – used when the TMDB key is added or changed. */
+export async function queueMetadataRetry(reason = 'TMDB-nøkkel lagt inn') {
+  const { enqueue } = await import('../tasks.js');
+  for (const lib of all<{ id: string; name: string }>('SELECT id, name FROM libraries')) {
+    enqueue('scan', 'metadata', `Henter metadata for ${lib.name} (${reason})`,
+      (p) => refreshLibraryMetadata(lib.id, false, p, { retryUnmatched: true }), `metadata-retry:${lib.id}`);
   }
 }

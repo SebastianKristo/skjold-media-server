@@ -22,6 +22,7 @@ import { startReaper } from './playback/hls.js';
 import { resumeDownloads } from './downloads.js';
 import { scanLibraryTask } from './library/scanner.js';
 import { installEngine, engineActive } from './engine/index.js';
+import { getSettings, onSettingsChange, updateSettings } from './settings.js';
 import adminHooks from './admin/hooks.js';
 import adminExtraRoutes from './routes/adminExtra.js';
 import { logStream } from './admin/logbuf.js';
@@ -77,6 +78,21 @@ app.setErrorHandler((err: any, req, reply) => {
 });
 
 // Medie-motor (Jellyfin) – must come before the routes so its interception hook applies to them
+// 0.5: Jellyfin is the default engine (matching, artwork and metadata without any keys). Servers that ran the
+// builtin engine without a TMDB key got no matches, so they move to Jellyfin once – libraries and watch state
+// are migrated by the engine. An explicit SKJOLD_ENGINE=builtin or a TMDB key keeps the builtin engine.
+{
+  const marker = 'engineDefault05';
+  const decided = get<{ value: string }>('SELECT value FROM settings WHERE key = ?', marker);
+  if (!decided) {
+    const s = getSettings();
+    if (s.engineMode === 'builtin' && !s.tmdbApiKey && process.env.SKJOLD_ENGINE !== 'builtin') {
+      updateSettings({ engineMode: 'jellyfin' }, { internal: true });
+      app.log.info('Medie-motor: bytter til Jellyfin (ingen TMDB-nøkkel) – bibliotek og visningsstatus flyttes automatisk');
+    }
+    run('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)', marker, JSON.stringify(new Date().toISOString()));
+  }
+}
 await installEngine(app);
 // Admin hooks (traffic, sessions/history, settings validation, home rules) – root level, before the route plugins
 await app.register(adminHooks);
@@ -135,6 +151,12 @@ resumeDownloads();
 const libs = () => (engineActive() ? [] : all<{ id: string }>('SELECT id FROM libraries'));
 setTimeout(() => libs().forEach((l) => scanLibraryTask(l.id)), 5_000).unref();
 startLibraryAutomation((id) => scanLibraryTask(id));
+// TMDB key added/changed → match all unmatched films and shows right away (builtin engine)
+onSettingsChange((changed) => {
+  if (changed.includes('tmdbApiKey') && getSettings().tmdbApiKey && !engineActive()) {
+    import('./metadata/matcher.js').then((m) => m.queueMetadataRetry()).catch(() => {});
+  }
+});
 
 await app.listen({ port: config.port, host: config.host });
 // Skjold Cloud: heartbeat (A4) and cloudflared for the Skjold domain

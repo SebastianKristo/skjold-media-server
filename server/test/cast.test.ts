@@ -186,7 +186,7 @@ test('casting end to end: HLS subtitle renditions, CORS for the receiver, progre
   proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', '--import', 'tsx', 'src/index.ts'], {
     cwd: serverDir,
     env: {
-      ...process.env, SKJOLD_PORT: String(port), SKJOLD_HOST: '127.0.0.1', SKJOLD_DATA_DIR: path.join(root, 'data'), SKJOLD_WATCH_FS: '0',
+      ...process.env, SKJOLD_PORT: String(port), SKJOLD_HOST: '127.0.0.1', SKJOLD_DATA_DIR: path.join(root, 'data'), SKJOLD_WATCH_FS: '0', SKJOLD_ENGINE: 'builtin',
       SKJOLD_LIBRARIES: `movies:Filmer:${path.join(root, 'media')}`, SKJOLD_LOCAL_URLS: 'http://192.168.1.50:7979', LOG_LEVEL: 'warn',
     },
     stdio: 'ignore',

@@ -45,6 +45,16 @@ Cloudflare peker du public hostname til `http://<unraid-ip>:7979`. Sett *Ekstern
 **Docker → Skjold → Check for updates** (eller «Force update» i avansert visning). Data i appdata beholdes.
 `:latest` er alltid en testet utgivelse; `:next` er siste byggede utviklingsversjon (kan være uferdig).
 
+### Oppdatering til 0.5 (Jellyfin-motor som standard, Sonarr/Radarr, profiler)
+1. Lag en kopi av appdata-mappa til Skjold, og trykk **Force update**.
+2. **Første oppstart tar noen minutter ekstra:** Skjold starter den innebygde Jellyfin-motoren, setter den opp, flytter
+   bibliotekene og hva du har sett, og Jellyfin matcher filmer og serier og henter omslag/metadata – **uten nøkler**.
+   Følg med i **Logs** («Medie-motor: Jellyfin … klar»). Store bibliotek fyller seg inn de neste minuttene.
+   (Servere med TMDB-nøkkel beholder Skjolds egen motor – bytt under **Admin › Integrasjoner › Motor**.)
+3. Sonarr/Radarr: **Admin › Integrasjoner › Nedlastere** – adresse + API-nøkkel, «Test tilkobling».
+4. Profiler: **Admin › Brukere** (barneprofil, aldersgrense, PIN) og **Konto › Enheter** («Del enheten med husstanden»).
+5. Tilbake: repository `ghcr.io/sebastiankristo/skjold-media-server:sha-5472057` (0.4.0).
+
 ### Oppdatering til 0.4 (ny web, admin, Skjold Cloud, casting)
 1. **Rediger containeren** og legg inn **Lokal adresse** (`SKJOLD_LOCAL_URLS`) = `http://<unraid-ip>:7979`
    (mangler feltet: «Add another Path, Port, Variable…» → Variable, key `SKJOLD_LOCAL_URLS`). Brukes av casting

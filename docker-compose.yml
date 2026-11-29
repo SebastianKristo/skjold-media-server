@@ -19,7 +19,7 @@ services:
       SKJOLD_HWACCEL: ${SKJOLD_HWACCEL:-none}
       # Medie-motor: "jellyfin" (default in the image – bundled Jellyfin on 127.0.0.1 inside the container does
       # scanning, metadata, artwork, transcoding and plugins) or "builtin". Can also be changed under Innstillinger → Motor.
-      SKJOLD_ENGINE: ${SKJOLD_ENGINE:-builtin}
+      SKJOLD_ENGINE: ${SKJOLD_ENGINE:-jellyfin}
       # Use an existing Jellyfin instead of the bundled one (optional):
       # SKJOLD_JELLYFIN_URL: http://jellyfin:8096
       # SKJOLD_JELLYFIN_API_KEY: ${SKJOLD_JELLYFIN_API_KEY:-}
