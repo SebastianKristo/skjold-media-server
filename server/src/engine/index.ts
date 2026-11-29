@@ -8,7 +8,7 @@
  */
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { requireAdmin } from '../auth.js';
-import { get } from '../db.js';
+import { all, get } from '../db.js';
 import { getSettings, updateSettings, type Settings } from '../settings.js';
 import { HttpError, badRequest } from '../util/misc.js';
 import { engineState, engineActive, engineMode } from './state.js';
@@ -40,6 +40,12 @@ export function reconcile(): Promise<void> {
 async function doReconcile() {
   const s = getSettings();
   if (s.engineMode !== 'jellyfin') {
+    const wasRunning = !!getTarget();
+    if (wasRunning) {
+      // Switched back to builtin at runtime: bring the builtin library up to date
+      const { scanLibraryTask } = await import('../library/scanner.js');
+      for (const l of all<{ id: string }>('SELECT id FROM libraries')) scanLibraryTask(l.id);
+    }
     engineState.ready = false;
     engineState.error = null;
     setTarget(null);

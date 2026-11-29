@@ -75,7 +75,7 @@ before(async () => {
   const { default: passwordlessRoutes, PASSWORDLESS_PUBLIC } = await import('../src/routes/passwordless.js');
   const { default: cloudRoutes, CLOUD_PUBLIC } = await import('../src/routes/cloud.js');
   const { default: adminRoutes } = await import('../src/routes/admin.js');
-  const PUBLIC = [/^\/api\/system\/info$/, /^\/api\/setup$/, PASSWORDLESS_PUBLIC, CLOUD_PUBLIC];
+  const PUBLIC = [/^\/api\/system\/info$/, /^\/api\/setup$/, /^\/api\/auth\/login$/, PASSWORDLESS_PUBLIC, CLOUD_PUBLIC];
   app = Fastify();
   app.decorateRequest('user', null as any);
   app.addHook('onRequest', async (r) => {
