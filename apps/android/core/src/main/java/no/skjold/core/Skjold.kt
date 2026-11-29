@@ -15,6 +15,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import no.skjold.core.api.ApiClient
 import no.skjold.core.api.SkjoldApi
+import no.skjold.core.auth.DeepLinks
 import no.skjold.core.download.DownloadManager
 import no.skjold.core.download.DownloadStore
 import no.skjold.core.net.Connectivity
@@ -40,6 +41,8 @@ class SkjoldGraph(val context: Context, val isTv: Boolean) {
     val downloads = DownloadStore(context)
     val downloadManager = DownloadManager(context, this)
     val repo = SkjoldRepository(this)
+    /** `skjold://auth` / `skjold://link` intents waiting for a screen to handle them. */
+    val deepLinks = DeepLinks()
 }
 
 object Skjold {

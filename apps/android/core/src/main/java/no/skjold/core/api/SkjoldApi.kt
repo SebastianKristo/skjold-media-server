@@ -5,6 +5,11 @@ import kotlinx.serialization.json.JsonObject
 import no.skjold.core.model.AuthResponse
 import no.skjold.core.model.ChangePasswordRequest
 import no.skjold.core.model.Device
+import no.skjold.core.model.DeviceLinkInfo
+import no.skjold.core.model.DevicePollResponse
+import no.skjold.core.model.DeviceStartRequest
+import no.skjold.core.model.DeviceStartResponse
+import no.skjold.core.model.ExchangeRequest
 import no.skjold.core.model.DownloadJob
 import no.skjold.core.model.DownloadRequest
 import no.skjold.core.model.Genre
@@ -31,9 +36,11 @@ import no.skjold.core.model.SystemInfo
 import no.skjold.core.model.TaskRef
 import no.skjold.core.model.User
 import no.skjold.core.model.UserData
+import retrofit2.Response
 import retrofit2.http.Body
 import retrofit2.http.DELETE
 import retrofit2.http.GET
+import retrofit2.http.Header
 import retrofit2.http.PATCH
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -58,6 +65,29 @@ interface SkjoldApi {
 
     @POST("api/auth/logout")
     suspend fun logout()
+
+    // --- passwordless sign-in (v2)
+    @POST("api/auth/device/start")
+    suspend fun deviceStart(@Body body: DeviceStartRequest): DeviceStartResponse
+
+    @GET("api/auth/device/poll")
+    suspend fun devicePoll(@Query("pollToken") pollToken: String): DevicePollResponse
+
+    @GET("api/auth/device/{code}")
+    suspend fun deviceInfo(@Path("code") code: String): DeviceLinkInfo
+
+    @POST("api/auth/device/{code}/approve")
+    suspend fun deviceApprove(@Path("code") code: String): Response<Unit>
+
+    @POST("api/auth/device/{code}/deny")
+    suspend fun deviceDeny(@Path("code") code: String): Response<Unit>
+
+    @POST("api/auth/exchange")
+    suspend fun exchange(@Body body: ExchangeRequest): AuthResponse
+
+    /** `/api/me` with an explicit token (used right after a code sign-in, before the session stores it). */
+    @GET("api/me")
+    suspend fun meWithToken(@Header("Authorization") authorization: String): User
 
     @GET("api/me")
     suspend fun me(): User

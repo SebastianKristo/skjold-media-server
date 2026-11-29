@@ -2,7 +2,7 @@
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600;700&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Inter:wght@400;500;600;700&family=Sora:wght@300;400;600&family=IBM+Plex+Mono:wght@500&display=swap">
 <style>
 /* Layout: page chrome follows the viewer's theme; every device screen renders Skjold's own dark-first app palette (docs/DESIGN.md). */
 :root {
@@ -260,6 +260,92 @@ aside.info .path { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; co
 .lg .player .btn.round { width: 2.7em; height: 2.7em; }
 @media (prefers-reduced-motion: reduce) { .lg .tabbar { transition: none; } }
 
+/* ---------- iPhone: Plex-struktur, Silo-stil, Skjold-merkevare ---------- */
+.app.iph { --a-bg: #0b0b0c; --a-accent: #f0c46a; }
+.iph .edgefade { background: linear-gradient(rgba(11,11,12,.95), rgba(11,11,12,.6) 50%, rgba(11,11,12,0)); }
+.iph .ph { display: grid; gap: 28px; }
+.iph .ph-head { display: flex; align-items: center; gap: 12px; padding: 0 20px; }
+.iph .ph-head .lead { flex: 1; min-width: 0; }
+.iph .ph-head .ico { width: 34px; height: 34px; display: grid; place-items: center; color: #fff; }
+.iph .ph-head .ico svg.i { width: 22px; height: 22px; stroke-width: 2.4; }
+.iph .ph-av { width: 40px; height: 40px; border-radius: 50%; background: #141415; box-shadow: inset 0 0 0 1px rgba(255,255,255,.08); display: grid; place-items: center; font: 600 15px "Sora", sans-serif; color: #fff; }
+.iph .ph-t { font: 600 30px/1.1 "Sora", sans-serif; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.iph .ph-sub { color: var(--a-muted); font-size: 15px; margin-top: 2px; }
+.iph .wm { display: flex; align-items: center; gap: 10px; }
+.iph .wm svg { height: 22px; width: auto; }
+.iph .wm b { font: 600 17px "Sora", sans-serif; letter-spacing: .2em; }
+.iph .wm span { font: 300 17px "Sora", sans-serif; letter-spacing: .2em; color: #D8CFB4; }
+.iph .ph-sec { display: grid; gap: 12px; }
+.iph .ph-h { display: flex; align-items: center; gap: 8px; padding: 0 20px; font: 600 22px "Sora", sans-serif; text-align: left; }
+.iph .ph-h svg.i { width: 21px; height: 21px; color: var(--a-muted); }
+.iph .ph-h svg.i.cv { width: 17px; height: 17px; stroke-width: 3; }
+.iph .ph-row { display: flex; gap: 14px; overflow-x: auto; padding: 0 20px; scrollbar-width: none; }
+.iph .ph-row::-webkit-scrollbar { display: none; }
+.iph .pc { flex: none; width: 150px; text-align: left; display: grid; gap: 8px; align-content: start; }
+.iph .pc .a { position: relative; aspect-ratio: 2/3; border-radius: 14px; overflow: hidden; box-shadow: inset 0 0 0 .5px rgba(255,255,255,.06); }
+.iph .pc .a .posterart { font-size: 1.15em; }
+.iph .pc b { font: 600 16px/1.22 "Sora", sans-serif; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.iph .pc small { color: var(--a-muted); font-size: 14.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; margin-top: -4px; }
+.iph .pc.cc { width: 290px; }
+.iph .pc.cc .a { aspect-ratio: 16/9; border-radius: 18px; }
+.iph .playc { position: absolute; inset: 0; margin: auto; width: 54px; height: 54px; border-radius: 50%; display: grid; place-items: center; z-index: 2;
+  background: linear-gradient(135deg, rgba(255,255,255,.26), rgba(255,255,255,.08)); backdrop-filter: blur(14px) saturate(1.6); -webkit-backdrop-filter: blur(14px) saturate(1.6);
+  box-shadow: inset 0 1px .5px rgba(255,255,255,.55), inset 0 0 0 .5px rgba(255,255,255,.25); }
+.iph .playc svg.i { width: 22px; height: 22px; }
+.iph .qps { position: absolute; top: 8px; left: 8px; display: grid; gap: 4px; justify-items: start; z-index: 2; }
+.iph .qp { font: 500 10px "IBM Plex Mono", monospace; letter-spacing: .06em; color: #fff; background: rgba(0,0,0,.62); box-shadow: inset 0 0 0 .5px rgba(255,255,255,.16); border-radius: 99px; padding: 2px 7px; }
+.iph .cc .qp { font-size: 11px; }
+.iph .qp.hi { background: rgba(255,255,255,.93); color: #000; box-shadow: none; }
+.iph .cnt { position: absolute; top: 7px; right: 7px; z-index: 2; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 11px; display: grid; place-items: center; background: var(--a-accent); color: #111; font: 700 11px -apple-system, var(--body); }
+.iph .cnt svg.i { width: 13px; height: 13px; stroke-width: 3; }
+.iph .pbar { position: absolute; left: 12px; right: 12px; bottom: 10px; height: 4px; border-radius: 2px; background: rgba(255,255,255,.3); z-index: 2; }
+.iph .pbar i { display: block; height: 100%; border-radius: 2px; background: var(--a-accent); }
+.iph .tabbar { right: 16px !important; }
+.iph .tabbar button span { font-size: 10.5px; font-weight: 600; }
+.iph .tabbar button.on { color: #fff; }
+.iph .segbar { position: absolute; left: 20px; right: 20px; bottom: 98px; z-index: 21; height: 50px; border-radius: 25px; display: flex; align-items: center; gap: 4px; padding: 5px; }
+.iph .segbar .lead { width: 48px; height: 40px; display: grid; place-items: center; color: #fff; flex: none; }
+.iph .segbar .lead svg.i { width: 21px; height: 21px; }
+.iph .segbar .dv { width: 1px; height: 24px; background: rgba(255,255,255,.18); flex: none; }
+.iph .pp { display: flex; gap: 2px; flex: 1; min-width: 0; }
+.iph .pp button { flex: 1 1 auto; height: 40px; border-radius: 20px; font-weight: 600; font-size: 14.5px; color: rgba(255,255,255,.86); white-space: nowrap; padding: 0 10px; transition: background .25s, color .25s; }
+.iph .pp button.on { background: #fff; color: #000; }
+.iph .libmenu { position: absolute; left: 20px; bottom: 156px; z-index: 22; width: 250px; border-radius: 22px; padding: 6px; display: grid; }
+.iph .libmenu button { display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 16px; font-size: 18px; text-align: left; }
+.iph .libmenu button .ck { width: 18px; color: #fff; }
+.iph .libmenu button:hover { background: rgba(255,255,255,.08); }
+.iph .chips { display: flex; gap: 10px; padding: 0 20px; }
+.iph .chips span { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 14px; border-radius: 18px; background: rgba(255,255,255,.1); font-weight: 600; font-size: 14px; }
+.iph .chips span.on { background: #fff; color: #000; }
+.iph .chips svg.i { width: 15px; height: 15px; }
+.iph .pgrid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px 12px; padding: 0 20px; }
+.iph .pgrid .pc { width: auto; }
+.iph .pgrid .pc b { font-size: 14px; }
+.iph .pgrid .pc small { font-size: 13px; }
+.iph .pgrid .qp { font-size: 8.5px; padding: 1px 5px; }
+.iph .ggrid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 20px; }
+.iph .gt { position: relative; aspect-ratio: 16/10; border-radius: 16px; overflow: hidden; text-align: left; }
+.iph .gt::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent 30%, rgba(0,0,0,.78)); }
+.iph .gt span { position: absolute; left: 12px; bottom: 10px; z-index: 2; font: 600 17px "Sora", sans-serif; }
+.iph .gt small { display: block; font: 500 11px "IBM Plex Mono", monospace; opacity: .7; }
+.iph .gt .posterart b, .iph .gt .posterart small { display: none; }
+.iph .wk { margin: 0 12px; border-radius: 30px; padding: 16px 10px; display: grid; gap: 16px; }
+.iph .wk .ph-head { padding: 0 6px 0 12px; }
+.iph .wk .ph-t { font-size: 22px; }
+.iph .wkrow { display: flex; align-items: center; gap: 2px; }
+.iph .wkarr { width: 34px; height: 34px; border-radius: 50%; background: rgba(255,255,255,.1); display: grid; place-items: center; flex: none; color: #fff; }
+.iph .wkarr svg.i { width: 15px; height: 15px; stroke-width: 3; }
+.iph .wkd { flex: 1; display: grid; justify-items: center; gap: 6px; }
+.iph .wkd small { font-size: 12px; font-weight: 600; color: var(--a-muted); }
+.iph .wkd b { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font: 600 18px "Sora", sans-serif; }
+.iph .wkd.on b { background: #fff; color: #000; }
+.iph .wkd i { font: 500 10px "IBM Plex Mono", monospace; font-style: normal; min-width: 22px; height: 18px; padding: 0 5px; border-radius: 9px; background: rgba(255,255,255,.12); display: grid; place-items: center; }
+.iph .wkd i.z { background: none; }
+.iph .scope { margin: 0 20px; display: inline-flex; padding: 4px; border-radius: 99px; justify-self: start; }
+.iph .scope .pp button { padding: 0 18px; }
+.iph .empty-day { padding: 0 20px; color: var(--a-muted); font-size: 15px; margin-top: -4px; }
+
+
 /* ---------- Setup flow (connect + sign in) ---------- */
 .ob { position: absolute; inset: 0; z-index: 60; background: #000; overflow-y: auto; scrollbar-width: none; }
 .ob::-webkit-scrollbar { display: none; }
@@ -508,6 +594,12 @@ const IC = {
   eye: '<path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
   eyeoff: '<path d="M3 3l18 18M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.2M6.6 6.6A17 17 0 0 0 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
   radar: '<path d="M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.6 5.6a9 9 0 0 0 0 12.8M18.4 5.6a9 9 0 0 1 0 12.8"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/>',
+  books: '<rect x="3" y="7" width="18" height="13" rx="2.5"/><path d="M5.5 4h13"/>',
+  sparkle: '<path d="M12 3c.6 4.6 2.4 6.4 7 7-4.6.6-6.4 2.4-7 7-.6-4.6-2.4-6.4-7-7 4.6-.6 6.4-2.4 7-7z" fill="currentColor" stroke-width="1.2"/><path d="M19 3.5v3M17.5 5h3"/>',
+  cal: '<rect x="3.5" y="5" width="17" height="15" rx="3"/><path d="M3.5 9.5h17M8 3v4M16 3v4"/><path d="M8 13h.01M12 13h.01M16 13h.01M8 16.5h.01M12 16.5h.01" stroke-width="2.6"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/><path d="m3 17.5 9 5 9-5" opacity=".55"/>',
+  playc: '<circle cx="12" cy="12" r="9" fill="currentColor" stroke="none"/><path d="M10 8.5v7l6-3.5z" fill="#0b0b0c" stroke="none"/>',
+  sort: '<path d="M7 4v16M3.5 16.5 7 20l3.5-3.5M17 20V4M13.5 7.5 17 4l3.5 3.5"/>',
   wifi: '<path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/><circle cx="12" cy="19" r="1" fill="currentColor"/>',
 };
 const ic = (n, extra = '') => `<svg class="i" viewBox="0 0 24 24" aria-hidden="true" ${extra}>${IC[n]}</svg>`;
@@ -553,8 +645,8 @@ const DEVICES = {
     points: ['Blanding av Plex og Silo: toppfelt med søk (Ctrl K) og sidepanel med Biblioteker / Oppdag / Mitt', 'Kort med kvalitetsmerker (4K, HDR, ATMOS), usett-tall og hover med spill/rediger/meny', 'Biblioteker med fanene Anbefalt / Bibliotek / Kategorier og størrelsesglider', 'Detaljside med plakat til venstre, farget bakgrunn og tabell for video, lyd og undertekster', 'Serveres av Skjold på samme adresse (port 7979)', 'Egen spiller: hls.js, scrubber med intro/rulletekst markert', 'Undertekst-editor med søk og erstatt', 'Admin: biblioteker, brukere, oppgaver, nøkler', 'Tastatur: mellomrom, piler, F, M, S (hopp over)'] },
   iphone: { label: 'iPhone', icon: 'phone', frame: 'phone ios', w: 393, h: 852, nav: 'bottom', fs: 14, gut: 16, os: 'ios',
     tech: ['SwiftUI', 'AVKit', 'iOS 17+', 'Liquid Glass (iOS 26)'], path: 'apps/apple/', title: 'iPhone',
-    status: 'Skrevet, men ikke kompilert ennå. Første bygg i Xcode kan trenge småfiks.',
-    points: ['Ny spiller: tittel og «S1 • E3 • Serie», AirPlay, bilde-i-bilde, runde knapper og gul tidslinje', 'Seriesider i artworkens farge med «Sesong 1 ⌄», hvit Spill av og runde knapper med tekst', 'Liquid Glass: flytende glass-tabbar som krymper når du scroller, egen søkeknapp', 'Glassknapper, glassmerker og glass-spillerkontroller', 'AVPlayerViewController med «Hopp over intro» som kontekstuell handling', 'Egen WebVTT-visning med forsinkelse ±0,1/±1 s', 'Nedlasting i bakgrunnen, seing synkes når du er på nett igjen', 'Lavere kvalitet automatisk på mobildata'] },
+    status: 'Bygges i GitHub Actions med Xcode 26 (iOS, tvOS og macOS). Nytt iPhone-oppsett: Plex-struktur med Silo-stil.',
+    points: ['Plex-struktur, Silo-stil: Hjem / Biblioteker / For deg / Kalender i en flytende glass-fanelinje', 'Store avrundede plakater med kvalitetspiller (4K, 1080P, HDR, ATMOS, EAC3)', '«Fortsett å se» som brede kort med glassknapp for avspilling', 'Glasskapsel over fanelinjen: Anbefalt / Bla gjennom / Kategorier, og bytte mellom Filmer og Serier', 'Kalender med ukestripe, antall episoder per dag og «Følger / Alle»', 'Skjold-merket, Sora-skrift og Skjold-gull', 'Spiller med AirPlay, bilde-i-bilde og forhåndsbilder på tidslinjen'] },
   ipad: { label: 'iPad', icon: 'tablet', frame: 'tablet', w: 1180, h: 820, nav: 'sidebar', fs: 14.5, gut: 28, os: 'ios',
     tech: ['SwiftUI', 'sidebarAdaptable', 'AVKit', 'Liquid Glass (iPadOS 26)'], path: 'apps/apple/', title: 'iPad',
     status: 'Samme kode som iPhone. Ikke kompilert ennå.',
@@ -625,6 +717,7 @@ const padL = (d) => d.gut + (d.nav === 'sidebar' && isLG(d) ? sidebarW(d) + 10 :
 /* ---------- Navigation chrome ---------- */
 const NAV = [['home', 'Hjem', 'home'], ['movies', 'Filmer', 'film'], ['shows', 'Serier', 'tv'], ['search', 'Søk', 'search'], ['downloads', 'Nedlastinger', 'down'], ['settings', 'Innstillinger', 'gear']];
 function navFor(d) {
+  if (isPh(d)) return phNav(d);
   let items = NAV.filter(([k]) => !(d.tv && k === 'downloads'));
   const active = st.screen === 'detail' || st.screen === 'identify' ? 'shows' : st.screen;
   if (d.nav === 'webshell') {
@@ -675,6 +768,140 @@ function wrap(d, inner, { flush = false } = {}) {
   return `<div class="scroll" style="left:${left}px;${d.nav === 'webshell' ? 'top:60px;' : ''}"><div style="padding:${flush ? 0 : contentStart(d)}px 0 ${bottomPad(d)}px">${inner}</div></div>`;
 }
 const gut = (d, html, extra = '') => `<div style="padding:0 ${d.gut}px 0 ${padL(d)}px;${extra}">${html}</div>`;
+
+
+/* ---------- iPhone: Plex-struktur med Silo-stil (apps/apple/Shared/Screens/PhoneScreens.swift) ---------- */
+const isPh = (d) => d.os === 'ios' && d.w < 500;
+const PH_NAV = [['home', 'Hjem', 'home'], ['libraries', 'Biblioteker', 'books'], ['foryou', 'For deg', 'sparkle'], ['calendar', 'Kalender', 'cal']];
+const PH_SCREENS = [['connect', 'Oppsett'], ['login', 'Logg inn'], ['home', 'Hjem'], ['libraries', 'Biblioteker'], ['foryou', 'For deg'], ['calendar', 'Kalender'], ['detail', 'Serie'], ['player', 'Spiller'], ['search', 'Søk'], ['settings', 'Innstillinger']];
+const AUD = ['ATMOS', 'EAC3', 'AAC', 'AC3', 'TRUEHD', 'DTS', 'EAC3', 'AAC', 'ATMOS', 'AC3'];
+const qbadges = (it) => {
+  const v = (it.badges || []).map((b) => b.toUpperCase().replace('1080P', '1080P').replace('DOLBY VISION', 'DOLBY VISION'));
+  const res = v.find((b) => b === '4K' || b === '1080P') || '1080P';
+  const hdr = v.find((b) => b === 'HDR' || b === 'DOLBY VISION');
+  return [res, hdr, AUD[(it.h || 0) % AUD.length]].filter(Boolean);
+};
+const brandMark = (h = 22) => `<svg viewBox="0 0 169.12 117.65" style="height:${h}px;width:auto" aria-hidden="true">${[[0, 58.82, 0], [36.76, 88.24, 0], [73.53, 117.65, 1], [110.29, 88.24, 0], [147.06, 58.82, 0]].map(([x, hh, g]) => `<rect x="${x}" y="0" width="22.06" height="${hh}" rx="11.03" fill="${g ? '#D9A441' : '#F2F2EE'}"/>`).join('')}</svg>`;
+const wordmark = () => `<div class="wm" aria-label="Skjold Media">${brandMark(22)}<b>SKJOLD</b><span>MEDIA</span></div>`;
+function phHead(lead) {
+  return `<div class="ph-head"><div class="lead">${lead}</div><button class="ico" data-nav="search" aria-label="Søk">${ic('search')}</button><button class="ico" data-act="noop" aria-label="AirPlay">${ic('airplay')}</button><button class="ph-av" data-nav="settings" aria-label="Profil">S</button></div>`;
+}
+const phTitle = (t, sub) => `<div class="ph-t">${t}</div>${sub ? `<div class="ph-sub">${sub}</div>` : ''}`;
+function phCard(it, o = {}) {
+  const pills = [...(o.lead ? [`<span class="qp hi">${o.lead}</span>`] : []), ...qbadges(it).map((b) => `<span class="qp">${b}</span>`)].join('');
+  const corner = o.played ? `<span class="cnt">${ic('check')}</span>` : it.eps && !o.ep ? `<span class="cnt">${it.id === 's1' ? 3 : it.seasons * 4}</span>` : '';
+  const sub = o.sub || (it.eps ? `${it.y} – nå` : it.y);
+  return `<button class="pc" data-open="${it.id}"><div class="a">${art(it, 'poster', 1)}<div class="qps">${pills}</div>${corner}${o.p ? `<div class="pbar"><i style="width:${o.p * 100}%"></i></div>` : ''}</div><b>${o.title || it.t}</b><small>${sub}</small></button>`;
+}
+function phCont(it, p, sub) {
+  return `<button class="pc cc" data-play="${it.id}"><div class="a">${art(it, 'thumb')}<div class="qps">${qbadges(it).map((b) => `<span class="qp">${b}</span>`).join('')}</div><span class="playc">${ic('play')}</span><div class="pbar"><i style="width:${p * 100}%"></i></div></div><b>${it.t}</b><small>${sub}</small></button>`;
+}
+function phRow(title, cards, o = {}) {
+  const head = `${o.icon ? ic(o.icon) : ''}${title}${o.more ? ic('back', 'class="i cv" style="transform:scaleX(-1)"') : ''}`;
+  return `<section class="ph-sec">${o.more ? `<button class="ph-h" data-nav="${o.more}">${head}</button>` : `<h3 class="ph-h" style="margin:0">${head}</h3>`}<div class="ph-row">${cards}</div></section>`;
+}
+function phWrap(d, inner, bottom = 110) {
+  return `<div class="scroll"><div class="ph" style="padding:${contentStart(d) + 4}px 0 ${bottom}px">${inner}</div></div>`;
+}
+function phSeg(options, cur, key, lead) {
+  return `<div class="segbar glass">${lead}<span class="dv"></span><div class="pp">${options.map(([k, l]) => `<button data-${key}="${k}" class="${cur === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
+}
+const EPT = ['Tidevann', 'Mørketid', 'Fjellstua', 'Siste ferge', 'Lysbrytning', 'Nordavind', 'Under isen'];
+const RESUME = () => [[S, .42, 'S1 · E3 · Under overflaten'], [M[1], .7, '31 min igjen'], [M[6], .15, '1 t 51 min igjen']];
+
+function phHome(d) {
+  const rows = [
+    phRow('Fortsett å se', RESUME().map(([it, p, sub]) => phCont(it, p, sub)).join(''), { icon: 'playc' }),
+    phRow('Nylig lagt til – serier', [S, S2, S3].map((it) => phCard(it)).join(''), { more: 'libraries' }),
+    phRow('Nylig lagt til – filmer', M.map((it) => phCard(it, { played: it.id === 'm4' })).join(''), { more: 'libraries' }),
+    phRow('Fordi du så Vinterhavn', [S2, M[1], S3, M[6], M[4], M[2]].map((it) => phCard(it)).join('')),
+    phRow('Høyest vurdert', [S, M[3], M[0], S2, M[6]].map((it) => phCard(it)).join('')),
+  ];
+  return phWrap(d, phHead(wordmark()) + rows.join(''));
+}
+
+function phLib(d) {
+  const kind = st.pkind || 'shows', mode = st.pmode || 'rec';
+  const shows = kind === 'shows';
+  const items = shows ? [S, S2, S3] : M;
+  let body = '';
+  if (mode === 'rec') {
+    const resume = shows ? [[S, .42, 'S1 · E3 · Under overflaten']] : [[M[1], .7, '31 min igjen'], [M[6], .15, '1 t 51 min igjen']];
+    body = [
+      phRow('Fortsett å se', resume.map(([it, p, sub]) => phCont(it, p, sub)).join(''), { icon: 'playc' }),
+      phRow('Nylig lagt til', (shows ? [S3, S2, S] : [M[4], M[0], M[1], M[6], M[2]]).map((it) => phCard(it)).join(''), { more: 'libraries' }),
+      shows ? phRow('Nylig sendte episoder', [[S, 3], [S2, 6], [S3, 2], [S, 2]].map(([it, e]) => phCard(it, { ep: true, sub: `S1 · E${e} · ${it === S ? S.eps[e - 1].t : EPT[e]}`, lead: e === 1 ? 'Premiere' : null })).join('')) : '',
+      phRow('Høyest vurdert', [...items].sort((a, b) => b.r - a.r).map((it) => phCard(it)).join('')),
+      phRow(shows ? 'Krim' : 'Drama', (shows ? [S, S3, S2] : [M[0], M[6], M[1]]).map((it) => phCard(it)).join(''), { more: 'libraries' }),
+      phRow(shows ? 'Mysterie' : 'Thriller', (shows ? [S2, S] : [M[1], M[4], M[2]]).map((it) => phCard(it)).join(''), { more: 'libraries' }),
+    ].join('');
+  } else if (mode === 'browse') {
+    const all = shows ? [S, S2, S3, S, S2, S3, S, S2, S3] : [...M, ...M.slice(0, 5)];
+    body = `<div class="chips"><span>${ic('sort')} Tittel</span><span>${ic('eyeoff')} Usett</span></div><div class="pgrid">${all.map((it, i) => phCard(it, { played: !shows && i === 3 })).join('')}</div>`;
+  } else {
+    const g = shows ? [['Krim', 31, 215], ['Drama', 44, 175], ['Mysterie', 12, 40], ['Dokumentar', 9, 190], ['Komedie', 14, 280], ['Historisk', 6, 18]]
+      : [['Drama', 120, 205], ['Thriller', 64, 12], ['Eventyr', 38, 160], ['Dokumentar', 51, 190], ['Sci-fi', 29, 230], ['Komedie', 73, 280]];
+    body = `<div class="ggrid">${g.map(([n, c, h]) => `<button class="gt" data-pmode="browse">${art({ t: '', y: '', h }, 'thumb')}<span>${n}<small>${c}</small></span></button>`).join('')}</div>`;
+  }
+  const lead = `<button class="lead" data-act="pmenu" aria-label="Bytt bibliotek">${ic(shows ? 'tv' : 'film')}</button>`;
+  const menu = st.pmenu ? `<div class="libmenu glass menu">${[['movies', 'Filmer', 'film'], ['shows', 'Serier', 'tv']].map(([k, l, i]) => `<button data-pkind="${k}"><span class="ck">${kind === k ? ic('check') : ''}</span>${ic(i)} ${l}</button>`).join('')}</div>` : '';
+  return phWrap(d, phHead(phTitle(shows ? 'Serier' : 'Filmer', shows ? '86 serier' : '412 filmer')) + body, 170)
+    + phSeg([['rec', 'Anbefalt'], ['browse', 'Bla gjennom'], ['cat', 'Kategorier']], mode, 'pmode', lead) + menu;
+}
+
+function phForYou(d) {
+  const mode = st.fmode || 'fy';
+  let body;
+  if (mode === 'fy') {
+    body = [
+      phRow('Høyt vurdert i biblioteket ditt', [S, M[3], M[0], S2, M[6], M[1]].map((it) => phCard(it)).join('')),
+      phRow('Nylig lagt til', [M[4], S3, M[0], S2, M[1]].map((it) => phCard(it)).join('')),
+      phRow('Fordi du så Vinterhavn', [S2, M[1], S3, M[6]].map((it) => phCard(it)).join('')),
+      phRow('Mer krim og drama', [M[6], S, M[0], M[1]].map((it) => phCard(it)).join('')),
+    ].join('');
+  } else {
+    const list = mode === 'fav' ? [S, M[0], M[3], S3] : [M[4], M[2], S2, M[5], S3, M[6]];
+    body = `<div class="pgrid">${list.map((it) => phCard(it)).join('')}</div>`;
+  }
+  return phWrap(d, phHead(phTitle(mode === 'fy' ? 'Anbefalinger' : mode === 'fav' ? 'Favoritter' : 'Usett')) + body, 170)
+    + phSeg([['fy', 'For deg'], ['fav', 'Favoritter'], ['un', 'Usett']], mode, 'fmode', `<span class="lead">${ic('layers')}</span>`);
+}
+
+const CAL_BASE = new Date(2026, 10, 23); // mandag 23. november 2026
+function calWeek() { const w = st.cweek || 0; return [...Array(7)].map((_, i) => new Date(CAL_BASE.getFullYear(), CAL_BASE.getMonth(), CAL_BASE.getDate() + w * 7 + i)); }
+function calItems(date) {
+  const seed = (date.getDate() * 7 + date.getMonth() * 3) % 11;
+  const n = [3, 2, 1, 0, 2, 1, 1, 0, 3, 2, 1][seed];
+  const pool = st.cscope === 'mine' ? [S, S2] : [S, S2, S3];
+  return [...Array(st.cscope === 'mine' ? Math.min(n, 2) : n)].map((_, i) => {
+    const it = pool[(seed + i) % pool.length];
+    const e = ((date.getDate() + i * 3) % 7) + 1;
+    return { it, e, t: it === S && S.eps[e - 1] ? S.eps[e - 1].t : EPT[(e + i) % EPT.length] };
+  });
+}
+const nbDay = new Intl.DateTimeFormat('nb-NO', { weekday: 'long', day: 'numeric', month: 'long' });
+const nbMonth = new Intl.DateTimeFormat('nb-NO', { month: 'long', year: 'numeric' });
+const cap1 = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+function phCal(d) {
+  const days = calWeek();
+  const sel = st.cday ?? 6;
+  const wd = ['Man', 'Tir', 'Ons', 'Tor', 'Fre', 'Lør', 'Søn'];
+  const strip = days.map((dt, i) => { const c = calItems(dt).length; return `<button class="wkd ${i === sel ? 'on' : ''}" data-cday="${i}"><small>${wd[i]}</small><b>${dt.getDate()}</b><i class="${c ? '' : 'z'}">${c || ''}</i></button>`; }).join('');
+  const card = `<div class="wk glass">${phHead(`<div class="ph-t">${cap1(nbMonth.format(days[sel]))}</div>`)}<div class="wkrow"><button class="wkarr" data-cwk="-1" aria-label="Forrige uke">${ic('back')}</button>${strip}<button class="wkarr" data-cwk="1" aria-label="Neste uke">${ic('back', 'style="transform:scaleX(-1)"')}</button></div></div>`;
+  const scope = `<div class="scope glass"><div class="pp">${[['mine', 'Følger'], ['all', 'Alle']].map(([k, l]) => `<button data-cscope="${k}" class="${(st.cscope || 'all') === k ? 'on' : ''}">${l}</button>`).join('')}</div></div>`;
+  const sections = days.map((dt, i) => {
+    const list = calItems(dt);
+    const title = cap1(nbDay.format(dt));
+    if (!list.length) return i === sel ? `<section class="ph-sec" id="cal-${i}"><h3 class="ph-h" style="margin:0">${title}</h3><div class="empty-day">Ingen episoder denne dagen.</div></section>` : '';
+    return `<div id="cal-${i}">${phRow(title, list.map(({ it, e, t }) => phCard(it, { ep: true, lead: e === 1 ? 'Premiere' : null, sub: `S1 · E${e} · ${t}` })).join(''))}</div>`;
+  }).join('');
+  return phWrap(d, card + scope + sections);
+}
+
+function phNav(d) {
+  const active = ['detail', 'identify'].includes(st.screen) ? (st.phTab || 'home') : st.screen;
+  return `<div class="tabbar glass">${PH_NAV.map(([k, l, i]) => `<button data-nav="${k}" class="${active === k ? 'on' : ''}">${ic(i)}<span>${l}</span></button>`).join('')}</div>`;
+}
 
 /* ---------- Screens ---------- */
 function home(d) {
@@ -974,6 +1201,15 @@ function iosPlayer(d) {
 }
 
 function screenView(d) {
+  if (isPh(d)) {
+    switch (st.screen) {
+      case 'home': return phHome(d);
+      case 'libraries': case 'movies': case 'shows': return phLib(d);
+      case 'foryou': return phForYou(d);
+      case 'calendar': return phCal(d);
+      case 'player': return phHome(d) + player(d);
+    }
+  }
   switch (st.screen) {
     case 'connect': return connectScreen(d);
     case 'login': return loginScreen(d);
@@ -996,7 +1232,7 @@ function frame(d) {
   const sb = d.frame.startsWith('phone') && st.screen !== 'player'
     ? `<div class="statusbar ${d.os === 'android' ? 'android' : ''}"><span>19:41</span><span class="icons"><svg viewBox="0 0 24 24" fill="currentColor"><rect x="2" y="14" width="4" height="6" rx="1"/><rect x="8" y="10" width="4" height="10" rx="1"/><rect x="14" y="6" width="4" height="14" rx="1"/></svg><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M2 9a15 15 0 0 1 20 0M5.5 12.5a10 10 0 0 1 13 0M9 16a5 5 0 0 1 6 0"/></svg><svg viewBox="0 0 28 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="1.5" y="6" width="22" height="12" rx="3.5"/><rect x="3.5" y="8" width="16" height="8" rx="2" fill="currentColor" stroke="none"/><path d="M25.5 10v4"/></svg></span></div>` : '';
   const fade = d.frame.startsWith('phone') && !['player', 'connect', 'login'].includes(st.screen) ? '<div class="edgefade"></div>' : '';
-  const app = `<div class="app ${d.os === 'android' ? 'android' : ''} ${isLG(d) ? 'lg ' + d.os : ''} ${d.tv ? 'tv-focus' : ''}" style="font-size:${d.fs}px">${screenView(d)}${['player', 'connect', 'login'].includes(st.screen) ? '' : navFor(d)}${fade}${sb}</div>`;
+  const app = `<div class="app ${isPh(d) ? 'iph' : ''} ${d.os === 'android' ? 'android' : ''} ${isLG(d) ? 'lg ' + d.os : ''} ${d.tv ? 'tv-focus' : ''}" style="font-size:${d.fs}px">${screenView(d)}${['player', 'connect', 'login'].includes(st.screen) ? '' : navFor(d)}${fade}${sb}</div>`;
   if (d.frame.startsWith('window')) {
     const bar = d.frame.includes('web')
       ? `<div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i><span class="url">skjold.local:7979</span></div>`
@@ -1037,8 +1273,9 @@ function render() {
 function renderChrome() {
   const d = DEVICES[st.dev];
   document.getElementById('devices').innerHTML = Object.entries(DEVICES).map(([k, v]) => `<button aria-pressed="${k === st.dev}" data-dev="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[v.icon]}</svg>${v.label}</button>`).join('');
-  const cur = st.screen === 'movies' || st.screen === 'shows' ? 'home' : st.screen;
-  document.getElementById('screens').innerHTML = SCREENS.map(([k, l]) => `<button aria-pressed="${k === cur}" data-go="${k}">${l}</button>`).join('');
+  const list = isPh(d) ? PH_SCREENS : SCREENS;
+  const cur = isPh(d) ? (st.screen === 'movies' || st.screen === 'shows' ? 'libraries' : st.screen) : st.screen === 'movies' || st.screen === 'shows' ? 'home' : st.screen;
+  document.getElementById('screens').innerHTML = list.map(([k, l]) => `<button aria-pressed="${k === cur}" data-go="${k}">${l}</button>`).join('');
   document.getElementById('hint').innerHTML = d.tv
     ? 'Bruk <kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> og <kbd>Enter</kbd> for å styre som med en fjernkontroll, eller klikk direkte.'
     : st.screen === 'connect' ? 'Trykk Fortsett med tomt felt for å se feilmeldingen. Avanserte valg viser protokoll og port.'
@@ -1112,6 +1349,18 @@ scaler.addEventListener('click', (e) => {
   if (!el) { if (st.menu) { st.menu = false; render(); } return; }
   const ds = el.dataset;
   if (DEVICES[st.dev].tv) { const i = focusables().indexOf(el); if (i >= 0) focusIdx = i; }
+  if (ds.pmode) { st.pmode = ds.pmode; st.pmenu = false; return render(); }
+  if (ds.pkind) { st.pkind = ds.pkind; st.pmenu = false; return render(); }
+  if (ds.fmode) { st.fmode = ds.fmode; return render(); }
+  if (ds.cscope) { st.cscope = ds.cscope; st._keepScroll = true; return render(); }
+  if (ds.cwk) { st.cweek = (st.cweek || 0) + +ds.cwk; st.cday = 0; return render(); }
+  if (ds.cday !== undefined) {
+    st.cday = +ds.cday; st._keepScroll = true; render();
+    const sc = scaler.querySelector('.scroll'), el = scaler.querySelector('#cal-' + ds.cday);
+    if (sc && el) sc.scrollTo({ top: Math.max(0, el.offsetTop - 70), behavior: 'smooth' });
+    return;
+  }
+  if (ds.nav && isPh(DEVICES[st.dev])) { if (PH_NAV.some(([k]) => k === ds.nav)) st.phTab = ds.nav; st.pmenu = false; return go(ds.nav); }
   if (ds.nav) { const map = { foryou: 'home', genres: 'movies', favorites: 'movies' }; if (ds.nav === 'genres') st.wtab = 'cat'; if (ds.nav === 'favorites') st.wtab = 'lib'; return go(map[ds.nav] || ds.nav); }
   if (ds.open) { st.item = ds.open; return go(byId(ds.open).eps ? 'detail' : 'detail'); }
   if (ds.play) return go('player');
@@ -1125,6 +1374,7 @@ scaler.addEventListener('click', (e) => {
   if (ds.seek !== undefined) { const r = el.getBoundingClientRect(); st.t = Math.max(0, Math.min(st.dur - 1, (e.clientX - r.left) / r.width * st.dur)); st.countdown = 10; return render(); }
   switch (ds.act) {
     case 'menu': st.menu = !st.menu; st._keepScroll = true; return render();
+    case 'pmenu': st.pmenu = !st.pmenu; st._keepScroll = true; return render();
     case 'identify': return go('identify');
     case 'closeSheet': return go('detail');
     case 'closePlayer': return go('detail');
@@ -1154,7 +1404,7 @@ scaler.addEventListener('click', (e) => {
 });
 document.addEventListener('click', (e) => {
   const dev = e.target.closest('[data-dev]');
-  if (dev) { st.dev = dev.dataset.dev; try { localStorage.setItem('skjold-dev', st.dev); } catch {} focusIdx = 0; st.menu = false; return render(); }
+  if (dev) { st.dev = dev.dataset.dev; if (!isPh(DEVICES[st.dev]) && ['libraries', 'foryou', 'calendar'].includes(st.screen)) st.screen = 'home'; try { localStorage.setItem('skjold-dev', st.dev); } catch {} focusIdx = 0; st.menu = false; return render(); }
   const g = e.target.closest('[data-go]');
   if (g) { if (g.dataset.go === 'detail') st.item = 's1'; return go(g.dataset.go); }
   const j = e.target.closest('[data-jump]');
@@ -1188,7 +1438,7 @@ scaler.addEventListener('keydown', (e) => {
 });
 let lastY = 0;
 scaler.addEventListener('scroll', (e) => {
-  const app = scaler.querySelector('.app.lg');
+  const app = scaler.querySelector('.app.lg:not(.iph)');
   if (!app || !e.target.classList || !e.target.classList.contains('scroll')) return;
   const y = e.target.scrollTop;
   if (y > lastY + 4 && y > 80) app.classList.add('mini');

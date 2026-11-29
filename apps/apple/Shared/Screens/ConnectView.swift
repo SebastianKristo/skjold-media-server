@@ -16,7 +16,7 @@ struct ConnectView: View {
 
     var body: some View {
         OnboardingScaffold {
-            SkjoldWordmark()
+            BrandWordmark(height: 30)
                 .padding(.top, 8)
         } bottom: {
             VStack(alignment: .leading, spacing: 18) {

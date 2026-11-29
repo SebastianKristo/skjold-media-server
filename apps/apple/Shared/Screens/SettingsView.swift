@@ -10,6 +10,7 @@ struct SettingsView: View {
     @State private var confirmLogout = false
     @State private var confirmDeleteDownloads = false
     @State private var showPasswordSheet = false
+    @State private var showLinkDevice = false
     @State private var imageCacheSize: Int64 = 0
 
     var body: some View {
@@ -29,6 +30,9 @@ struct SettingsView: View {
         .sheet(isPresented: $showPasswordSheet) {
             NavigationStack { ChangePasswordView() }
                 .tint(Theme.accent)
+        }
+        .sheet(isPresented: $showLinkDevice) {
+            LinkDeviceSheet()
         }
         .confirmationDialog("Logge ut av \(model.serverInfo?.name ?? "serveren")?", isPresented: $confirmLogout, titleVisibility: .visible) {
             Button("Logg ut", role: .destructive) { Task { await model.logout() } }
@@ -115,7 +119,7 @@ struct SettingsView: View {
     #endif
 
     private var accountSection: some View {
-        Section("Konto") {
+        Section {
             LabeledContent("Bruker", value: model.user?.username ?? "–")
             if model.isAdmin {
                 LabeledContent("Rolle", value: "Administrator")
@@ -123,12 +127,21 @@ struct SettingsView: View {
             #if !os(tvOS)
             Button("Endre passord …") { showPasswordSheet = true }
             #endif
+            Button {
+                showLinkDevice = true
+            } label: {
+                Label("Koble til en enhet …", systemImage: "qrcode.viewfinder")
+            }
             NavigationLink {
                 DevicesView()
             } label: {
                 Text("Påloggede enheter")
             }
             Button("Logg ut", role: .destructive) { confirmLogout = true }
+        } header: {
+            Text("Konto")
+        } footer: {
+            Text("«Koble til en enhet» logger inn en TV, telefon eller nettleser som viser en kode – uten å skrive passord der.")
         }
     }
 

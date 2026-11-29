@@ -16,7 +16,10 @@ struct RootView: View {
             .tint(Theme.accent)
             .preferredColorScheme(colorScheme)
             .task { await model.bootstrap() }
+            // skjold://link?code=… («Koble til en enhet») and skjold://auth?code=… (browser sign-in).
+            .onOpenURL { model.handleOpenURL($0) }
             #if os(macOS)
+            .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
             .frame(minWidth: 900, minHeight: 600)
             .onChange(of: model.pendingPlayRequest) { _, request in
                 guard let request else { return }
@@ -38,6 +41,10 @@ struct RootView: View {
             NavigationStack { LoginView() }
         case .ready:
             MainView()
+                .sheet(item: Binding(get: { model.linkRequest }, set: { model.linkRequest = $0 })) { request in
+                    LinkDeviceSheet(initialCode: request.code)
+                        .environment(model)
+                }
         }
     }
 

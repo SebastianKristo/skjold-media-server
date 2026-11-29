@@ -57,5 +57,8 @@ dependencies {
     implementation(libs.androidx.lifecycle.viewmodel.compose)
     implementation(libs.androidx.navigation.compose)
     implementation(libs.coil.compose)
+    // Passkey / Skjold-ID sign-in through Chrome Custom Tabs, QR scanning for «Koble til en enhet».
+    implementation(libs.androidx.browser)
+    implementation(libs.play.services.code.scanner)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

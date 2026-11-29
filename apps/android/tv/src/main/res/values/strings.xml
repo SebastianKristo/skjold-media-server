@@ -98,4 +98,19 @@
     <string name="starts_in">Starter om %1$d s</string>
     <string name="play_now">Spill nå</string>
     <string name="watch_credits">Se rulletekst</string>
+
+    <string name="login_with_code">Logg inn med kode</string>
+    <string name="login_with_password">Logg inn med passord</string>
+    <string name="code_login_title">Logg inn med kode</string>
+    <string name="code_login_subtitle">Åpne %1$s på telefonen eller datamaskinen der du er logget inn, eller skann koden med kameraet.</string>
+    <string name="your_code">Koden din</string>
+    <string name="code_expires_in">Utløper om %1$s</string>
+    <string name="code_fetching">Henter kode …</string>
+    <string name="code_waiting">Venter på godkjenning …</string>
+    <string name="code_approved">Godkjent – logger inn …</string>
+    <string name="code_expired">Koden er utløpt. Lag en ny kode.</string>
+    <string name="code_denied">Innloggingen ble avvist på den andre enheten.</string>
+    <string name="new_code">Lag ny kode</string>
+    <string name="qr_code_description">QR-kode for innlogging</string>
+    <string name="forgot_password">Glemt passordet? Spør administratoren av serveren.</string>
 </resources>

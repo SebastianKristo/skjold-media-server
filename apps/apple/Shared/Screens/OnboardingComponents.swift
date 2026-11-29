@@ -115,14 +115,13 @@ struct SkjoldWordmark: View {
     }
 }
 
-/// Small rounded "app icon" used in the server chip.
+/// Small rounded "app icon" used in the server chip: the five-bar Skjold mark on the brand card colour.
 struct SkjoldAppIcon: View {
     var size: CGFloat = 28
     var body: some View {
         RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-            .fill(LinearGradient(colors: [Color(red: 0.10, green: 0.18, blue: 0.58), Color(red: 0.05, green: 0.05, blue: 0.12)],
-                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-            .overlay { SkjoldMark(size: size * 0.78) }
+            .fill(Brand.card)
+            .overlay { BrandMark(height: size * 0.42) }
             .overlay {
                 RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
                     .stroke(Color.white.opacity(0.18), lineWidth: 0.5)

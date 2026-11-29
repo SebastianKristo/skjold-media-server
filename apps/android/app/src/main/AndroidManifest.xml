@@ -5,6 +5,13 @@
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Lets CustomTabsIntent find a browser that supports Custom Tabs (Android 11+ package visibility). -->
+    <queries>
+        <intent>
+            <action android:name="android.support.customtabs.action.CustomTabsService" />
+        </intent>
+    </queries>
+
     <application
         android:name=".SkjoldPhoneApp"
         android:allowBackup="true"
@@ -16,6 +23,11 @@
         android:theme="@style/Theme.Skjold"
         android:usesCleartextTraffic="true">
 
+        <!-- Google code scanner («Koble til en enhet»): download the scanner module at install time. -->
+        <meta-data
+            android:name="com.google.mlkit.vision.DEPENDENCIES"
+            android:value="barcode_ui" />
+
         <activity
             android:name=".MainActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|navigation|uiMode|density"
@@ -25,6 +37,14 @@
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- skjold://auth?code=… (passkey / Skjold-ID via Custom Tab) and skjold://link?code=… -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="skjold" android:host="auth" />
+                <data android:scheme="skjold" android:host="link" />
             </intent-filter>
         </activity>
     </application>

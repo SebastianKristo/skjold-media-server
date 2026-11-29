@@ -193,6 +193,8 @@ fun SettingsScreen(navigator: Navigator) {
                     Divider()
                     ActionRow(stringResource(R.string.change_password)) { showPassword = true }
                     Divider()
+                    ActionRow(stringResource(R.string.link_device)) { navigator.linkDevice() }
+                    Divider()
                     ActionRow(stringResource(R.string.devices)) { showDevices = true }
                     Divider()
                     ActionRow(stringResource(R.string.log_out), destructive = true) { confirmLogout = true }

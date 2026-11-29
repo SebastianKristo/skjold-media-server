@@ -13,7 +13,58 @@ data class SystemInfo(
     val remoteUrl: String? = null,
     /** The request reached the server via Cloudflare/internet → treat like mobile data. */
     val isRemote: Boolean = false,
+    /** Passwordless sign-in methods (API v2). Defaults to "nothing" on older servers. */
+    val auth: AuthMethods = AuthMethods(),
 )
+
+@Serializable
+data class AuthMethods(
+    val passkeys: Boolean = false,
+    val deviceLogin: Boolean = false,
+    val skjoldId: SkjoldIdInfo = SkjoldIdInfo(),
+)
+
+@Serializable
+data class SkjoldIdInfo(
+    val enabled: Boolean = false,
+    val label: String = "",
+)
+
+// ---- «Logg inn med kode» / «Koble til en enhet» / browser exchange (docs/API.md «Innlogging uten passord»)
+
+@Serializable
+data class DeviceStartRequest(val deviceName: String, val deviceType: String)
+
+@Serializable
+data class DeviceStartResponse(
+    val code: String = "",
+    val displayCode: String = "",
+    val qrUrl: String = "",
+    val pollToken: String = "",
+    /** Seconds between polls. */
+    val interval: Double = 2.0,
+    /** ISO 8601 string or epoch (s/ms) – parsed by [no.skjold.core.auth.DeviceCode.parseExpiry]. */
+    val expiresAt: kotlinx.serialization.json.JsonElement? = null,
+)
+
+@Serializable
+data class DevicePollResponse(
+    val status: String = "pending", // pending | approved | denied | expired
+    val token: String? = null,
+    val user: User? = null,
+)
+
+@Serializable
+data class DeviceLinkInfo(
+    val code: String = "",
+    val deviceName: String = "",
+    val deviceType: String = "",
+    val createdAt: String? = null,
+    val ip: String? = null,
+)
+
+@Serializable
+data class ExchangeRequest(val code: String, val deviceName: String, val deviceType: String)
 
 @Serializable
 data class SetupRequest(

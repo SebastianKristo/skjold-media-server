@@ -4,7 +4,8 @@ Du trenger et betalt Apple Developer-medlemskap (developer.apple.com, 1190 kr/å
 
 ## Steg 1 – Opprett appen i App Store Connect (én gang)
 1. Gå til <https://developer.apple.com/account/resources/identifiers> → **+** → **App IDs** → **App**.
-   Bundle ID (Explicit): `no.<dittnavn>.skjold.app` (f.eks. `no.kristo.skjold.app`). Ingen ekstra capabilities trengs.
+   Bundle ID (Explicit): `no.kristo.skjold.media.app` (tvOS: `no.kristo.skjold.media.tv`, Mac: `no.kristo.skjold.media.mac`).
+   Ingen ekstra capabilities trengs (passkey/Skjold-innlogging går via nettleserflyten, ikke Associated Domains).
 2. Gå til <https://appstoreconnect.apple.com> → **Apper** → **+** → **Ny app**:
    plattform iOS, navn «Skjold» (eller et ledig navn), språk norsk bokmål, velg bundle-ID-en fra steg 1, SKU `skjold-ios`.
 
@@ -21,7 +22,8 @@ cd skjold-media-server/apps/apple && brew install xcodegen && xcodegen
 open Skjold.xcodeproj
 ```
 1. Velg prosjektet **Skjold** → fanen **Build Settings** → søk «SKJOLD_BUNDLE_PREFIX» og sett den til
-   prefikset ditt (f.eks. `no.kristo.skjold`). Eller rediger linjene øverst i `project.yml` og kjør `xcodegen` på nytt.
+   prefikset ditt (`no.kristo.skjold.media`, allerede satt i `project.yml` sammen med team-ID `23A28PYU2U`).
+   Eller rediger linjene øverst i `project.yml` og kjør `xcodegen` på nytt.
 2. Målet **SkjoldiOS** → **Signing & Capabilities** → huk av «Automatically manage signing» og velg teamet ditt.
 3. Velg «Any iOS Device (arm64)» øverst, så **Product → Archive**.
 4. I Organizer: **Distribute App → TestFlight & App Store → Distribute**.
@@ -36,11 +38,11 @@ Husk å øke **Build** (CURRENT_PROJECT_VERSION) for hver nye opplasting.
 2. GitHub-repoet → **Settings → Secrets and variables → Actions**:
    | Type | Navn | Verdi |
    |---|---|---|
-   | Secret | `APPLE_TEAM_ID` | Team-ID (10 tegn, developer.apple.com → Membership) |
+   | Secret | `APPLE_TEAM_ID` | Team-ID `23A28PYU2U` (developer.apple.com → Membership) |
    | Secret | `ASC_KEY_ID` | Key ID fra steg 1 |
    | Secret | `ASC_ISSUER_ID` | Issuer ID fra steg 1 |
    | Secret | `ASC_PRIVATE_KEY` | hele innholdet i `.p8`-filen |
-   | Variable | `SKJOLD_BUNDLE_PREFIX` | f.eks. `no.kristo.skjold` |
+   | Variable | `SKJOLD_BUNDLE_PREFIX` | `no.kristo.skjold.media` |
 3. **Actions → Apple apps → Run workflow**, huk av **«Last opp iOS-appen til TestFlight»** → **Run**.
    Byggnummeret settes automatisk, signering skjer automatisk med API-nøkkelen.
 

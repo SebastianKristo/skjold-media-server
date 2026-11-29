@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -45,6 +46,7 @@ import no.skjold.app.screens.detail.DetailScreen
 import no.skjold.app.screens.downloads.DownloadsScreen
 import no.skjold.app.screens.home.HomeScreen
 import no.skjold.app.screens.library.LibraryScreen
+import no.skjold.app.screens.link.LinkDeviceScreen
 import no.skjold.app.screens.person.PersonScreen
 import no.skjold.app.screens.player.PlayerScreen
 import no.skjold.app.screens.search.SearchScreen
@@ -67,10 +69,12 @@ object Routes {
     const val PERSON = "person/{id}"
     const val GENRE = "genre/{type}/{name}"
     const val PLAYER = "player/{id}?start={start}&offline={offline}"
+    const val LINK = "link?code={code}"
 
     fun detail(id: String) = "detail/${Uri.encode(id)}"
     fun person(id: String) = "person/${Uri.encode(id)}"
     fun genre(type: String, name: String) = "genre/${Uri.encode(type)}/${Uri.encode(name)}"
+    fun link(code: String?) = "link?code=${Uri.encode(code.orEmpty())}"
     fun player(id: String, start: Double? = null, offline: Boolean = false) =
         "player/${Uri.encode(id)}?start=${start ?: ""}&offline=$offline"
 
@@ -85,6 +89,8 @@ class Navigator(private val nav: NavHostController) {
     fun genre(type: String, name: String) = nav.navigate(Routes.genre(type, name))
     fun play(id: String, start: Double? = null, offline: Boolean = false) = nav.navigate(Routes.player(id, start, offline))
     fun settings() = nav.navigate(Routes.SETTINGS) { launchSingleTop = true }
+    /** «Koble til en enhet» (approve a device that shows «Logg inn med kode»). */
+    fun linkDevice(code: String? = null) = nav.navigate(Routes.link(code)) { launchSingleTop = true }
     fun downloads() = tab(Routes.DOWNLOADS)
 
     fun tab(route: String) = nav.navigate(route) {
@@ -144,6 +150,16 @@ fun SkjoldApp() {
 
     val backStack by nav.currentBackStackEntryAsState()
     val route = backStack?.destination?.route
+
+    // skjold://link?code=… → «Koble til en enhet» once signed in.
+    val pendingLink by graph.deepLinks.linkCode.collectAsStateWithLifecycle()
+    val sessionState by graph.session.state.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingLink, sessionState.isLoggedIn, route) {
+        if (pendingLink != null && sessionState.isLoggedIn && route != null && route !in Routes.fullscreen) {
+            val code = graph.deepLinks.consumeLinkCode()
+            navigator.linkDevice(code?.takeIf { it.isNotBlank() })
+        }
+    }
     var selectedTab by rememberSaveable { mutableStateOf(Routes.HOME) }
     LaunchedEffect(route) {
         if (route != null && tabs.any { it.route == route }) selectedTab = route
@@ -201,6 +217,18 @@ fun SkjoldApp() {
                 composable(Routes.SEARCH) { SearchScreen(navigator) }
                 composable(Routes.DOWNLOADS) { DownloadsScreen(navigator) }
                 composable(Routes.SETTINGS) { SettingsScreen(navigator) }
+                composable(
+                    Routes.LINK,
+                    arguments = listOf(
+                        navArgument("code") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                    ),
+                ) { entry ->
+                    LinkDeviceScreen(entry.arguments?.getString("code")?.takeIf { it.isNotBlank() }, navigator)
+                }
                 composable(
                     Routes.GENRE,
                     arguments = listOf(

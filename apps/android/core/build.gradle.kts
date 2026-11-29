@@ -35,4 +35,6 @@ dependencies {
     api(libs.androidx.work.runtime.ktx)
     api(libs.coil)
     api(libs.coil.network.okhttp)
+    // QR codes for «Logg inn med kode» (phone + TV).
+    implementation(libs.zxing.core)
 }

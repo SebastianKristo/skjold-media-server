@@ -1,11 +1,21 @@
 package no.skjold.core.repo
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import no.skjold.core.SkjoldGraph
+import no.skjold.core.api.userMessage
+import no.skjold.core.auth.DeviceCode
+import no.skjold.core.auth.DeviceLoginState
+import no.skjold.core.model.DeviceLinkInfo
+import no.skjold.core.model.DeviceStartRequest
+import no.skjold.core.model.ExchangeRequest
 import no.skjold.core.model.AuthResponse
 import no.skjold.core.model.ChangePasswordRequest
 import no.skjold.core.model.Device
@@ -31,6 +41,8 @@ import no.skjold.core.model.SubtitleTrack
 import no.skjold.core.model.SystemInfo
 import no.skjold.core.model.User
 import no.skjold.core.model.UserData
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import retrofit2.HttpException
 import java.io.IOException
 
 data class ItemsQuery(
@@ -118,6 +130,136 @@ class SkjoldRepository(private val graph: SkjoldGraph) {
         )
         session.setAuth(auth)
         return auth.user
+    }
+
+    // ---- passwordless sign-in (v2)
+
+    /**
+     * «Logg inn med kode» on this (new) device: starts a request, then polls every `interval` seconds until another
+     * device approves (→ the session is stored and [DeviceLoginState.SignedIn] emitted), denies or the code expires.
+     * Cancel the collector to stop polling.
+     */
+    fun deviceLogin(): Flow<DeviceLoginState> = flow {
+        emit(DeviceLoginState.Starting)
+        val start = try {
+            api.deviceStart(DeviceStartRequest(graph.deviceName, graph.deviceType))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: HttpException) {
+            emit(
+                DeviceLoginState.Failed(
+                    if (e.code() == 404) "Serveren støtter ikke innlogging med kode ennå. Logg inn med passord." else e.userMessage(),
+                ),
+            )
+            return@flow
+        } catch (e: Throwable) {
+            emit(DeviceLoginState.Failed(e.userMessage()))
+            return@flow
+        }
+        val expiresAt = DeviceCode.parseExpiry(start.expiresAt) ?: (System.currentTimeMillis() + 10 * 60_000L)
+        emit(
+            DeviceLoginState.Waiting(
+                code = start.code,
+                displayCode = start.displayCode.ifBlank { DeviceCode.display(start.code) },
+                qrUrl = start.qrUrl.ifBlank { start.code },
+                linkAddress = DeviceCode.linkAddress(start.qrUrl, session.current.serverUrl),
+                expiresAtMillis = expiresAt,
+            ),
+        )
+        val intervalMs = (start.interval.coerceAtLeast(1.0) * 1000).toLong()
+        var failures = 0
+        while (true) {
+            delay(intervalMs)
+            if (System.currentTimeMillis() >= expiresAt) {
+                emit(DeviceLoginState.Expired)
+                return@flow
+            }
+            val poll = try {
+                api.devicePoll(start.pollToken).also { failures = 0 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: HttpException) {
+                if (e.code() == 404 || e.code() == 410) {
+                    emit(DeviceLoginState.Expired)
+                    return@flow
+                }
+                failures++
+                if (failures >= 15) {
+                    emit(DeviceLoginState.Failed(e.userMessage()))
+                    return@flow
+                }
+                continue
+            } catch (e: Throwable) {
+                failures++
+                if (failures >= 15) {
+                    emit(DeviceLoginState.Failed(e.userMessage()))
+                    return@flow
+                }
+                continue
+            }
+            when (poll.status.lowercase()) {
+                "approved" -> {
+                    val token = poll.token
+                    if (token.isNullOrBlank()) {
+                        emit(DeviceLoginState.Failed("Serveren godkjente innloggingen, men sendte ingen nøkkel. Lag en ny kode."))
+                        return@flow
+                    }
+                    emit(DeviceLoginState.Approving)
+                    try {
+                        val user = poll.user ?: api.meWithToken("Bearer $token")
+                        session.setAuth(AuthResponse(token, user))
+                        emit(DeviceLoginState.SignedIn(user))
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Throwable) {
+                        emit(DeviceLoginState.Failed(e.userMessage()))
+                    }
+                    return@flow
+                }
+                "denied" -> {
+                    emit(DeviceLoginState.Denied)
+                    return@flow
+                }
+                "expired" -> {
+                    emit(DeviceLoginState.Expired)
+                    return@flow
+                }
+                else -> Unit // pending
+            }
+        }
+    }
+
+    /** Approving device: what is asking to sign in. */
+    suspend fun deviceLinkInfo(code: String): DeviceLinkInfo = api.deviceInfo(DeviceCode.normalize(code))
+
+    suspend fun approveDevice(code: String) {
+        val response = api.deviceApprove(DeviceCode.normalize(code))
+        if (!response.isSuccessful) throw HttpException(response)
+    }
+
+    suspend fun denyDevice(code: String) {
+        val response = api.deviceDeny(DeviceCode.normalize(code))
+        if (!response.isSuccessful) throw HttpException(response)
+    }
+
+    /** One-time code from the browser flow (`skjold://auth?code=…`) → session. */
+    suspend fun exchange(code: String): User {
+        val auth = api.exchange(ExchangeRequest(code, graph.deviceName, graph.deviceType))
+        session.setAuth(auth)
+        return auth.user
+    }
+
+    /** `<server>/auth/app?redirect=skjold://auth&deviceName=…&method=passkey|skjold` for a Custom Tab. */
+    fun webSignInUrl(method: String): String? {
+        val base = session.current.serverUrl?.toHttpUrlOrNull() ?: return null
+        return base.newBuilder()
+            .addPathSegments("auth/app")
+            .addQueryParameter("redirect", "skjold://auth")
+            .addQueryParameter("deviceName", graph.deviceName)
+            .addQueryParameter("deviceType", graph.deviceType)
+            .addQueryParameter("method", method)
+            .build()
+            .toString()
     }
 
     suspend fun logout() {

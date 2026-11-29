@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.QrCodeScanner
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -129,16 +130,25 @@ private fun HomeContent(home: HomeResponse, navigator: Navigator) {
                 item("row-$index") { Shelf(row.title, row.items, onClick = { navigator.detail(it.id) }) }
             }
         }
-        // Floating settings button over the hero.
-        GlassIconButton(
-            Icons.Rounded.Settings,
-            stringResource(R.string.settings),
-            onClick = { navigator.settings() },
-            modifier = Modifier
+        // Floating buttons over the hero: «Koble til en enhet» (scan a TV's QR code) + settings.
+        Row(
+            Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
                 .padding(top = 8.dp, end = Skj.gutter),
-        )
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            GlassIconButton(
+                Icons.Rounded.QrCodeScanner,
+                stringResource(R.string.link_device),
+                onClick = { navigator.linkDevice() },
+            )
+            GlassIconButton(
+                Icons.Rounded.Settings,
+                stringResource(R.string.settings),
+                onClick = { navigator.settings() },
+            )
+        }
     }
 }
 

@@ -1,5 +1,6 @@
 package no.skjold.app
 
+import android.content.Intent
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -12,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import no.skjold.app.nav.SkjoldApp
 import no.skjold.app.ui.theme.SkjoldTheme
+import no.skjold.core.Skjold
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -21,6 +23,8 @@ class MainActivity : ComponentActivity() {
         )
         super.onCreate(savedInstanceState)
         AppSettings.init(this)
+        // skjold://auth?code=… (Custom Tab sign-in) / skjold://link?code=… («Koble til en enhet»).
+        if (savedInstanceState == null) Skjold.graph.deepLinks.handle(intent?.data)
         setContent {
             val theme by AppSettings.theme.collectAsStateWithLifecycle()
             val systemDark = isSystemInDarkTheme()
@@ -42,5 +46,11 @@ class MainActivity : ComponentActivity() {
                 SkjoldApp()
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        Skjold.graph.deepLinks.handle(intent.data)
     }
 }

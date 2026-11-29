@@ -28,9 +28,9 @@ settings:
     CODE_SIGN_STYLE: Automatic
     # ── Fyll inn før TestFlight ──────────────────────────────────────────────
     # Team-ID: developer.apple.com → Membership → Team ID (10 tegn), eller velg i Xcode.
-    DEVELOPMENT_TEAM: ""
-    # Bundle-ID-prefiks: må være unikt for deg, f.eks. no.kristo.skjold → no.kristo.skjold.app
-    SKJOLD_BUNDLE_PREFIX: no.skjold
+    DEVELOPMENT_TEAM: "23A28PYU2U"
+    # Bundle-ID-prefiks: må være unikt for deg → no.kristo.skjold.media.app / .tv / .mac
+    SKJOLD_BUNDLE_PREFIX: no.kristo.skjold.media
     # ─────────────────────────────────────────────────────────────────────────
     ENABLE_USER_SCRIPT_SANDBOXING: YES
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
@@ -43,6 +43,10 @@ targets:
     sources:
       - path: Shared
       - path: Resources
+        excludes: ["Fonts/**"]
+      # Folder reference: the fonts end up in the bundle under Fonts/ (see UIAppFonts).
+      - path: Resources/Fonts
+        type: folder
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(SKJOLD_BUNDLE_PREFIX).app
@@ -81,6 +85,18 @@ targets:
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: Skjold kobler til medieserveren din på det lokale nettverket.
         NSBonjourServices: [_skjold._tcp]
+        NSCameraUsageDescription: Skjold bruker kameraet til å skanne QR-koden når du logger inn en annen enhet.
+        # skjold://auth?code=… (browser sign-in) and skjold://link?code=… («Koble til en enhet»).
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes: [skjold]
+        UIAppFonts:
+          - Fonts/sora_light.ttf
+          - Fonts/sora_regular.ttf
+          - Fonts/sora_semibold.ttf
+          - Fonts/plexmono_regular.ttf
+          - Fonts/plexmono_medium.ttf
     scheme: {}
 
   SkjoldTV:
@@ -89,6 +105,8 @@ targets:
     sources:
       - path: Shared
       - path: Resources/PrivacyInfo.xcprivacy
+      - path: Resources/Fonts
+        type: folder
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(SKJOLD_BUNDLE_PREFIX).tv
@@ -111,6 +129,12 @@ targets:
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: Skjold kobler til medieserveren din på det lokale nettverket.
         NSBonjourServices: [_skjold._tcp]
+        UIAppFonts:
+          - Fonts/sora_light.ttf
+          - Fonts/sora_regular.ttf
+          - Fonts/sora_semibold.ttf
+          - Fonts/plexmono_regular.ttf
+          - Fonts/plexmono_medium.ttf
     scheme: {}
 
   SkjoldMac:
@@ -119,6 +143,9 @@ targets:
     sources:
       - path: Shared
       - path: Resources
+        excludes: ["Fonts/**"]
+      - path: Resources/Fonts
+        type: folder
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(SKJOLD_BUNDLE_PREFIX).mac
@@ -146,4 +173,10 @@ targets:
           NSAllowsLocalNetworking: true
         NSLocalNetworkUsageDescription: Skjold kobler til medieserveren din på det lokale nettverket.
         NSBonjourServices: [_skjold._tcp]
+        # skjold://auth?code=… (browser sign-in) and skjold://link?code=… («Koble til en enhet»).
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleTypeRole: Viewer
+            CFBundleURLSchemes: [skjold]
+        ATSApplicationFontsPath: Fonts
     scheme: {}

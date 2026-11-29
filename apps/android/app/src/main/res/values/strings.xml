@@ -209,4 +209,57 @@
     <string name="starts_in">Starter om %1$d s</string>
     <string name="play_now">Spill nå</string>
     <string name="watch_credits">Se rulletekst</string>
+
+    <!-- Passwordless sign-in (v2) -->
+    <string name="login_title">Logg inn</string>
+    <string name="login_subtitle">Logg inn med en eksisterende konto.</string>
+    <string name="forgot_password">Glemt passordet? Spør administratoren av serveren.</string>
+    <string name="show_password">Vis passord</string>
+    <string name="hide_password">Skjul passord</string>
+    <string name="enter_username">Skriv inn brukernavnet ditt.</string>
+    <string name="enter_password">Skriv inn passordet ditt.</string>
+    <string name="or">eller</string>
+    <string name="login_with_code">Logg inn med kode</string>
+    <string name="login_with_password">Logg inn med passord</string>
+    <string name="login_with_passkey">Logg inn med passkey</string>
+    <string name="login_with_skjold">Logg inn med Skjold</string>
+    <string name="code_login_title">Logg inn
+med kode</string>
+    <string name="code_login_subtitle">Åpne %1$s på en innlogget enhet, eller skann koden.</string>
+    <string name="your_code">Koden din</string>
+    <string name="code_expires_in">Utløper om %1$s</string>
+    <string name="code_fetching">Henter kode …</string>
+    <string name="code_waiting">Venter på godkjenning …</string>
+    <string name="code_approved">Godkjent – logger inn …</string>
+    <string name="code_expired">Koden er utløpt. Lag en ny kode.</string>
+    <string name="code_denied">Innloggingen ble avvist på den andre enheten.</string>
+    <string name="new_code">Lag ny kode</string>
+    <string name="qr_code_description">QR-kode for innlogging</string>
+    <string name="browser_open_failed">Fant ingen nettleser som kan åpne innloggingssiden.</string>
+    <string name="browser_no_code">Innloggingen ga ingen kode tilbake. Prøv igjen.</string>
+    <string name="browser_error">Innloggingen mislyktes (%1$s).</string>
+    <string name="server_menu">Server</string>
+
+    <string name="link_device">Koble til en enhet</string>
+    <string name="link_device_help">Velg «Logg inn med kode» på TV-en, telefonen eller nettleseren du vil logge inn. Skriv inn koden den viser, eller skann QR-koden.</string>
+    <string name="link_code">Kode</string>
+    <string name="link_code_hint">K7Q-4MX</string>
+    <string name="link_continue">Fortsett</string>
+    <string name="link_scan">Skann QR-kode</string>
+    <string name="link_scan_failed">Kunne ikke starte skanneren. Skriv inn koden i stedet.</string>
+    <string name="link_not_skjold_code">QR-koden er ikke en Skjold-innloggingskode.</string>
+    <string name="link_code_length">Koden har seks tegn, for eksempel K7Q-4MX.</string>
+    <string name="link_not_found">Fant ingen enhet med denne koden. Den kan være utløpt – lag en ny kode på den nye enheten.</string>
+    <string name="link_confirm_title">Vil du logge inn denne enheten?</string>
+    <string name="link_confirm_footer">Enheten blir logget inn som %1$s. Godkjenn bare enheter du kjenner igjen.</string>
+    <string name="link_ip">IP-adresse</string>
+    <string name="link_requested">Forespurt</string>
+    <string name="approve">Godkjenn</string>
+    <string name="deny">Avvis</string>
+    <string name="link_approved">%1$s er logget inn</string>
+    <string name="link_approved_message">Du finner enheten under «Enheter» og kan logge den ut der.</string>
+    <string name="link_denied">Forespørselen ble avvist</string>
+    <string name="link_denied_message">Enheten ble ikke logget inn.</string>
+    <string name="link_another">Koble til en enhet til</string>
+    <string name="done">Ferdig</string>
 </resources>

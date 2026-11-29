@@ -143,48 +143,7 @@ fun ConnectScreen(navigator: Navigator) {
     }
 }
 
-@Composable
-fun LoginScreen(navigator: Navigator) {
-    val graph = Skjold.graph
-    val session = graph.session.current
-    val scope = rememberCoroutineScope()
-    var username by rememberSaveable { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    fun login() {
-        if (username.isBlank() || password.isEmpty() || busy) return
-        busy = true
-        error = null
-        scope.launch {
-            try {
-                graph.repo.login(username, password)
-                navigator.toHome()
-            } catch (e: Throwable) {
-                error = e.userMessage()
-            } finally {
-                busy = false
-            }
-        }
-    }
-
-    AuthScaffold(
-        title = session.serverName ?: stringResource(R.string.app_name),
-        subtitle = session.serverUrl,
-    ) {
-        SkjoldTextField(username, { username = it }, stringResource(R.string.username))
-        SkjoldTextField(
-            password, { password = it }, stringResource(R.string.password),
-            password = true, imeAction = ImeAction.Done, onDone = { login() },
-        )
-        ErrorText(error)
-        BusyButton(stringResource(R.string.log_in), busy, username.isNotBlank() && password.isNotEmpty()) { login() }
-        TextButton(onClick = { navigator.toConnect() }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text(stringResource(R.string.change_server), color = Skj.colors.accent)
-        }
-    }
-}
+// LoginScreen (password + «Logg inn med kode» + passkey / Skjold-ID) lives in LoginScreen.kt.
 
 @Composable
 fun SetupScreen(navigator: Navigator) {

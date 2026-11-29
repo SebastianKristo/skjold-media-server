@@ -10,15 +10,50 @@ struct LoginView: View {
     @State private var isWorking = false
     @State private var errorMessage: String?
     @FocusState private var focus: Field?
+    /// nil = platform default (code on Apple TV when the server supports it, password elsewhere).
+    @State private var chosenMode: Mode?
+    @State private var webMethodInProgress: WebSignInMethod?
+    @State private var alternativeError: String?
 
     private enum Field: Hashable { case username, password, serverName }
+    private enum Mode: Hashable { case password, code }
 
     private var setupMode: Bool { model.serverInfo?.setupRequired == true }
+    private var supportsCode: Bool { model.serverInfo?.supportsDeviceLogin == true }
+
+    private var mode: Mode {
+        if setupMode { return .password }
+        if let chosenMode { return chosenMode == .code && !supportsCode ? .password : chosenMode }
+        #if os(tvOS)
+        // Typing a password with the Siri Remote is painful – code sign-in is the primary path on TV.
+        return supportsCode ? .code : .password
+        #else
+        return .password
+        #endif
+    }
 
     var body: some View {
         OnboardingScaffold(warm: true) {
             topBar
         } bottom: {
+            switch mode {
+            case .code:
+                DeviceCodeLoginPanel(onUsePassword: { withAnimation(.spring(duration: 0.35)) { chosenMode = .password } })
+                    .transition(.opacity)
+            case .password:
+                passwordForm
+                    .transition(.opacity)
+            }
+        }
+        .task {
+            try? await Task.sleep(for: .milliseconds(450))
+            if mode == .password { focus = setupMode ? .serverName : .username }
+        }
+    }
+
+    // MARK: Password form (+ alternatives)
+
+    private var passwordForm: some View {
             VStack(alignment: .leading, spacing: 18) {
                 OnboardingTitle(title: setupMode ? "Opprett\nadministrator" : "Logg inn",
                                 subtitle: setupMode
@@ -93,6 +128,10 @@ struct LoginView: View {
                 OnboardingPrimaryButton(title: setupMode ? "Opprett konto" : "Logg inn", isLoading: isWorking, action: submit)
                     .padding(.top, 6)
 
+                if !setupMode {
+                    alternatives
+                }
+
                 Text(setupMode
                      ? "Du kan legge til flere brukere senere under Innstillinger."
                      : "Glemt passordet? Spør administratoren av serveren.")
@@ -103,18 +142,91 @@ struct LoginView: View {
                     .padding(.top, 6)
             }
             .animation(.spring(duration: 0.35), value: errorMessage)
-        }
-        .task {
-            try? await Task.sleep(for: .milliseconds(450))
-            focus = setupMode ? .serverName : .username
+            .animation(.spring(duration: 0.35), value: alternativeError)
+    }
+
+    /// «Logg inn med kode» everywhere; passkey / Skjold-ID through the browser on iPhone, iPad and Mac.
+    @ViewBuilder
+    private var alternatives: some View {
+        let info = model.serverInfo
+        let showCode = info?.supportsDeviceLogin == true
+        #if os(iOS) || os(macOS)
+        let showPasskey = info?.supportsPasskeys == true
+        let showSkjold = info?.supportsSkjoldID == true
+        #else
+        let showPasskey = false
+        let showSkjold = false
+        #endif
+        if showCode || showPasskey || showSkjold {
+            VStack(alignment: .leading, spacing: 12) {
+                OnboardingOrDivider()
+                GlassGroup(spacing: 12) {
+                    VStack(spacing: 12) {
+                        if showCode {
+                            OnboardingSecondaryButton(title: "Logg inn med kode", systemImage: "qrcode") {
+                                alternativeError = nil
+                                withAnimation(.spring(duration: 0.35)) { chosenMode = .code }
+                            }
+                        }
+                        #if os(iOS) || os(macOS)
+                        if showPasskey {
+                            OnboardingSecondaryButton(title: "Logg inn med passkey", systemImage: "person.badge.key",
+                                                      isLoading: webMethodInProgress == .passkey) {
+                                browserSignIn(.passkey)
+                            }
+                        }
+                        if showSkjold {
+                            OnboardingSecondaryButton(title: "Logg inn med Skjold", systemImage: "shield.lefthalf.filled",
+                                                      isLoading: webMethodInProgress == .skjold) {
+                                browserSignIn(.skjold)
+                            }
+                        }
+                        #endif
+                    }
+                }
+                if let alternativeError {
+                    OnboardingErrorRow(message: alternativeError)
+                }
+            }
+            .padding(.top, 4)
         }
     }
+
+    #if os(iOS) || os(macOS)
+    private func browserSignIn(_ method: WebSignInMethod) {
+        guard webMethodInProgress == nil, !isWorking else { return }
+        alternativeError = nil
+        webMethodInProgress = method
+        Task {
+            defer { webMethodInProgress = nil }
+            do {
+                try await model.signInInBrowser(method)
+            } catch is CancellationError {
+                // The user closed the browser sheet.
+            } catch APIError.unauthorized {
+                withAnimation { alternativeError = "Innloggingen ble ikke godtatt av serveren. Prøv igjen." }
+            } catch {
+                withAnimation { alternativeError = error.localizedDescription }
+            }
+        }
+    }
+    #endif
 
     // MARK: Top bar: back + server chip
 
     private var topBar: some View {
         HStack {
-            OnboardingBackButton { model.changeServer() }
+            OnboardingBackButton {
+                #if os(tvOS)
+                model.changeServer()
+                #else
+                if mode == .code {
+                    withAnimation(.spring(duration: 0.35)) { chosenMode = .password }
+                } else {
+                    model.changeServer()
+                }
+                #endif
+            }
             Spacer()
             serverChip
         }
