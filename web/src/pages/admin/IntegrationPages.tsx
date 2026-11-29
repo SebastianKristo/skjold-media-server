@@ -13,6 +13,8 @@ import { CloudSettings } from '../settings/CloudSettings';
 import { EngineSettings } from '../settings/EngineSettings';
 import { PluginsSettings } from '../settings/PluginsSettings';
 import { SkjoldIdServerSettings } from '../settings/PasswordlessSettings';
+import { profilesApi } from '../../api/arr';
+import { ProfileFormModal } from '../../components/ProfilePicker';
 import { AIcon, APill, Dot, Drawer, Empty, ErrorBox, fmtAgo, Initials, Loading, PageHeader, Row, Section, Seg, Sheet, Switch, TextInput, usePoll, useSettingsForm } from './ui';
 
 /* ───────────────────────────── Brukere */
@@ -26,6 +28,12 @@ interface AdminUserRow {
   hasPassword?: boolean;
   createdAt?: string;
   lastSeenAt?: string | null;
+  // household profiles (docs/PROFILES.md)
+  avatar?: { kind: 'emoji'; value: string; bg: string } | null;
+  isKid?: boolean;
+  maxRating?: string | null;
+  hasPin?: boolean;
+  inHousehold?: boolean;
 }
 
 export function UsersPage() {
@@ -34,16 +42,23 @@ export function UsersPage() {
   const notify = useToast();
   const [adding, setAdding] = useState(false);
   const [pw, setPw] = useState<AdminUserRow | null>(null);
+  const [profile, setProfile] = useState<AdminUserRow | null>(null);
+  const [addingProfile, setAddingProfile] = useState(false);
   const act = (p: Promise<unknown>, ok: string) => p.then(() => (notify(ok, 'success'), void u.reload()), (e) => notify(errorMessage(e), 'error'));
   return (
     <>
       <PageHeader
         title="Brukere"
-        description="Kontoer på serveren. Brukere koblet til en Skjold-konto får profilbilde og navn derfra."
+        description="Kontoer og husstandsprofiler på serveren. Barneprofiler ser bare innhold innenfor aldersgrensen; en PIN-kode beskytter profilen i «Hvem ser på?»."
         actions={
-          <button className="abtn abtn--primary" onClick={() => setAdding(true)}>
-            <AIcon name="plus" size={15} /> Legg til bruker
-          </button>
+          <>
+            <button className="abtn" onClick={() => setAddingProfile(true)}>
+              <AIcon name="plus" size={15} /> Ny profil
+            </button>
+            <button className="abtn abtn--primary" onClick={() => setAdding(true)}>
+              <AIcon name="plus" size={15} /> Legg til bruker
+            </button>
+          </>
         }
       />
       {u.error && !u.data ? (
@@ -57,6 +72,7 @@ export function UsersPage() {
               <tr>
                 <th>Bruker</th>
                 <th>Rolle</th>
+                <th>Profil</th>
                 <th>Sist sett</th>
                 <th>Opprettet</th>
                 <th />
@@ -67,7 +83,13 @@ export function UsersPage() {
                 <tr key={x.id}>
                   <td>
                     <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-                      <Initials round size={36} name={x.displayName || x.username} src={mediaUrl(x.avatarUrl ?? `/api/users/${x.id}/avatar`)} />
+                      {x.avatar && !x.avatarUrl ? (
+                        <span style={{ width: 36, height: 36, borderRadius: '50%', display: 'grid', placeItems: 'center', background: x.avatar.bg, fontSize: 19, flex: 'none' }} aria-hidden>
+                          {x.avatar.value}
+                        </span>
+                      ) : (
+                        <Initials round size={36} name={x.displayName || x.username} src={mediaUrl(x.avatarUrl ?? `/api/users/${x.id}/avatar`)} />
+                      )}
                       <div>
                         <div style={{ fontWeight: 500, display: 'flex', gap: 8, alignItems: 'center' }}>
                           {x.displayName || x.username} {x.id === me?.id && <span className="a-faint">(deg)</span>}
@@ -82,17 +104,27 @@ export function UsersPage() {
                     </div>
                   </td>
                   <td>
-                    <APill tone={x.isAdmin ? 'gold' : undefined}>{x.isAdmin ? 'Administrator' : 'Bruker'}</APill>
+                    <APill tone={x.isAdmin ? 'gold' : undefined}>{x.isAdmin ? 'Administrator' : x.isKid ? 'Barn' : 'Bruker'}</APill>
+                  </td>
+                  <td>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {x.isKid && <APill tone="green">Maks {x.maxRating === 'A' ? 'A' : `${x.maxRating} år`}</APill>}
+                      {x.hasPin && <APill>PIN</APill>}
+                      {x.inHousehold !== false ? <APill tone="blue">Husstand</APill> : <span className="a-faint">–</span>}
+                    </div>
                   </td>
                   <td className="a-muted">{x.lastSeenAt ? fmtAgo(x.lastSeenAt) : 'aldri'}</td>
                   <td className="a-muted">{x.createdAt ? formatDateTime(x.createdAt) : '–'}</td>
                   <td>
                     <div className="a-actions">
-                      {x.id !== me?.id && (
+                      {x.id !== me?.id && !x.isKid && (
                         <button className="abtn abtn--sm abtn--ghost" onClick={() => act(request(`/api/users/${encodeURIComponent(x.id)}`, { method: 'PATCH', body: { isAdmin: !x.isAdmin } }), x.isAdmin ? 'Ikke lenger administrator' : 'Er nå administrator')}>
                           {x.isAdmin ? 'Fjern admin' : 'Gjør til admin'}
                         </button>
                       )}
+                      <button className="abtn abtn--sm abtn--ghost" onClick={() => setProfile(x)}>
+                        Profil
+                      </button>
                       <button className="abtn abtn--sm abtn--ghost" onClick={() => setPw(x)}>
                         Nytt passord
                       </button>
@@ -111,6 +143,37 @@ export function UsersPage() {
       )}
       {adding && <NewUserSheet onClose={() => setAdding(false)} onDone={() => (setAdding(false), void u.reload())} />}
       {pw && <PasswordSheet user={pw} onClose={() => setPw(null)} />}
+      {addingProfile && (
+        <ProfileFormModal
+          title="Ny husstandsprofil"
+          onClose={() => setAddingProfile(false)}
+          onSave={async (body) => {
+            await profilesApi.create(body);
+            setAddingProfile(false);
+            void u.reload();
+          }}
+        />
+      )}
+      {profile && (
+        <ProfileFormModal
+          title={`Profil for ${profile.displayName || profile.username}`}
+          hasPin={profile.hasPin}
+          isAdminUser={profile.isAdmin}
+          initial={{
+            name: profile.displayName || profile.username,
+            avatar: profile.avatar ?? undefined,
+            isKid: !!profile.isKid,
+            maxRating: profile.maxRating ?? '7',
+            inHousehold: profile.inHousehold !== false,
+          }}
+          onClose={() => setProfile(null)}
+          onSave={async (body) => {
+            await profilesApi.update(profile.id, body);
+            setProfile(null);
+            void u.reload();
+          }}
+        />
+      )}
     </>
   );
 }

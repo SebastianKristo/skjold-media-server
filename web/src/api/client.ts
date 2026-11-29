@@ -73,6 +73,8 @@ export interface RequestOptions {
   anonymous?: boolean;
   /** Use fetch keepalive (for unload-time progress reports). */
   keepalive?: boolean;
+  /** A 401 here is an answer (e.g. wrong profile PIN), not an expired token – don't sign out. */
+  expect401?: boolean;
 }
 
 export async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
@@ -94,7 +96,7 @@ export async function request<T>(path: string, opts: RequestOptions = {}): Promi
     throw new ApiError(0, 'Får ikke kontakt med serveren');
   }
 
-  if (res.status === 401 && !opts.anonymous) {
+  if (res.status === 401 && !opts.anonymous && !opts.expect401) {
     unauthorizedListeners.forEach((fn) => fn());
   }
 

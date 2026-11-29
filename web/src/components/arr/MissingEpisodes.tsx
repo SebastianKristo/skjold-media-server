@@ -25,7 +25,9 @@ export function MissingEpisodes({ item }: { item: ItemDetail }) {
     <section className="page missing-eps">
       <div className="missing-eps__head">
         <h2 className="shelf__title">Manglende episoder</h2>
-        <span className="muted">{wanted.length} av {data.seasons.reduce((n, s) => n + (s.seasonNumber > 0 ? s.episodes.length : 0), 0)} episoder mangler</span>
+        <span className="muted">
+          {[wanted.length ? `${wanted.length} ${wanted.length === 1 ? 'episode mangler' : 'episoder mangler'}` : null, missing.length > wanted.length ? `${missing.length - wanted.length} lastes ned` : null].filter(Boolean).join(' · ')}
+        </span>
         {arr.requestsEnabled && wanted.length > 1 && (
           <button
             className="btn btn--secondary btn--sm btn--pill"

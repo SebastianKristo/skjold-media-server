@@ -87,7 +87,7 @@ export function RequestsPage() {
           value={filter}
           onChange={setFilter}
           options={[
-            { value: 'pending', label: <>Ventende{pending ? <span className="a-count">{pending}</span> : null}</> },
+            { value: 'pending', label: <>Ventende{pending ? <span style={{ marginLeft: 6, padding: '0 6px', borderRadius: 999, background: 'rgba(240,196,106,.2)', color: '#f0c46a', fontSize: 11.5 }}>{pending}</span> : null}</> },
             { value: 'approved', label: 'Godkjent' },
             { value: 'declined', label: 'Avslått' },
             { value: 'all', label: 'Alle' },
@@ -124,7 +124,7 @@ export function RequestsPage() {
                     <td>
                       <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
                         <div style={{ width: 34, height: 51, borderRadius: 6, overflow: 'hidden', background: 'var(--a-fill, #222)', flex: 'none' }}>
-                          {x.posterUrl && <img src={imageUrl(x.posterUrl) ?? undefined} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} loading="lazy" />}
+                          {x.posterUrl && <img src={imageUrl(x.posterUrl) ?? undefined} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} loading="lazy" onError={(e) => (e.currentTarget.style.visibility = 'hidden')} />}
                         </div>
                         <div>
                           <div style={{ fontWeight: 500 }}>

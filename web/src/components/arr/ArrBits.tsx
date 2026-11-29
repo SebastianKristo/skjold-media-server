@@ -134,7 +134,8 @@ export function MovieSheet({ movie, onClose, onChanged }: { movie: ArrMovieHit; 
   const { send, busy } = useArrRequest();
   const arr = useArr();
   const [status, setStatus] = useState<SearchStatus>(movie.status);
-  const can = status === 'notRequested' || status === 'missing';
+  // admins can start a download that someone else has asked for (it is approved right away)
+  const can = status === 'notRequested' || status === 'missing' || (status === 'requested' && !arr.needsApproval);
   const label = status === 'missing' ? 'Søk på nytt' : arr.needsApproval ? 'Be om film' : 'Last ned';
   return (
     <Modal title="Film" onClose={onClose} size="lg">
@@ -178,7 +179,7 @@ export function MovieSheet({ movie, onClose, onChanged }: { movie: ArrMovieHit; 
                 {busy ? <Spinner size={16} /> : <Icon name="download" size={16} />} {label}
               </button>
             )}
-            {status === 'requested' && <span className="arr-sheet__note">Venter på godkjenning fra en administrator.</span>}
+            {status === 'requested' && <span className="arr-sheet__note">{arr.needsApproval ? 'Venter på godkjenning fra en administrator.' : 'Forespurt av en bruker – «Last ned» godkjenner den.'}</span>}
             {status === 'downloading' && <span className="arr-sheet__note">Lastes ned nå – følg med under Nedlastinger › På serveren.</span>}
             {!movie.libraryItemId && movie.digitalRelease && <span className="arr-sheet__note">Digital utgivelse {releaseLabel(movie.digitalRelease)}</span>}
           </div>
@@ -234,7 +235,7 @@ function ShowSheetBody({ show, reload, onChanged }: { show: ArrShowDetail; reloa
   };
   const [checked, setChecked] = useState<Set<number>>(() => new Set(regular.filter((s) => !complete(s.seasonNumber) && !s.monitored).map((s) => s.seasonNumber)));
   const [mode, setMode] = useState<'seasons' | 'future'>('seasons');
-  const [open, setOpen] = useState<number | null>(() => regular.find((s) => s.missingCount > 0)?.seasonNumber ?? regular.at(-1)?.seasonNumber ?? null);
+  const [open, setOpen] = useState<number | null>(() => regular.find((s) => s.missingCount > 0)?.seasonNumber ?? regular[regular.length - 1]?.seasonNumber ?? null);
   useEffect(() => setChecked((c) => new Set([...c].filter((n) => regular.some((s) => s.seasonNumber === n)))), [regular]);
 
   const allOn = regular.length > 0 && regular.every((s) => checked.has(s.seasonNumber));
@@ -258,7 +259,7 @@ function ShowSheetBody({ show, reload, onChanged }: { show: ArrShowDetail; reloa
   };
   const count = mode === 'future' ? 0 : checked.size;
   const verb = arr.needsApproval ? 'Be om' : 'Last ned';
-  const mainLabel = mode === 'future' ? `${verb} nye episoder` : allOn ? `${verb} alle sesonger` : count === 1 ? `${verb} sesong ${[...checked][0]}` : `${verb} ${count} sesonger`;
+  const mainLabel = mode === 'future' ? `${verb} nye episoder` : count === 0 ? 'Velg sesonger' : allOn ? `${verb} alle sesonger` : count === 1 ? `${verb} sesong ${[...checked][0]}` : `${verb} ${count} sesonger`;
 
   return (
     <div className="arr-sheet">

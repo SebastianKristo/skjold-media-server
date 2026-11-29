@@ -12,6 +12,8 @@ import { getWebPrefs, setWebPrefs, type WebPrefs, type WebQuality } from '../../
 import { AdvancedProvider, AIcon, Dot, PageHeader, Row, SaveBar, Section, Select, Switch, usePoll } from '../admin/ui';
 import { DeviceTable } from '../admin/IntegrationPages';
 import { AccountSettings } from './AccountSettings';
+import { profilesApi } from '../../api/arr';
+import { useProfiles } from '../../components/ProfilePicker';
 import { SUB_BG, SUB_SIZE } from './subtitleStyle';
 import '../../styles/admin.css';
 
@@ -122,8 +124,40 @@ function MyDevices() {
   return (
     <>
       <PageHeader title="Enheter" description="Enheter som er logget inn på kontoen din. «Logg ut» tilbakekaller tilgangen med en gang." />
+      <HouseholdDevice />
       {d.data ? <DeviceTable devices={d.data} onChanged={d.reload} /> : d.error ? <div className="a-muted">{errorMessage(d.error)}</div> : <div className="a-muted">Laster …</div>}
     </>
+  );
+}
+
+/** «Del enheten med husstanden» (docs/PROFILES.md): this browser shows «Hvem ser på?» and can switch profiles without passwords. */
+function HouseholdDevice() {
+  const { device, refreshDevice } = useProfiles();
+  const notify = useToast();
+  const [busy, setBusy] = useState(false);
+  if (!device) return null;
+  const toggle = async (on: boolean) => {
+    setBusy(true);
+    try {
+      await profilesApi.setDevice(on);
+      refreshDevice();
+      notify(on ? 'Enheten deles nå med husstanden' : 'Enheten deles ikke lenger', 'success');
+    } catch (e) {
+      notify(errorMessage(e), 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section title="Denne enheten">
+      <Row
+        label="Del enheten med husstanden"
+        help="Viser «Hvem ser på?» når Skjold åpnes, og lar alle i husstanden bytte til sin egen profil uten passord. Profiler med PIN-kode krever koden."
+        disabledReason={device.canChange ? null : 'Bare en administrator kan dele en enhet med husstanden.'}
+      >
+        <Switch checked={device.householdDevice} onChange={(v) => void toggle(v)} label="Del enheten med husstanden" disabled={busy || !device.canChange} />
+      </Row>
+    </Section>
   );
 }
 

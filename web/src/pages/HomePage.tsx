@@ -44,7 +44,8 @@ export async function recentlyAired(signal?: AbortSignal, showIds?: Set<string>)
   let eps: ItemSummary[];
   try {
     const cal = await api.calendar(isoDay(from), isoDay(to), undefined, signal);
-    eps = cal.days.flatMap((d) => d.items).reverse();
+    // library episodes only – Sonarr/Radarr entries (docs/ARR.md) are upcoming releases, not playable items
+    eps = cal.days.flatMap((d) => d.items).filter((i) => !(i as { source?: string }).source || (i as { source?: string }).source === 'library').reverse();
   } catch (e) {
     if ((e as Error).name === 'AbortError') throw e;
     eps = (await api.items({ type: 'episode', sort: 'added', order: 'desc', limit: 30 }, signal)).items;

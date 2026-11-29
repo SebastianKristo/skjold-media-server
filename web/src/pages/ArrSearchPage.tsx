@@ -126,7 +126,7 @@ function ResultCard({ title, meta, poster, status, onOpen }: { title: string; me
   return (
     <button className="arr-card" onClick={onOpen} data-nav>
       <div className="arr-card__art">
-        <Img src={poster} title={title} width={360} />
+        <Img src={poster} title={title} width={360} showTitle={false} />
         <StatusPill status={status} />
       </div>
       <div className="arr-card__title">{title}</div>

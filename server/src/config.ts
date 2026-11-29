@@ -9,8 +9,19 @@ function env(name: string, fallback: string): string {
   return v && v.length > 0 ? v : fallback;
 }
 
+function packageVersion(): string {
+  // dev: server/src → server/package.json · prod: /app/server/dist → /app/server/package.json
+  for (const p of [path.join(here, '..', 'package.json'), path.join(here, '..', '..', 'package.json')]) {
+    try {
+      const v = JSON.parse(fs.readFileSync(p, 'utf8')).version;
+      if (typeof v === 'string') return v;
+    } catch { /* try next */ }
+  }
+  return '0.0.0';
+}
+
 export const config = {
-  version: '0.1.0',
+  version: env('SKJOLD_VERSION', packageVersion()),
   port: Number(env('SKJOLD_PORT', '7979')),
   host: env('SKJOLD_HOST', '0.0.0.0'),
   dataDir: path.resolve(env('SKJOLD_DATA_DIR', path.join(process.cwd(), 'data'))),

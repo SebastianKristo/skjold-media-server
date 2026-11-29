@@ -1,10 +1,74 @@
 // Mock Sonarr + Radarr (v3 API) for tests and local UI checks.
 // Run standalone: `npx tsx test/helpers/mockArr.ts [sonarrPort] [radarrPort]` – API key "sonarr-key" / "radarr-key".
 import http from 'node:http';
+import zlib from 'node:zlib';
 import type { AddressInfo } from 'node:net';
 import { pathToFileURL } from 'node:url';
 
-const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+const CRC = Array.from({ length: 256 }, (_, n) => {
+  let c = n;
+  for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+  return c >>> 0;
+});
+const crc32 = (b: Buffer) => {
+  let c = 0xffffffff;
+  for (const x of b) c = CRC[(c ^ x) & 0xff]! ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+};
+const chunk = (type: string, data: Buffer) => {
+  const len = Buffer.alloc(4);
+  len.writeUInt32BE(data.length);
+  const td = Buffer.concat([Buffer.from(type), data]);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(td));
+  return Buffer.concat([len, td, crc]);
+};
+const hsl = (h: number, s: number, l: number) => {
+  const a = s * Math.min(l, 1 - l);
+  const f = (n: number) => {
+    const k = (n + h / 30) % 12;
+    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))));
+  };
+  return [f(0), f(8), f(4)] as const;
+};
+/** Placeholder artwork: a diagonal two-colour gradient with a soft light disc (poster 2:3, fanart 16:9). */
+export function artPng(seed: number, w = 300, h = 450) {
+  const h1 = (seed * 67) % 360;
+  const h2 = (h1 + 48) % 360;
+  const rows: Buffer[] = [];
+  const cx = w * 0.68;
+  const cy = h * 0.3;
+  const r = Math.min(w, h) * 0.42;
+  for (let y = 0; y < h; y++) {
+    const row = Buffer.alloc(1 + w * 3);
+    for (let x = 0; x < w; x++) {
+      const t = (x / w + y / h) / 2;
+      const [r1, g1, b1] = hsl(h1, 0.55, 0.42 - t * 0.22);
+      const [r2, g2, b2] = hsl(h2, 0.6, 0.2);
+      const d = Math.hypot(x - cx, y - cy) / r;
+      const glow = d < 1 ? (1 - d) * 0.35 : 0;
+      const fade = Math.max(0, (y / h - 0.55) / 0.45) * 0.7;
+      const mix = (a: number, b: number) => Math.max(0, Math.min(255, Math.round((a * (1 - t) + b * t) * (1 - fade) + 255 * glow)));
+      row[1 + x * 3] = mix(r1, r2);
+      row[2 + x * 3] = mix(g1, g2);
+      row[3 + x * 3] = mix(b1, b2);
+    }
+    rows.push(row);
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(w, 0);
+  ihdr.writeUInt32BE(h, 4);
+  ihdr[8] = 8;
+  ihdr[9] = 2;
+  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(Buffer.concat(rows))), chunk('IEND', Buffer.alloc(0))]);
+}
+const artCache = new Map<string, Buffer>();
+const art = (kind: string, id: number, fanart: boolean) => {
+  const k = `${kind}:${id}:${fanart}`;
+  let b = artCache.get(k);
+  if (!b) artCache.set(k, (b = fanart ? artPng(id + (kind === 'radarr' ? 7 : 0), 480, 270) : artPng(id + (kind === 'radarr' ? 7 : 0))));
+  return b;
+};
 
 export const dayOffset = (n: number, hour = 20) => {
   const d = new Date();
@@ -40,9 +104,10 @@ function base(kind: 'sonarr' | 'radarr', apiKey: string) {
       return res.end(JSON.stringify({ error: 'Unauthorized' }));
     }
     calls.push(call);
-    if (url.pathname.startsWith('/api/v3/mediacover/')) {
-      res.writeHead(200, { 'content-type': 'image/jpeg' });
-      return res.end(PNG);
+    const mc = url.pathname.match(/^\/api\/v3\/mediacover\/(\d+)\/(\w+)/);
+    if (mc) {
+      res.writeHead(200, { 'content-type': 'image/png' });
+      return res.end(art(kind, Number(mc[1]), mc[2] === 'fanart'));
     }
     for (const h of handlers) if (h(call, res) !== false && res.writableEnded) return;
     res.writeHead(404, { 'content-type': 'application/json' });

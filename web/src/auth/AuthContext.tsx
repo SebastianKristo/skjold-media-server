@@ -78,6 +78,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     };
   }, [attempt]);
 
+  // Admin pages that change what /api/system/info reports (e.g. Sonarr/Radarr) ask for a refresh
+  useEffect(() => {
+    const refresh = () => void api.systemInfo().then(setSystem, () => undefined);
+    window.addEventListener('skjold:system-refresh', refresh);
+    return () => window.removeEventListener('skjold:system-refresh', refresh);
+  }, []);
+
   useEffect(() => {
     if (status !== 'ready') return;
     api

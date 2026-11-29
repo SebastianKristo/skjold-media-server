@@ -234,7 +234,8 @@ export interface ProfileBody {
 
 export const profilesApi = {
   list: () => request<Profile[]>('/api/profiles'),
-  switchTo: (pid: string, pin?: string) => request<AuthResponse>(`/api/profiles/${id(pid)}/switch`, { method: 'POST', body: { pin } }),
+  // wrong PIN = 401 { error: 'pin' } – must not sign this device out
+  switchTo: (pid: string, pin?: string) => request<AuthResponse>(`/api/profiles/${id(pid)}/switch`, { method: 'POST', body: { pin }, expect401: true }),
   create: (body: ProfileBody) => request<User>('/api/profiles', { method: 'POST', body }),
   update: (pid: string, body: ProfileBody) => request<User>(`/api/profiles/${id(pid)}`, { method: 'PATCH', body }),
   remove: (pid: string) => request<{ ok: true }>(`/api/profiles/${id(pid)}`, { method: 'DELETE' }),

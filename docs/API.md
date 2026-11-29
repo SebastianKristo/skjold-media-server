@@ -124,7 +124,7 @@ MediaSegment = { id: string, type: "intro" | "recap" | "credits" | "preview", st
 | POST | `/api/items/:id/favorite` / DELETE | → `UserData` |
 | GET | `/api/items/:id/rating` | the signed-in user's own rating → `{ rating: number \| null }` (1–10; clients show 1–5 stars, 2 points per star) |
 | PUT | `/api/items/:id/rating` | `{ rating: 1–10 \| null }` (null/0 removes it) → `{ rating }` |
-| GET | `/api/calendar?from=ÅÅÅÅ-MM-DD&to=ÅÅÅÅ-MM-DD&scope=mine` | episodes by air date → `{ days: { date, items: (ItemSummary & { premiere: boolean })[] }[] }` |
+| GET | `/api/calendar?from=ÅÅÅÅ-MM-DD&to=ÅÅÅÅ-MM-DD&scope=mine` | episodes by air date → `{ days: { date, items: (ItemSummary & { premiere: boolean })[] }[] }`. With Sonarr/Radarr set up the days also hold their episodes / releases (`source: "sonarr"\|"radarr"`) – see «Sonarr / Radarr» below. Library items get `source: "library"` |
 
 `Person = { id: string, name: string, profileUrl: string | null, knownFor: string | null }`
 
@@ -591,3 +591,100 @@ Quality ids `1080p-20`, `1080p-2` and `720p-2` were added.
 | GET | `/api/admin/providers` | admin | subtitle / marker / metadata providers with `status: connected\|needsSetup\|disconnected` |
 | POST | `/api/admin/providers/opensubtitles/test` | admin | `{ ok, detail?, error? }` |
 | DELETE | `/api/admin/items/:id/media` | admin | deletes the files from disk (requires `allowMediaDeletion`) → `{ ok, deleted }` |
+
+## Sonarr / Radarr – kalender, søk og nedlasting (docs/ARR.md)
+
+Code: `server/src/arr/` (`client.ts` v3 client, `catalog.ts`, `calendar.ts` merge, `search.ts`, `requests.ts`, `queue.ts` + watcher,
+`images.ts` proxy, `library.ts` linking for both engines), routes `server/src/routes/arr.ts`. Same handlers in both engine modes; the
+calendar handlers of both engines (`routes/calendar.ts`, `engine/jellyfin/browse.ts`) call the shared `mergeArrCalendar()`.
+`GET /api/system/info` → `arr: { sonarr: boolean, radarr: boolean, requests: boolean }` (requests = set up and `requestsEnabled`).
+
+Settings (`GET/PATCH /api/settings`, admin; validated, Norwegian 400s): `sonarrUrl`, `sonarrApiKey` (**write-only** – GET returns only
+`sonarrHasKey`), `sonarrQualityProfileId` (0 = first), `sonarrRootFolder` ('' = first), `sonarrLanguageProfileId` (Sonarr v3 only, 0 = first),
+`radarrUrl`, `radarrApiKey` (write-only, `radarrHasKey`), `radarrQualityProfileId`, `radarrRootFolder`,
+`radarrMinimumAvailability: "announced" | "inCinemas" | "released"` (default `released`), `requestsEnabled` (default true),
+`requestsAutoApprove: "admins" | "everyone"` (default `admins`). A trailing `/api` or `/api/v3` on the URL is stripped. Env defaults:
+`SKJOLD_SONARR_URL`, `SKJOLD_SONARR_API_KEY`, `SKJOLD_RADARR_URL`, `SKJOLD_RADARR_API_KEY`.
+
+| Method | Path | Auth | |
+|---|---|---|---|
+| POST | `/api/admin/arr/test` | admin | `{ kind: "sonarr"\|"radarr", url, apiKey }` (empty/masked key = the stored one) → `{ ok, version, appName, qualityProfiles: {id,name}[], rootFolders: {path,freeSpace}[], languageProfiles?: {id,name}[] }` or `{ ok: false, error }` |
+| GET | `/api/arr/search?q=&type=movie\|show\|all` | user (not kids) | `{ movies: ArrMovie[], shows: ArrShow[], errors?: {kind,error}[] }` – 409 when neither is set up |
+| GET | `/api/arr/show/:tvdbId` (or `tmdb:<id>`) | user (not kids) | `ArrShowDetail` – seasons with episodes and per-episode status |
+| GET | `/api/arr/requests?mine=1&status=pending,approved` | user | `ArrRequest[]`; non-admins always get their own |
+| POST | `/api/arr/requests` | user (not kids) | `{ kind: "movie", tmdbId }` · `{ kind: "show", tvdbId, seasons: number[] \| "all" \| "future" }` · `{ kind: "episodes", tvdbId, episodes: {season, episode}[] }` → `ArrRequest`. Admins (or everyone with `requestsAutoApprove: "everyone"`) are approved and sent at once; others get `pending`. `requestsEnabled: false` → 403 for non-admins |
+| POST | `/api/arr/requests/:id/approve` · `/decline` | admin | decline takes `{ message? }` → `ArrRequest` (approve also retries `failed`) |
+| DELETE | `/api/arr/requests/:id` | owner (pending only) / admin | |
+| GET | `/api/arr/queue` | user (not kids) | `{ items: QueueItem[], errors: {kind,error}[] }` |
+| DELETE | `/api/arr/queue/:kind/:id?blocklist=1` | admin | removes from the download client (+ blocklists the release) |
+| GET | `/api/arr/image/:kind/:id/:type.jpg` | public | Sonarr/Radarr artwork (`poster`, `fanart`, `banner`), cached 7 days in `<data>/arr-images` |
+| GET | `/api/arr/image/remote/:b64url.jpg` | public | posters of lookup results not in Sonarr/Radarr yet; only `image.tmdb.org`, `artworks.thetvdb.com`, `thetvdb.com`, `assets.fanart.tv`, `m.media-amazon.com` |
+
+```ts
+SearchStatus = "available" | "requested" | "downloading" | "missing" | "notRequested"
+ArrMovie = { tmdbId, imdbId, title, year, overview, runtime /* s */, officialRating, posterUrl, fanartUrl, inCinemas, digitalRelease,
+  status: SearchStatus, libraryItemId: string | null, radarrId: number | null, requestId: string | null }
+ArrShow = { tvdbId, tmdbId, imdbId, title, year, overview, network, officialRating, seasonCount, showStatus, posterUrl, fanartUrl,
+  status: SearchStatus, libraryItemId, sonarrId, requestId, episodeFileCount, episodeCount }
+ArrShowDetail = { tvdbId, tmdbId, title, year, overview, network, officialRating, showStatus, posterUrl, fanartUrl, sonarrId, monitored,
+  libraryItemId, requestId, episodesSource: "sonarr" | "tmdb" | "none", missingCount,
+  seasons: { seasonNumber, title, monitored, episodeCount, availableCount, missingCount, episodes: ArrEpisode[] }[] }
+ArrEpisode = { season, episode, title, overview, airDateUtc, libraryItemId, inLibrary, episodeId /* Sonarr */, monitored, hasFile,
+  progress: number | null, status: "available" | "downloading" | "queued" | "missing" | "upcoming" | "unmonitored" }
+ArrRequest = { id, kind: "movie" | "show" | "episodes", userId, username, tmdbId, tvdbId, seasons, episodes, title, year, posterUrl,
+  status: "pending" | "approved" | "declined" | "done" | "failed", createdAt, decidedBy, decidedAt, message, summary /* "Sesong 1", "2 episoder" … */ }
+QueueItem = { id, kind: "sonarr" | "radarr", title, subtitle /* "S2 · E3 – Tittel" */, posterUrl, progress /* 0–1 */, size, sizeLeft,
+  timeLeft /* s */, eta, status: "downloading" | "queued" | "paused" | "importing" | "completed" | "warning" | "failed", statusText,
+  quality /* "WEBDL-1080p" */, requestedBy, releaseTitle, downloadClient }
+```
+
+**Calendar items from Sonarr/Radarr** (same `days` as before; ItemSummary-shaped defaults such as `userData` are filled in so older clients
+keep working): `{ id: "sonarr:ep:<id>" | "radarr:movie:<id>:<releaseKind>", source, type: "episode" | "movie", title, showTitle, showId
+/* library show */, seasonNumber, episodeNumber, airDateUtc, premiereDate, posterUrl, officialRating /* certification */, hasFile, monitored,
+libraryItemId, premiere /* episode 1 / cinema release */, downloadState: "queued" | "downloading" | "missing" | "available" | "upcoming",
+progress, tvdbId | tmdbId, releaseKind?: "cinema" | "digital" | "physical" }`. Items already in the library are linked by tvdb/tmdb/imdb id
++ season/episode number and are **not duplicated**: the library item gets `airDateUtc`, `downloadState`, `sonarrId`, `libraryItemId`
+instead. Episodes are grouped by Sonarr's `airDate`, Radarr releases by the date of each release. `scope=mine` keeps shows the user has
+watched / marked as favourite / requested, and movies the user requested. Sonarr/Radarr calendars are cached 60 s; errors are ignored
+(the library days are returned).
+
+Queue watcher: while the queue is non-empty it is polled every 60 s; an entry that leaves the queue (or turns `completed`) starts a library
+scan of the matching builtin libraries (shows for Sonarr, movies for Radarr) or `POST /Library/Refresh` in Jellyfin mode, and marks
+approved requests for that title `done`. Removing an item with `DELETE /api/arr/queue/…` does not count as finished.
+
+Sonarr/Radarr v3 endpoints used (`X-Api-Key` header, 10 s timeout): `GET /api/v3/system/status`, `/qualityprofile`, `/rootfolder`,
+`/languageprofile` (Sonarr v3; skipped when 404), `GET /api/v3/calendar?start&end&unmonitored=true[&includeSeries=true&includeEpisodeFile=true]`,
+`GET /api/v3/series`, `GET /api/v3/series/{id}`, `PUT /api/v3/series/{id}`, `POST /api/v3/series`, `GET /api/v3/series/lookup?term=`
+(`tvdb:<id>` / `tmdb:<id>`), `GET /api/v3/episode?seriesId=`, `PUT /api/v3/episode/monitor`, `GET /api/v3/movie`, `PUT /api/v3/movie/{id}`,
+`POST /api/v3/movie`, `GET /api/v3/movie/lookup?term=` (`tmdb:<id>`), `POST /api/v3/command` (`MoviesSearch {movieIds}`, `SeriesSearch
+{seriesId}`, `SeasonSearch {seriesId, seasonNumber}`, `EpisodeSearch {episodeIds}`), `GET /api/v3/queue?page=1&pageSize=250&includeSeries=true&includeEpisode=true`
+/ `&includeMovie=true`, `DELETE /api/v3/queue/{id}?removeFromClient=true&blocklist=`, `GET /api/v3/mediacover/{id}/{file}`.
+Table `arr_requests (id, user_id, kind, payload JSON, status, created, decided_by, decided_at, message)`.
+
+## Profiler – «Hvem ser på?» (docs/PROFILES.md)
+
+`users` gets `profile_avatar` (JSON), `is_kid`, `max_rating`, `pin_hash` (scrypt), `in_household` (default 1); `tokens` gets
+`household_device` (NULL = default: on for `tvos`/`androidtv`/`tv`/`googletv`/`firetv` tokens of an administrator). Columns are added at
+start (`server/src/profiles/schema.ts`). `User` (`/api/me`, `/api/users`, `AuthResponse.user`) also has
+`avatar: { kind: "emoji", value, bg } | null`, `isKid`, `maxRating` (kids default `"7"`), `hasPin`, `inHousehold`.
+`GET /api/system/info` → `profiles: { enabled: true }`.
+
+| Method | Path | Auth | |
+|---|---|---|---|
+| GET | `/api/profiles` | token on a household device (else 403) | `{ id, name, avatarUrl, avatar, isKid, hasPin, isAdmin, active }[]` (active household users) |
+| POST | `/api/profiles/:id/switch` | household device | `{ pin? }` → `AuthResponse` – a new token for the same device (name/type, `household_device=1`), the old token stops working. Wrong PIN → `401 { error: "pin", message, attemptsLeft }`; the 5th failure also carries `retryAfter: 60`; while locked (60 s, per profile and device) → `429 { error: "locked", message, retryAfter }`. Switching to the current profile needs no PIN |
+| POST | `/api/profiles` | admin | `{ name, avatar?, isKid?, maxRating?, pin? }` → `User` (household profile without password) |
+| PATCH | `/api/profiles/:id` | admin; the user self for `avatar` / `pin` | `{ name?, avatar?, isKid?, maxRating?, pin? /* null removes */, inHousehold? }` → `User` |
+| DELETE | `/api/profiles/:id` | admin (not self) | |
+| GET | `/api/me/device` | user | `{ householdDevice, canChange /* admin */, explicit, deviceName, deviceType }` |
+| PATCH | `/api/me/device` | admin | `{ householdDevice: boolean }` («Del enheten med husstanden») |
+
+**Kids filter** (`server/src/profiles/hooks.ts`, both engines): every JSON response to a kid profile drops items rated above `maxRating`
+(lists, home, search, calendar incl. Sonarr/Radarr items, people, similar, children, nested `nextUp` …; `total` of `/api/items` is
+adjusted); unknown ratings are hidden; episodes/seasons without their own rating use the show's. `GET /api/items/:id` (+ `/children`,
+`/similar`), `POST /api/items/:id/playback`, `/played`, `/favorite` and `POST /api/downloads` for such an item → `403 { error: "Ikke
+tilgjengelig for denne profilen" }`. Rating ages: A/G/TV-Y/TV-G = 0, TV-Y7 = 7, 9/PG/TV-PG = 9, 12/PG-13/TV-14 = 12, 15, 16/R = 16,
+18/NC-17/TV-MA = 18 (country prefixes like `NO-12`, `US:PG-13`, `FSK 12` are understood). Kids get 403 on `/api/arr/*` (except images)
+and can't create requests. Jellyfin mode: the profile's hidden Jellyfin user gets `Policy.MaxParentalRating = <age>` and
+`BlockUnratedItems` (Movie, Trailer, Series, Other, ChannelContent, LiveTvProgram) on create/edit/switch and the kid's first request.
+

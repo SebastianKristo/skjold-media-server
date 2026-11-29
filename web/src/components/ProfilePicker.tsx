@@ -110,7 +110,10 @@ function ProfilePicker({ onClose }: { onClose: () => void }) {
   }, [onClose, pinFor, adding]);
 
   const switchTo = async (p: Profile, pin?: string) => {
-    if (p.active && !pin) return onClose();
+    if (p.active && !pin) {
+      onClose();
+      return null;
+    }
     setBusy(p.id);
     try {
       const res = await profilesApi.switchTo(p.id, pin);

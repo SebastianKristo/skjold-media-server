@@ -25,6 +25,13 @@ export const forgetArrCalendar = () => {
 
 const ms = (s: string | null | undefined) => (s ? Date.parse(s) : NaN);
 
+/** ItemSummary-shaped defaults so clients that render calendar items as library items don't break on arr entries. */
+const SUMMARY_DEFAULTS = {
+  year: null, backdropUrl: null, thumbUrl: null, logoUrl: null, rating: null, runtime: null, genres: [], showId: null, showTitle: null,
+  seasonId: null, seasonNumber: null, episodeNumber: null, episodeEnd: null, childCount: null, unplayedCount: null, badges: [],
+  userData: { played: false, position: 0, progress: 0, lastPlayedAt: null, favorite: false, playCount: 0 },
+};
+
 export async function mergeArrCalendar(
   days: CalendarDay[],
   opts: { from: string; to: string; scope?: string; userId: string },
@@ -99,6 +106,8 @@ export async function mergeArrCalendar(
     const date = String(e.airDate ?? air ?? '').slice(0, 10);
     if (!date) continue;
     add(date, {
+      ...SUMMARY_DEFAULTS,
+      addedAt: air,
       id: `sonarr:ep:${e.id}`,
       source: 'sonarr',
       type: 'episode',
@@ -133,6 +142,8 @@ export async function mergeArrCalendar(
       else if (ms(when) > nowMs || kind === 'cinema') state = 'upcoming';
       else state = 'missing';
       add(date, {
+        ...SUMMARY_DEFAULTS,
+        addedAt: when,
         id: `radarr:movie:${m.id}:${kind}`,
         source: 'radarr',
         type: 'movie',

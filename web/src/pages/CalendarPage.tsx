@@ -52,6 +52,15 @@ export function CalendarPage() {
   const secRefs = useRef(new Map<string, HTMLElement>());
 
   useEffect(() => writeLocal('skjold.calendarScope', scope), [scope]);
+  // first load: jump to today's section (the week starts on Monday)
+  const jumped = useRef(false);
+  useEffect(() => {
+    if (!data || jumped.current) return;
+    jumped.current = true;
+    const el = secRefs.current.get(ymd(today));
+    if (el && el.getBoundingClientRect().top > window.innerHeight * 0.6) el.scrollIntoView({ block: 'start' });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data]);
 
   const pick = (date: string) => {
     setSelected(date);
