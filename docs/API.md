@@ -156,7 +156,11 @@ PlaybackInfo = { sessionId: string, method: "direct" | "remux" | "transcode",
   segments: MediaSegment[],
   nextEpisode: ItemSummary | null,
   transcodeReasons: string[],     // human readable (Norwegian), e.g. "lydkodek dts støttes ikke"
-  trickplayUrl: string | null }  // reserved
+  trickplayUrl: string | null,   // deprecated, always null – use `trickplay`
+  trickplay: Trickplay | null }
+Trickplay = { interval: number /* seconds between thumbnails */, width: number, height: number /* one thumbnail */,
+  columns: number, rows: number /* thumbnails per sheet */, count: number /* total thumbnails */,
+  sheetUrl: string /* template with {index}: "/api/trickplay/<itemId>/<width>/{index}.jpg" – sheet n holds thumbnails n*columns*rows … */ }
 ```
 * HLS playlists are VOD with full duration, seeking works anywhere (server restarts the encoder at the requested segment).
 * Changing audio track / quality / burned-in subtitles = call `/playback` again with `startPosition` = current time.
@@ -292,3 +296,9 @@ Item ids are Jellyfin ids in engine mode. Clients don't change.
 | DELETE | `/api/plugins/:id/:version` | uninstall |
 | GET / PUT | `/api/plugins/:id/configuration` | plugin configuration JSON |
 | GET / PUT | `/api/plugins/repositories` | `{ name, url, enabled }[]` |
+
+## Trickplay (forhåndsvisning i tidslinjen)
+Thumbnail sheets (JPEG grids) for scrubbing previews. Thumbnail `i` is in sheet `floor(i / (columns*rows))`, at column
+`i % columns` and row `floor(i / columns) % rows`; it shows time `i * interval`. Generated in the background after a scan
+(builtin engine: ffmpeg, 320 px wide every 10 s, 10×10 per sheet) or taken from Jellyfin's trickplay (engine mode).
+`GET /api/trickplay/:itemId/:width/:index.jpg` – no token needed (like images). `null` in PlaybackInfo until generated.
