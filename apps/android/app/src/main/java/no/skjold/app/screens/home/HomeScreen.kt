@@ -57,6 +57,7 @@ import no.skjold.app.ui.components.ShelfStyle
 import no.skjold.app.ui.components.SkjoldImage
 import no.skjold.app.ui.rememberAsync
 import no.skjold.app.ui.theme.Skj
+import no.skjold.app.cast.CastButton
 import no.skjold.core.Skjold
 import no.skjold.core.model.HomeResponse
 import no.skjold.core.model.ItemDetail
@@ -138,6 +139,8 @@ private fun HomeContent(home: HomeResponse, navigator: Navigator) {
                 .padding(top = 8.dp, end = Skj.gutter),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // Chromecast: pick a TV – Play then casts and the phone becomes the remote.
+            CastButton(Modifier.clip(CircleShape).background(Skj.colors.glass))
             GlassIconButton(
                 Icons.Rounded.QrCodeScanner,
                 stringResource(R.string.link_device),

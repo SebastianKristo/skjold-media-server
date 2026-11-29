@@ -98,8 +98,11 @@ export function DashboardPage() {
             <Stat
               label="Lagring"
               value={d.stats.storage.totalBytes ? fmtBytes(d.stats.storage.totalBytes - d.stats.storage.freeBytes).split(' ')[0]! : '–'}
-              unit={d.stats.storage.totalBytes ? `${fmtBytes(d.stats.storage.totalBytes - d.stats.storage.freeBytes).split(' ')[1]} av ${fmtBytes(d.stats.storage.totalBytes)}` : undefined}
-              sub={d.stats.storage.mediaBytes != null ? `${fmtBytes(d.stats.storage.mediaBytes)} i ${d.stats.files.toLocaleString('nb-NO')} filer` : `${d.stats.files.toLocaleString('nb-NO')} filer`}
+              unit={d.stats.storage.totalBytes ? fmtBytes(d.stats.storage.totalBytes - d.stats.storage.freeBytes).split(' ')[1] : undefined}
+              sub={[
+                d.stats.storage.totalBytes ? `av ${fmtBytes(d.stats.storage.totalBytes)}` : null,
+                d.stats.storage.mediaBytes != null ? `${fmtBytes(d.stats.storage.mediaBytes)} i ${d.stats.files.toLocaleString('nb-NO')} filer` : `${d.stats.files.toLocaleString('nb-NO')} filer`,
+              ].filter(Boolean).join(' · ')}
             />
           </div>
 
@@ -128,8 +131,9 @@ export function DashboardPage() {
               label="Maskinvare"
               value={
                 <>
-                  <AIcon name="cpu" size={14} /> {d.system.hardware === 'none' ? 'Ingen (CPU)' : d.system.hardware.toUpperCase()}
-                  <span className="num a-muted">CPU {d.system.load.processCpuPct.toLocaleString('nb-NO')} %</span>
+                  <span title={`Skjold bruker ${d.system.load.processCpuPct.toLocaleString('nb-NO')} % CPU · last ${d.system.load.loadPct.toLocaleString('nb-NO')} % av ${d.system.load.cores} kjerner`} style={{ display: 'inline-flex', gap: 7, alignItems: 'center' }}>
+                    <AIcon name="cpu" size={14} /> {d.system.hardware === 'none' ? 'CPU (libx264)' : `${d.system.hardware.toUpperCase()}${d.system.hwEncoding ? '' : ' · dekoding'}`}
+                  </span>
                 </>
               }
             />

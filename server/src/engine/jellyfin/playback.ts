@@ -267,7 +267,7 @@ async function playback(req: FastifyRequest, itemId: string) {
     SubtitleStreamIndex: burn || hlsSubs ? selected!.streamIndex : -1,
     MediaSourceId: ms0.Id,
     // A TV receiver gets HLS (capability URL, no auth headers) – never the raw file
-    EnableDirectPlay: !burn && !otherAudio && !cast.target,
+    EnableDirectPlay: !burn && !otherAudio && !cast.target && !hlsSubs,
     EnableDirectStream: true,
     EnableTranscoding: true,
     AllowVideoStreamCopy: true,

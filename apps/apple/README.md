@@ -121,6 +121,18 @@ Shared/
 * **Innstillinger:** kvalitet Wi‑Fi/mobildata (hjemme/internett på Mac/TV), lydspråk, undertekstmodus og
   -språk, hopp over intro, autoavspilling, nedlasting over mobildata, utseende (mørkt/lyst/system),
   konto (endre passord, påloggede enheter, logg ut), server (bytt, admin i nettleser), bildebuffer.
+* **AirPlay (iPhone/iPad/Mac):** ekstern avspilling er på; mens AirPlay er aktiv hentes strømmen som HLS med
+  undertekstene inne i strømmen (`castTarget: "airplay"`, `subtitleDelivery: "hls"`) og vårt eget undertekstlag skjules.
+  Spilleren viser «Spilles på …» (bilde, stort AirPlay-symbol, kontrollene virker), neste episode fortsetter på TV-en.
+  Låseskjerm/Kontrollsenter via `MPNowPlayingInfoCenter`/`MPRemoteCommandCenter` (spill/pause, ±10/30 s, neste
+  episode, tidslinje).
+* **Chromecast (iPhone/iPad):** Google Cast iOS Sender SDK via Swift Package Manager
+  (`https://github.com/SRGSSR/google-cast-sdk` 4.8.6 – Googles offisielle dynamiske xcframework som binærmål, kun
+  iOS-målet). Default Media Receiver (CC1AD845). Cast-knapp i spilleren, i toppfeltet og på detaljsiden. En serie legges
+  i kø (resten av sesongen + neste sesong) så TV-en fortsetter selv; WebVTT som sidecar-spor; mini-kontroller over
+  fanelinjen og utvidet kontroller (tidslinje, ±10 s, undertekst/lyd, «Neste episode», volum, «Stopp casting»).
+  Telefonen rapporterer fremdrift hvert 10. sekund; spiller telefonen når casting starter, tar TV-en over på samme sted,
+  og når casting slutter tilbys «Fortsett på telefonen». All Cast-kode ligger bak `#if os(iOS)` / `#if canImport(GoogleCast)`.
 
 ## Kjente begrensninger / ikke implementert
 

@@ -94,6 +94,7 @@ import no.skjold.app.ui.components.Shelf
 import no.skjold.app.ui.components.SkjoldImage
 import no.skjold.app.ui.components.fadeToBackground
 import no.skjold.app.ui.theme.Skj
+import no.skjold.app.cast.CastButton
 import no.skjold.core.Skjold
 import no.skjold.core.download.OfflineItem
 import no.skjold.core.model.BaseItem
@@ -132,6 +133,15 @@ fun DetailScreen(id: String, navigator: Navigator) {
             modifier = Modifier
                 .statusBarsPadding()
                 .padding(start = Skj.gutter, top = 8.dp),
+        )
+        // Chromecast: pick a TV, then «Spill av» casts (a series continues episode by episode on the TV).
+        CastButton(
+            Modifier
+                .align(Alignment.TopEnd)
+                .statusBarsPadding()
+                .padding(end = Skj.gutter, top = 8.dp)
+                .clip(androidx.compose.foundation.shape.CircleShape)
+                .background(Skj.colors.glass),
         )
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(16.dp))
         if (state.busy) {

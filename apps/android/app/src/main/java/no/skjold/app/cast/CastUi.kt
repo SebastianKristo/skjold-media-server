@@ -1,8 +1,6 @@
 package no.skjold.app.cast
 
 import android.content.Context
-import android.content.res.ColorStateList
-import android.graphics.drawable.Drawable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,13 +50,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.graphics.drawable.DrawableCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.mediarouter.app.MediaRouteButton
 import com.google.android.gms.cast.framework.CastButtonFactory
@@ -69,15 +65,16 @@ import no.skjold.core.Skjold
 import no.skjold.core.util.formatClock
 import no.skjold.core.util.languageName
 
-/** Chromecast button (MediaRouteButton) – nothing when Cast isn't available on the device. */
+/**
+ * Chromecast button (MediaRouteButton: device picker / connected state) – nothing when Cast isn't available.
+ * The icon colour follows the (dark) MediaRouter theme; the activity must be a FragmentActivity for its dialogs.
+ */
 @Composable
-fun CastButton(modifier: Modifier = Modifier, tint: Color = Color.White) {
+fun CastButton(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     if (remember { CastController.get(context) } == null) return
-    val argb = tint.toArgb()
     AndroidView(
         factory = { ctx -> mediaRouteButton(ctx) },
-        update = { button -> button.remoteIndicatorDrawable?.let { tinted(it, argb) } },
         modifier = modifier.size(44.dp),
     )
 }
@@ -87,10 +84,6 @@ private fun mediaRouteButton(context: Context): MediaRouteButton {
     button.contentDescription = "Cast til TV"
     runCatching { CastButtonFactory.setUpMediaRouteButton(context.applicationContext, button) }
     return button
-}
-
-private fun tinted(drawable: Drawable, argb: Int) {
-    DrawableCompat.setTintList(DrawableCompat.wrap(drawable), ColorStateList.valueOf(argb))
 }
 
 /** Bottom mini-controller while casting, or «Fortsett på telefonen» after it ended. */

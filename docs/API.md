@@ -45,9 +45,12 @@ Preferences = {
 | id | label | maxHeight | video kbps | audio kbps |
 |---|---|---|---|---|
 | `original` | Original | – | – | – |
+| `1080p-20` | 1080p (20 Mbps) | 1080 | 20000 | 256 |
 | `1080p-8` | 1080p (8 Mbps) | 1080 | 8000 | 192 |
 | `1080p-4` | 1080p (4 Mbps) | 1080 | 4000 | 160 |
+| `1080p-2` | 1080p (2 Mbps) | 1080 | 2000 | 128 |
 | `720p-3` | 720p (3 Mbps) | 720 | 3000 | 128 |
+| `720p-2` | 720p (2 Mbps) | 720 | 2000 | 128 |
 | `720p-1.5` | 720p (1,5 Mbps) | 720 | 1500 | 128 |
 | `480p-1` | 480p (1 Mbps) | 480 | 1000 | 96 |
 | `360p-0.5` | 360p (0,5 Mbps) | 360 | 500 | 64 |
@@ -267,7 +270,7 @@ with `/api/playback/progress` when back online (queue offline progress events).
 | PATCH/DELETE | `/api/libraries/:id` | |
 | POST | `/api/libraries/:id/scan` | `?full=1` re-probes everything |
 | GET | `/api/fs?path=` | browse server folders `{ path, parent, dirs: string[] }` |
-| GET/PATCH | `/api/settings` | `{ serverName, tmdbApiKey, openSubtitlesApiKey, openSubtitlesUsername, openSubtitlesPassword, metadataLanguage, remoteUrl, hwAccel: "none"\|"vaapi"\|"qsv"\|"nvenc"\|"videotoolbox", transcodeThreads, segmentDetection: bool }` (secrets returned masked) |
+| GET/PATCH | `/api/settings` | `{ serverName, tmdbApiKey, openSubtitlesApiKey, openSubtitlesUsername, openSubtitlesPassword, metadataLanguage, remoteUrl, hwAccel: "none"\|"vaapi"\|"qsv"\|"nvenc"\|"videotoolbox", transcodeThreads, segmentDetection: bool }` (secrets returned masked). Admin options: see «Administrasjon» below – PATCH is validated (400 with a Norwegian message) |
 | GET/POST/DELETE | `/api/users`, `/api/users/:id` | `{ username, password, isAdmin }` |
 | GET | `/api/tasks` | `{ id, type, title, progress, status, startedAt }[]` running/recent background tasks |
 | GET | `/api/sessions` | active playback sessions |
@@ -508,3 +511,82 @@ Thumbnail sheets (JPEG grids) for scrubbing previews. Thumbnail `i` is in sheet 
 `i % columns` and row `floor(i / columns) % rows`; it shows time `i * interval`. Generated in the background after a scan
 (builtin engine: ffmpeg, 320 px wide every 10 s, 10×10 per sheet) or taken from Jellyfin's trickplay (engine mode).
 `GET /api/trickplay/:itemId/:width/:index.jpg` – no token needed (like images). `null` in PlaybackInfo until generated.
+
+## Administrasjon (web `/admin`, innstillinger `/settings`)
+
+The web client has two areas: `/settings/<seksjon>/<side>` for the user (Konto, Enheter, «Skjold Web» per browser) and
+`/admin/...` for admins (Silo layout: OVERVÅK / ADMINISTRER / KONFIGURER). Old `/settings?tab=<x>` links redirect
+(`tab=account` → `/settings/konto/konto`, keeping other query parameters such as `linked=1`).
+
+### Server settings (`GET/PATCH /api/settings`, admin)
+PATCH is validated before saving (types, ranges, enums, writable absolute folders, CIDRs); errors are `400 { error }` in Norwegian.
+Unknown keys are ignored. In Jellyfin mode the marked (J) settings are also written to Jellyfin after saving
+(`server/src/engine/jellyfin/settingsSync.ts`).
+
+| key | type (default) | effect |
+|---|---|---|
+| `libraryAutoScan` | bool (`SKJOLD_WATCH_FS`, true) | builtin: fs.watch per library folder (network file systems are reported as unsupported); J: `EnableRealtimeMonitor` per library |
+| `libraryMonitorDelaySec` | 5–3600 (30) | delay after the last change before scanning; J: `LibraryMonitorDelay` |
+| `libraryScanIntervalHours` | 0–168 (`SKJOLD_SCAN_INTERVAL_HOURS`, 6) | periodic scan, 0 = off; J: `RefreshLibrary` IntervalTrigger |
+| `libraryEmptyTrash` | bool (true) | builtin: missing files are deleted after a scan; off = kept in the trash. Files under an offline/empty library folder are never deleted. Not available in Jellyfin mode |
+| `allowMediaDeletion` | bool (false) | enables `DELETE /api/admin/items/:id/media` |
+| `cwWeeks` / `cwMaxItems` / `cwSeasonPremieres` | 1–520 (16) / 1–100 (20) / bool (true) | «Fortsett å se» window, max (continue + next up together), next-up season premieres (episode 1 of season ≥ 2). Both engines (`/api/home`) |
+| `playedThresholdPct` | 50–100 (90) | played threshold; J: `MaxResumePct` |
+| `playCompletion` | `threshold` \| `credits` \| `earliest` (earliest) | when progress marks an item played (builtin); credits = first credits marker in the second half, threshold without marker |
+| `trickplayMode` / `introMarkersMode` / `creditsMarkersMode` | `never` \| `scheduled` \| `scheduledAndAdded` | builtin: generated in the maintenance window and/or after scans/playback; J (trickplay only): `EnableTrickplayImageExtraction` / `ExtractTrickplayImagesDuringLibraryScan` + task triggers. Markers in Jellyfin mode come from Jellyfin |
+| `dbCacheSizeMB` | 2–2048 (16) | `PRAGMA cache_size` of the Skjold database |
+| `libraryOrder` | string[] | order of `GET /api/libraries` (both engines) |
+| `autoCollections` | bool (false) | J only: `AutomaticallyAddToCollection` |
+| `homeSections` | `{ id, enabled }[]` | ids `continueWatching, nextUp, recentMovies, recentShows, because, genre, toprated, favorites, unwatched`; `/api/home` empties disabled lists, drops/reorders `rows` and adds `sectionOrder: string[]` |
+| `maintenanceStartHour` / `maintenanceEndHour` | 0–23 (2 / 5), not equal | maintenance window (may wrap midnight); J: daily/weekly triggers of trickplay, chapter images, media segments, cache/transcode cleanup, database optimisation |
+| `backupEnabled` / `backupDir` / `backupKeep` | bool (true) / path (`<data>/backups`) / 1–100 (5) | every 3 days `VACUUM INTO <dir>/skjold-YYYYMMDD-HHMMSS.db`, newest N kept |
+| `optimizeDbWeekly` | bool (true) | weekly `ANALYZE` + `VACUUM` + `PRAGMA optimize` |
+| `cleanCacheWeekly` / `imageCacheMaxAgeDays` | bool (true) / 1–3650 (60) | weekly: orphan HLS session dirs, image cache older than N days, orphan trickplay (builtin), ffmpeg logs beyond the last 200 |
+| `refreshMetadataEnabled` | bool (true) | every 3 days: builtin TMDB refresh of items not refreshed for 3 days (stops at window end); J: `POST /Library/Refresh` |
+| `analyzeMediaEnabled` | bool (true) | daily: builtin probes files with missing info, detects markers for unanalysed seasons, creates missing trickplay; J: starts trickplay/segment/keyframe tasks |
+| `transcodeQuality` | `auto` \| `speed` \| `quality` | libx264 preset/CRF for HLS: veryfast/21, superfast/23, medium/19; J: `EncoderPreset`, `H264Crf`/`H265Crf` |
+| `transcodeTempDir` | path (`<data>/transcode`) | HLS session folders; J (bundled Jellyfin only): `TranscodingTempPath` = `<dir>/jellyfin` |
+| `downloadsDir` | path (`<data>/downloads`) | converted offline files (both engines); existing files are moved when changed |
+| `throttleBufferSec` | 0–3600 (60) | builtin: the ffmpeg HLS encoder gets SIGSTOP when it is more than N s ahead of the last requested segment and SIGCONT when within N/2 or a missing segment is requested; 0 = off; J: `EnableThrottling` / `ThrottleDelaySeconds` |
+| `backgroundPreset` | x264 preset (veryfast) | download conversions (both engines) |
+| `hdrToneMapping` / `toneMapAlgorithm` | bool (true) / `hable` \| `reinhard` \| `mobius` \| `bt2390` | builtin: zscale+tonemap (bt2390 needs jellyfin-ffmpeg `tonemapx`, else hable); J: `EnableTonemapping` / `TonemappingAlgorithm` |
+| `disableVideoTranscoding` | bool (false) | builtin: playback that needs video transcoding fails with 409; J: user policy `EnableVideoPlaybackTranscoding=false` |
+| `hwAccel` / `vaapiDevice` / `hwEncoding` / `transcodeThreads` | existing + bool (true) | `hwEncoding=false` = hardware decoding with libx264 encoding; J: `HardwareAccelerationType`, `VaapiDevice`/`QsvDevice`, `EnableHardwareEncoding`, `EncodingThreadCount` |
+| `maxTranscodes` | 0–8 (0 = unlimited) | builtin: new transcodes beyond the limit get 503 (not available in Jellyfin mode) |
+| `maxBackgroundTranscodes` | 1–8 (1) | concurrent download conversions (task queue `downloads`, both engines) |
+| `localNetworks` | CIDR list | addresses always treated as home (`isRemote=false`), also for `CF-Connecting-IP` |
+| `remoteStreamLimitMbps` | 0–200 (0) | remote playback requests get the best quality under the limit (both engines) |
+
+`segmentDetection` is kept in sync (true when intro or credits markers are not `never`).
+Quality ids `1080p-20`, `1080p-2` and `720p-2` were added.
+
+### Endpoints
+| Method | Path | Auth | |
+|---|---|---|---|
+| GET | `/api/me/devices?all=1` | user (`all=1` admin) | `{ id, userId, username, name, type, createdAt, lastSeenAt, ip, userAgent, current }[]` – `id` is a hash of the token; IP/user agent of the last request |
+| DELETE | `/api/me/devices/:id` | user (admins: any) | revokes the token → `{ ok, current }` |
+| GET | `/api/admin/overview` | admin | dashboard: `{ updatedAt, attention: { id, level, title, text, href, action }[], stats: { activeStreams, transcodes, outMbps, profiles24h, users, movies, movieFiles, shows, episodes, files, storage: { totalBytes, freeBytes, mediaBytes, volumes[] } }, system: { version, sha, uptimeSec, db: { ok, pingMs }, engine, hardware, hwEncoding, errors24h, warnings24h, load }, sessions: LiveSession[] }` |
+| GET | `/api/admin/metrics?range=1h\|24h\|7d\|30d` | admin | `{ range, bucketSeconds, points: { t, sessions, transcodes, hls, direct, download /* bytes */ }[] }` (per-minute samples kept 31 days) |
+| GET | `/api/admin/sessions` | admin | `LiveSession[] = { id, userId, user, device, itemId, title, method, quality, position, duration, progress, paused, bitrate, hw: "hw"\|"hw-decode"\|"sw"\|null, encoder, throttled, remote, ip, reasons, startedAt, lastSeenAt, engine }` – tracked from the playback API in both engines |
+| DELETE | `/api/admin/sessions/:id` | admin | stops a session (HLS encoder killed / Jellyfin session ended; direct streams of that user+file get 410 for 2 min). The player's next `POST /api/playback/progress` answer carries `stopped: true, message` |
+| GET | `/api/admin/logs?level=&q=&after=` | admin | `{ lines: { seq, time, level, source, msg }[], lastSeq }` – ring buffer (2000 lines) of the server log and console |
+| GET / DELETE | `/api/admin/alerts?level=&source=` | admin | `{ alerts: { id, at, lastAt, level, source: scan\|task\|ffmpeg\|cloud\|jellyfin\|maintenance\|metadata, message, count }[], errors, warnings /* 24 h */ }` (last 500 kept) |
+| GET / DELETE | `/api/admin/history?userId=&device=&status=&method=&limit=&offset=` | admin | `{ total, completed, partial, rows: HistoryRow[], devices, users, limit, offset }`; table `playback_history` |
+| GET | `/api/admin/history/:id` | admin | `HistoryRow & { ffmpegLog: string \| null }` (builtin HLS sessions log to `<data>/logs/ffmpeg/<session>.log`) |
+| GET | `/api/admin/maintenance` | admin | `{ tasks: { id, title, intervalDays, enabled, lastRunAt, lastStatus, lastError, durationMs, detail, running, nextWindow }[], backups: { name, size, createdAt }[], windowOpen }` |
+| POST | `/api/admin/maintenance/:task/run` | admin | `backup \| optimize \| cleanCache \| refreshMetadata \| analyze` now (ignores the window) → `{ taskId }` |
+| GET | `/api/admin/system` | admin | version, git sha, node, ffmpeg capabilities (`toneMap.bt2390`, encoders, render devices), engine, `jellyfinSync: { at, ok, error, applied }`, db size |
+| POST | `/api/admin/system/check-update` | admin | GitHub releases check (only when the admin presses the button) |
+| POST | `/api/admin/jellyfin/sync` | admin | write the settings to Jellyfin now |
+| GET | `/api/admin/libraries` | admin | libraries + `monitors: { path, status: active\|unsupported\|error\|off, fsType, message }[]`, `files`, `sizeBytes`, `trash` |
+| GET | `/api/admin/library-health` | admin | `{ unmatched: { count, items }, pending: { count, tmdb }, troubleshooting: { count, items } }` |
+| POST | `/api/admin/libraries/:id/refresh-metadata` · `/analyze` | admin | full metadata refresh / markers + trickplay for one library |
+| POST | `/api/admin/libraries/maintenance` | admin | «Katalogvedlikehold»: empty trash, clean cache, optimise database → `{ taskId }` |
+| GET · POST | `/api/admin/trash` · `/api/admin/trash/empty?libraryId=` | admin | trash list / delete missing files now |
+| GET | `/api/admin/collections` | admin | Jellyfin BoxSets (`supported: false` with the builtin engine) |
+| GET | `/api/admin/subtitle-files` | admin | downloaded / uploaded / edited / offset subtitles |
+| GET | `/api/admin/markers` | admin | marker coverage per show (builtin) |
+| GET / DELETE | `/api/admin/downloads` · `/:id` | admin | all users' prepared downloads |
+| GET | `/api/admin/providers` | admin | subtitle / marker / metadata providers with `status: connected\|needsSetup\|disconnected` |
+| POST | `/api/admin/providers/opensubtitles/test` | admin | `{ ok, detail?, error? }` |
+| DELETE | `/api/admin/items/:id/media` | admin | deletes the files from disk (requires `allowMediaDeletion`) → `{ ok, deleted }` |

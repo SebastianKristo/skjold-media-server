@@ -128,7 +128,7 @@ function MyDevices() {
 }
 
 /* ───────────────────────────── Skjold Web */
-type ServerPrefs = Pick<Preferences, 'autoPlayNext' | 'autoSkipIntro' | 'audioLanguage' | 'subtitleLanguage' | 'subtitleMode' | 'qualityWifi' | 'qualityCellular'>;
+type ServerPrefs = Pick<Preferences, 'autoPlayNext' | 'autoSkipIntro' | 'audioLanguage' | 'subtitleLanguage' | 'subtitleMode'>;
 
 const QUALITY_OPTIONS: { value: WebQuality; label: string }[] = [
   { value: 'auto', label: 'Auto' },
@@ -154,7 +154,7 @@ function WebPrefsPage({ page }: { page: 'generelt' | 'kvalitet' | 'spiller' | 'f
   const initialWeb = getWebPrefs();
   const initialServer: ServerPrefs = useMemo(() => {
     const p = user!.preferences;
-    return { autoPlayNext: p.autoPlayNext, autoSkipIntro: p.autoSkipIntro, audioLanguage: p.audioLanguage, subtitleLanguage: p.subtitleLanguage, subtitleMode: p.subtitleMode, qualityWifi: p.qualityWifi, qualityCellular: p.qualityCellular };
+    return { autoPlayNext: p.autoPlayNext, autoSkipIntro: p.autoSkipIntro, audioLanguage: p.audioLanguage, subtitleLanguage: p.subtitleLanguage, subtitleMode: p.subtitleMode };
   }, [user]);
   const [web, setWeb] = useState<WebPrefs>(initialWeb);
   const [srv, setSrv] = useState<ServerPrefs>(initialServer);

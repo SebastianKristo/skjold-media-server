@@ -81,6 +81,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import no.skjold.app.R
 import no.skjold.app.nav.Navigator
+import no.skjold.app.cast.CastButton
+import no.skjold.app.cast.CastController
+import no.skjold.app.cast.CastHandoff
 import no.skjold.app.ui.components.AccentButton
 import no.skjold.app.ui.components.GlassButton
 import no.skjold.app.ui.components.Img
@@ -112,6 +115,25 @@ fun PlayerScreen(itemId: String, startPosition: Double?, offline: Boolean, navig
 
     ImmersiveLandscape()
     BackHandler { navigator.back() }
+
+    // Chromecast session started while playing here → hand over to the TV at the current position and close.
+    val appContext = androidx.compose.ui.platform.LocalContext.current
+    DisposableEffect(controller) {
+        val cast = CastController.get(appContext)
+        val handoff: () -> CastHandoff? = {
+            val s = controller.state.value
+            val id = s.itemId
+            if (id == null || s.offline) {
+                null
+            } else {
+                controller.pause()
+                navigator.back()
+                CastHandoff(id, s.positionSec, s.selectedSubtitleId.orEmpty(), s.selectedAudioIndex)
+            }
+        }
+        cast?.localHandoff = handoff
+        onDispose { cast?.let { if (it.localHandoff === handoff) it.localHandoff = null } }
+    }
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { controller.pause() }
 
     var controlsVisible by remember { mutableStateOf(true) }
@@ -270,6 +292,7 @@ private fun Controls(
                 Text(state.title, style = MaterialTheme.typography.titleMedium, color = Color.White, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 state.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = Color.White.copy(alpha = 0.7f), maxLines = 1) }
             }
+            CastButton()
             IconButton(onClick = onTracks) { Icon(Icons.Rounded.Subtitles, stringResource(R.string.audio_and_subtitles), tint = Color.White) }
             if (!state.offline) {
                 IconButton(onClick = onQuality) { Icon(Icons.Rounded.HighQuality, stringResource(R.string.quality), tint = Color.White) }

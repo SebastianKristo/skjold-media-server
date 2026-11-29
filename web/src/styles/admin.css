@@ -272,6 +272,13 @@
   margin-bottom: 28px;
   flex-wrap: wrap;
 }
+.a-head > div:first-child {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.a-head__actions {
+  flex: 0 0 auto;
+}
 .a-head__crumb {
   font-family: var(--a-mono);
   font-size: 11px;

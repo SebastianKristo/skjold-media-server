@@ -88,6 +88,13 @@ most self-hosted servers run plain HTTP on the LAN.
   *Søk etter undertekster…* via the server's providers, offset ±0,1 s / ±1 s) and quality (Auto/Original/1080p/…,
   shows direct/remux/transcode + server transcode reasons). *Hopp over intro* pill, next-episode card with
   10 s countdown during credits (*Spill nå* / *Se rulletekst*), pauses when the app goes to the background.
+* **Chromecast** (`app/…/cast/`): Media3 `CastPlayer` (`media3-cast`) + Play Services Cast framework, Default Media
+  Receiver (`SkjoldCastOptionsProvider`). `MediaRouteButton` in Home, Detail and the player; picking a TV while playing
+  hands over at the current position. HLS MediaItems (`application/x-mpegURL`, the server's absolute `castUrl`) with
+  MediaMetadata (title, series, season, episode, artwork) and WebVTT `SubtitleConfiguration`s (sent as Cast text
+  tracks); a series is queued (rest of the season + next season). Mini-controller above the navigation bar and an
+  expanded controller sheet (scrubber, ±10 s, subtitles/audio, *Neste episode*, volume, *Stopp casting*); progress is
+  reported for the receiver every 10 s; *Fortsett på telefonen* when casting ends. Android TV has no sender.
 
 ### Android TV (`:tv`)
 * Connect / login / setup with D-pad friendly text fields.

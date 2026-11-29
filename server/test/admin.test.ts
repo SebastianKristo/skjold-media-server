@@ -270,6 +270,10 @@ test('throttling: encoder is paused when far ahead and resumed on request', { sk
     assert.equal(s.paused, true, 'encoder should be paused (SIGSTOP)');
     const stat = fs.readFileSync(`/proc/${s.proc!.pid}/stat`, 'utf8');
     assert.match(stat.split(') ')[1]!, /^T/, 'process state should be stopped');
+    // stays paused while the client is still near segment 0
+    await new Promise((r) => setTimeout(r, 300));
+    throttle(s);
+    assert.equal(s.paused, true);
     // Playing on: the client requests a segment that isn't produced yet → resumed
     const produced = fs.readdirSync(s.dir).filter((f) => /^seg-\d+\.ts$/.test(f)).map((f) => Number(f.match(/\d+/)![0]));
     const next = Math.max(...produced) + 1;

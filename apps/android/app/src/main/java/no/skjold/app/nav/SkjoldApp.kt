@@ -25,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -39,6 +40,9 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import kotlinx.coroutines.launch
 import no.skjold.app.R
+import no.skjold.app.cast.CastController
+import no.skjold.app.cast.CastExpandedSheet
+import no.skjold.app.cast.CastMiniController
 import no.skjold.app.screens.auth.ConnectScreen
 import no.skjold.app.screens.auth.LoginScreen
 import no.skjold.app.screens.auth.SetupScreen
@@ -87,7 +91,18 @@ class Navigator(private val nav: NavHostController) {
     fun detail(id: String) = nav.navigate(Routes.detail(id))
     fun person(id: String) = nav.navigate(Routes.person(id))
     fun genre(type: String, name: String) = nav.navigate(Routes.genre(type, name))
-    fun play(id: String, start: Double? = null, offline: Boolean = false) = nav.navigate(Routes.player(id, start, offline))
+    fun play(id: String, start: Double? = null, offline: Boolean = false) {
+        // A Chromecast is connected: play on the TV, the phone is the remote (the series continues as a queue).
+        val cast = CastController.current
+        if (!offline && cast != null && cast.isConnected) {
+            cast.cast(id, start)
+            return
+        }
+        nav.navigate(Routes.player(id, start, offline))
+    }
+
+    /** Local playback even while casting (e.g. «Fortsett på telefonen»). */
+    fun playLocally(id: String, start: Double? = null) = nav.navigate(Routes.player(id, start, false))
     fun settings() = nav.navigate(Routes.SETTINGS) { launchSingleTop = true }
     /** «Koble til en enhet» (approve a device that shows «Logg inn med kode»). */
     fun linkDevice(code: String? = null) = nav.navigate(Routes.link(code)) { launchSingleTop = true }
@@ -269,6 +284,14 @@ fun SkjoldApp() {
                     )
                 }
             }
+            // Chromecast mini-controller above the navigation bar (or «Fortsett på telefonen» after casting).
+            if (route != null && route !in Routes.fullscreen) {
+                CastMiniController(
+                    onResumeOnPhone = { offer -> navigator.playLocally(offer.itemId, offer.positionSec) },
+                    modifier = Modifier.align(Alignment.BottomCenter),
+                )
+            }
+            CastExpandedSheet()
         }
     }
 }

@@ -535,7 +535,15 @@ export function LineChart({ points, format, label, timeFormat }: { points: { t: 
   const wrap = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [table, setTable] = useState(false);
-  const W = 600;
+  // Draw at the real pixel width so axis text is never stretched
+  const [W, setW] = useState(600);
+  useEffect(() => {
+    const el = wrap.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(240, Math.round(e!.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [table]);
   const H = 180;
   const padL = 44;
   const padB = 22;
@@ -549,7 +557,8 @@ export function LineChart({ points, format, label, timeFormat }: { points: { t: 
   const y = (v: number) => 6 + (1 - v / niceMax) * (H - padB - 6);
   const d = points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(p.v).toFixed(1)}`).join(' ');
   const area = points.length ? `${d} L${x(points.length - 1)},${y(0)} L${x(0)},${y(0)} Z` : '';
-  const ticks = [0, niceMax / 2, niceMax];
+  // Keep the highest tick of labels that round to the same text (e.g. 0,5 and 1 streams both read «1»)
+  const ticks = [0, niceMax / 2, niceMax].filter((t, i, a) => !a.slice(i + 1).some((u) => format(u) === format(t)));
   const xt = points.length > 1 ? [0, Math.floor((points.length - 1) / 2), points.length - 1] : [0];
   const onMove = (e: React.PointerEvent) => {
     const r = wrap.current!.getBoundingClientRect();
@@ -581,7 +590,7 @@ export function LineChart({ points, format, label, timeFormat }: { points: { t: 
         </div>
       ) : (
         <div ref={wrap} onPointerMove={onMove} onPointerLeave={() => setHover(null)} style={{ position: 'relative' }}>
-          <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${label}, høyeste verdi ${format(max)}`}>
+          <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={`${label}, høyeste verdi ${format(max)}`}>
             <defs>
               <linearGradient id={`g-${label}`} x1="0" x2="0" y1="0" y2="1">
                 <stop offset="0" stopColor="#D9A441" stopOpacity="0.28" />
