@@ -18,6 +18,7 @@ import { PlayProvider } from './PlayContext';
 import { SelectionProvider } from './Selection';
 import { libraryHref, ShellDataProvider, useShellData } from './ShellData';
 import { UserAvatar } from './UserAvatar';
+import { useProfiles } from './ProfilePicker';
 
 const IS_MAC = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
 const LAST_SEEN_KEY = 'skjold.newItemsSeenAt';
@@ -105,6 +106,7 @@ function TopBar({
   onToggleMinimized: () => void;
 }) {
   const { user, logout } = useAuth();
+  const { device, openPicker } = useProfiles();
   const navigate = useNavigate();
   const loc = useLocation();
   const navType = useNavigationType();
@@ -175,6 +177,7 @@ function TopBar({
               </>
             }
             items={[
+              ...(device?.householdDevice ? [{ label: 'Bytt profil', icon: 'users' as const, onSelect: () => openPicker() }] : []),
               { label: 'Innstillinger', icon: 'settings', onSelect: () => navigate('/settings') },
               { label: 'Konto', icon: 'user', onSelect: () => navigate('/settings/konto/konto') },
               ...(user?.isAdmin ? [{ label: 'Administrer server', icon: 'shield' as const, onSelect: () => navigate('/admin/dashbord') }] : []),
@@ -487,7 +490,11 @@ const LIB_ICON: Record<string, IconName> = { movies: 'film', shows: 'tv', music:
 
 function Sidebar() {
   const { libraries, activeDownloads } = useShellData();
+  const { user, system } = useAuth();
   const loc = useLocation();
+  // Sonarr/Radarr (docs/ARR.md): «Søk og last ned» only when set up – admins also see it (with a setup hint) before that
+  const arrOn = !!(system?.arr?.sonarr || system?.arr?.radarr);
+  const showArrSearch = !user?.isKid && (arrOn || !!user?.isAdmin);
   const tab = new URLSearchParams(loc.search).get('tab');
   const moreRoutes = ['/search', '/favorites', '/settings', '/discover'];
   const onMore = moreRoutes.includes(loc.pathname) || tab === 'categories';
@@ -521,6 +528,8 @@ function Sidebar() {
           </>
         )}
         <SideLink to="/downloads" icon="download" label="Nedlastinger" active={loc.pathname === '/downloads'} badge={activeDownloads > 0 ? activeDownloads : undefined} />
+        <SideLink to="/calendar" icon="calendar" label="Kalender" active={loc.pathname === '/calendar'} />
+        {showArrSearch && <SideLink to="/request" icon="downloadCloud" label="Søk og last ned" active={loc.pathname === '/request'} />}
         <button
           className={`sidebar__link sidebar__more ${moreOpen ? 'is-open' : ''}`}
           aria-expanded={moreOpen}

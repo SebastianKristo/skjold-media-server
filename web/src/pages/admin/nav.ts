@@ -59,7 +59,8 @@ export const NAV: NavSection[] = [
           },
         ],
       },
-      { id: 'brukere', label: 'Brukere', icon: 'users', path: 'brukere', description: 'Kontoer på serveren.', keywords: ['Legg til bruker', 'Administrator', 'Profilbilde'] },
+      { id: 'brukere', label: 'Brukere', icon: 'users', path: 'brukere', description: 'Kontoer og husstandsprofiler på serveren.', keywords: ['Legg til bruker', 'Administrator', 'Profilbilde', 'Barneprofil', 'Aldersgrense', 'PIN-kode', 'Husstand'] },
+      { id: 'foresporsler', label: 'Forespørsler', icon: 'inbox', path: 'foresporsler', description: 'Filmer og serier brukerne har bedt om – godkjenn eller avslå.', keywords: ['Godkjenn', 'Avslå', 'Ventende forespørsler'] },
       {
         id: 'avspilling',
         label: 'Avspilling',
@@ -117,6 +118,7 @@ export const NAV: NavSection[] = [
           { path: 'integrasjoner/plugins', label: 'Plugins', description: 'Jellyfin-plugins: installer, oppdater og konfigurer.', keywords: ['Katalog', 'Se etter oppdateringer', 'Intro Skipper'] },
           { path: 'integrasjoner/leverandorer', label: 'Leverandører', description: 'Undertekster, markører og metadata.', keywords: ['OpenSubtitles', 'TMDB-nøkkel', 'Undertekstspråk'] },
           { path: 'integrasjoner/motor', label: 'Motor', description: 'Innebygd motor eller Jellyfin.', keywords: ['Jellyfin', 'Medie-motor'] },
+          { path: 'integrasjoner/nedlastere', label: 'Nedlastere', description: 'Sonarr og Radarr: kalender, søk og nedlasting.', keywords: ['Sonarr', 'Radarr', 'Test tilkobling', 'Kvalitetsprofil', 'Rotmappe', 'Forespørsler', 'Godkjenn automatisk'] },
         ],
       },
     ],

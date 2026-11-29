@@ -9,6 +9,7 @@ import { ActivityPage, AlertsPage, DashboardPage, LogsPage, TasksPage } from './
 import { CollectionsPage, HistoryPage, LibrariesPage, MarkersPage, PreparedDownloadsPage, SubtitleFilesPage } from './LibraryPages';
 import { DownloadSettingsPage, HomeSectionsPage, LibrarySettingsPage, NetworkPage, PlaybackSettingsPage, ScheduledTasksPage, ServerGeneralPage } from './SettingsPages';
 import { CloudPage, DevicesAdminPage, EnginePage, LoginSecurityPage, PluginsPage, ProvidersPage, UsersPage } from './IntegrationPages';
+import { DownloadersPage, RequestsPage } from './ArrPages';
 import '../../styles/admin.css';
 
 const PAGES: Record<string, ComponentType> = {
@@ -23,6 +24,7 @@ const PAGES: Record<string, ComponentType> = {
   'biblioteker/undertekstfiler': SubtitleFilesPage,
   'biblioteker/innstillinger': LibrarySettingsPage,
   brukere: UsersPage,
+  foresporsler: RequestsPage,
   'avspilling/historikk': HistoryPage,
   'avspilling/hopp-over-markorer': MarkersPage,
   'avspilling/innstillinger': PlaybackSettingsPage,
@@ -37,6 +39,7 @@ const PAGES: Record<string, ComponentType> = {
   'integrasjoner/plugins': PluginsPage,
   'integrasjoner/leverandorer': ProvidersPage,
   'integrasjoner/motor': EnginePage,
+  'integrasjoner/nedlastere': DownloadersPage,
 };
 
 const IS_MAC = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);

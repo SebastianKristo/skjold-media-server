@@ -1,0 +1,132 @@
+/* «Hvem ser på?» (docs/PROFILES.md) – Silo-style profile picker: black canvas with a soft breathing glow, big round
+   avatars, BARN badge, «Legg til profil», on-screen PIN pad. */
+.pp {
+  position: fixed;
+  inset: 0;
+  z-index: 400;
+  background: #000;
+  color: #fff;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden auto;
+  isolation: isolate;
+  animation: pp-in 0.35s var(--ease);
+}
+@keyframes pp-in {
+  from { opacity: 0; transform: scale(1.02); }
+}
+.pp__bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.pp__glow { position: absolute; border-radius: 50%; }
+.pp__glow--indigo {
+  width: 110vmax; height: 110vmax; left: -62vmax; top: -70vmax;
+  background: radial-gradient(closest-side, rgba(28, 51, 158, 0.7), rgba(28, 51, 158, 0.22) 55%, transparent);
+  animation: pp-breathe 8s ease-in-out infinite alternate;
+}
+.pp__glow--gold {
+  width: 96vmax; height: 96vmax; right: -56vmax; top: -66vmax;
+  background: radial-gradient(closest-side, rgba(217, 164, 65, 0.4), rgba(219, 122, 13, 0.14) 55%, transparent);
+  animation: pp-breathe 8s ease-in-out infinite alternate-reverse;
+}
+@keyframes pp-breathe { from { transform: scale(1); } to { transform: scale(1.1); } }
+@media (prefers-reduced-motion: reduce) { .pp__glow { animation: none; } }
+
+.pp__top { display: flex; align-items: center; justify-content: space-between; padding: 28px 40px 0; }
+.pp__center { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 40px 24px 24px; }
+.pp__title { font-size: clamp(34px, 5vw, 60px); font-weight: 800; letter-spacing: -0.03em; margin: 0 0 48px; text-align: center; }
+.pp__row { display: flex; flex-wrap: wrap; justify-content: center; gap: 36px 40px; max-width: 1100px; }
+.pp-prof { display: flex; flex-direction: column; align-items: center; gap: 14px; width: 150px; color: rgba(255, 255, 255, 0.72); transition: color 0.2s; background: none; }
+.pp-prof:hover, .pp-prof:focus-visible { color: #fff; }
+.pp-prof__av {
+  position: relative;
+  width: 132px;
+  height: 132px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-size: 62px;
+  line-height: 1;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.55);
+  transition: transform 0.25s var(--ease), box-shadow 0.25s;
+  outline: 3px solid transparent;
+  outline-offset: 6px;
+}
+.pp-prof__av img { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.pp-prof__av .pp-initial { font-size: 54px; font-weight: 700; color: rgba(0, 0, 0, 0.72); }
+.pp-prof:hover .pp-prof__av, .pp-prof:focus-visible .pp-prof__av { transform: scale(1.07); outline-color: rgba(255, 255, 255, 0.9); }
+.pp-prof:focus-visible { outline: none; }
+.pp-prof.is-active .pp-prof__av { outline-color: rgba(255, 255, 255, 0.55); }
+.pp-prof__name { font-size: 17px; font-weight: 600; text-align: center; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pp-prof__badges { display: flex; gap: 6px; min-height: 22px; margin-top: -6px; }
+.pp-badge {
+  display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 9px; border-radius: 999px;
+  font-family: var(--font-mono); font-size: 10.5px; font-weight: 600; letter-spacing: 0.1em;
+  background: rgba(125, 211, 168, 0.18); color: #9ff0c4; border: 0.5px solid rgba(125, 211, 168, 0.4);
+}
+.pp-badge--lock { background: rgba(255, 255, 255, 0.1); color: rgba(255, 255, 255, 0.75); border-color: rgba(255, 255, 255, 0.18); letter-spacing: 0; padding: 0 7px; }
+.pp-prof--add .pp-prof__av { background: rgba(255, 255, 255, 0.06); border: 1.5px dashed rgba(255, 255, 255, 0.3); box-shadow: none; color: rgba(255, 255, 255, 0.8); }
+.pp__foot { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; padding: 24px 24px 40px; }
+.pp-btn {
+  height: 44px; padding: 0 20px; border-radius: 999px; font-weight: 600; font-size: 14.5px;
+  background: rgba(255, 255, 255, 0.08); border: 0.5px solid rgba(255, 255, 255, 0.16); color: #fff;
+  -webkit-backdrop-filter: blur(20px); backdrop-filter: blur(20px);
+  display: inline-flex; align-items: center; gap: 8px;
+}
+.pp-btn:hover { background: rgba(255, 255, 255, 0.14); }
+.pp-btn--white { background: #fff; color: #000; border-color: transparent; }
+.pp-btn--white:hover { background: #e9e9e9; }
+.pp-close { width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center; background: rgba(255, 255, 255, 0.08); border: 0.5px solid rgba(255, 255, 255, 0.16); color: #fff; }
+.pp-close:hover { background: rgba(255, 255, 255, 0.16); }
+
+/* PIN pad */
+.pin { display: flex; flex-direction: column; align-items: center; gap: 18px; animation: pp-in 0.25s var(--ease); }
+.pin .pp-prof__av { width: 104px; height: 104px; font-size: 50px; }
+.pin__title { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; text-align: center; }
+.pin__sub { color: rgba(255, 255, 255, 0.6); font-size: 15px; margin-top: -10px; }
+.pin__dots { display: flex; gap: 16px; margin: 4px 0; }
+.pin__dots i { width: 16px; height: 16px; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.55); transition: background 0.15s, transform 0.15s; }
+.pin__dots i.is-on { background: #fff; border-color: #fff; transform: scale(1.05); }
+.pin__dots.is-error { animation: pin-shake 0.4s; }
+.pin__dots.is-error i { border-color: #ff6b61; }
+@keyframes pin-shake { 20%, 60% { transform: translateX(-9px); } 40%, 80% { transform: translateX(9px); } }
+.pin__err { display: flex; align-items: center; gap: 8px; min-height: 22px; color: #ff6b61; font-size: 14px; font-weight: 500; }
+.pin__pad { display: grid; grid-template-columns: repeat(3, 76px); gap: 16px 22px; }
+.pin__key {
+  width: 76px; height: 76px; border-radius: 50%; font-size: 30px; font-weight: 500; color: #fff;
+  background: rgba(255, 255, 255, 0.1); border: 0.5px solid rgba(255, 255, 255, 0.16);
+  -webkit-backdrop-filter: blur(24px); backdrop-filter: blur(24px);
+  display: grid; place-items: center; font-variant-numeric: tabular-nums; transition: background 0.12s, transform 0.12s;
+}
+.pin__key:hover { background: rgba(255, 255, 255, 0.18); }
+.pin__key:active { transform: scale(0.94); background: rgba(255, 255, 255, 0.3); }
+.pin__key--ghost { background: transparent; border-color: transparent; font-size: 15px; }
+.pin__key:disabled { opacity: 0.35; }
+
+/* add / edit profile form */
+.pf-avatars { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+.pf-avatars button { aspect-ratio: 1; border-radius: 50%; font-size: 22px; display: grid; place-items: center; background: var(--fill); border: 2px solid transparent; }
+.pf-avatars button.is-on { border-color: #fff; }
+.pf-colors { display: flex; gap: 8px; flex-wrap: wrap; }
+.pf-colors button { width: 30px; height: 30px; border-radius: 50%; border: 2px solid transparent; }
+.pf-colors button.is-on { border-color: #fff; box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.6) inset; }
+.pf-preview { display: flex; align-items: center; gap: 14px; }
+.pf-preview .pp-prof__av { width: 64px; height: 64px; font-size: 32px; box-shadow: none; }
+.pf-field { display: grid; gap: 6px; }
+.pf-field > span { font-size: 13px; color: var(--label-2); font-weight: 500; }
+.pf-toggle { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+
+@media (max-width: 640px) {
+  .pp__top { padding: 18px 16px 0; }
+  .pp__title { margin-bottom: 32px; }
+  .pp__row { gap: 26px 18px; }
+  .pp-prof { width: 104px; }
+  .pp-prof__av { width: 92px; height: 92px; font-size: 44px; }
+  .pp-prof__name { font-size: 15px; }
+  .pin__pad { grid-template-columns: repeat(3, 68px); gap: 14px 20px; }
+  .pin__key { width: 68px; height: 68px; font-size: 26px; }
+}
+
+/* emoji avatar in the top bar / tables */
+.avatar-circle--emoji { display: grid; place-items: center; line-height: 1; }
+
+/* sheets opened from the picker sit above it */
+body.has-pp .modal-backdrop { z-index: 450; }

@@ -8,6 +8,9 @@ import { errorMessage } from '../../utils/hooks';
 /* ───────────────────────────── icons (24×24 stroke, original artwork) */
 const P = {
   gauge: 'M12 14l4-4M4.5 18a9 9 0 1 1 15 0M12 14h.01',
+  inbox: 'M4 13l2.5-8h11L20 13v6H4zM4 13h5l1 2h4l1-2h5',
+  calendar: 'M4 6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v14H4zM4 10h16M8 3v4M16 3v4',
+  downloadCloud: 'M7 18a5 5 0 0 1-.9-9.9A6 6 0 0 1 17.7 9 4.5 4.5 0 0 1 18 18M12 11v9M8.5 16.5 12 20l3.5-3.5',
   pulse: 'M3 12h4l3-7 4 14 3-7h4',
   log: 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5',
   library: 'M4 4h4v16H4zM10 4h4v16h-4zM16 5l3.5-1 3 15.5-3.5 1z',

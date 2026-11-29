@@ -373,13 +373,13 @@ struct ArrShowDetail: Decodable, Sendable {
                 }
             }
         }
-        self.seasons = seasons
-            .map { season in
-                var copy = season
-                copy.episodes.sort { $0.episodeNumber < $1.episodeNumber }
-                return copy
-            }
-            .sorted { $0.seasonNumber < $1.seasonNumber }
+        var sorted: [ArrSeason] = []
+        for season in seasons.sorted(by: { $0.seasonNumber < $1.seasonNumber }) {
+            var copy = season
+            copy.episodes.sort { $0.episodeNumber < $1.episodeNumber }
+            sorted.append(copy)
+        }
+        self.seasons = sorted
     }
 
     var missingEpisodes: [ArrEpisode] {

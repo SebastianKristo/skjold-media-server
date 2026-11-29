@@ -90,6 +90,20 @@ Shared/
   **Admin:** Rett treff (TMDB-søk → `POST identify`), Rediger metadata (`PATCH`, låste felt),
   Oppdater metadata, Rediger intro/rulletekst (`PUT segments`), Finn intro automatisk.
 * **Søk:** `.searchable` med debounce, seksjoner Filmer/Serier/Episoder/Personer, sjangerfliser.
+* **Apple TV (Silo-inspirert, `Screens/TVScreens.swift`):** eget toppfelt (merke + ordmerke, sentrert glasskapsel
+  Hjem / Filmer / Serier / For deg / Kalender med lys pille, søk og avatar), helskjerms hero som følger kortet i
+  fokus (logo, metalinje med TMDB-chip og «igjen», handling, «Medvirkende», kvalitetspiller), detaljside med
+  VERSJON / LYD / UNDERTEKSTER-linje, hvit «Spill av»-kapsel og runde glassknapper, sesongpiller, episodehylle
+  og «Manglende episoder», egen kalender. Menu-knappen på en faneside flytter fokus til toppfeltet.
+* **Sonarr/Radarr (docs/ARR.md, `Screens/ArrViews.swift`):** vises bare når `/api/system/info` har `arr`.
+  Kalenderen viser klokkeslett-pille, PREMIERE og status («Kommer», «Lastes ned 42 %»); oppføringer utenfor
+  biblioteket åpner «Last ned» / «Be om». Søket får «Ikke i biblioteket» (film → forespørsel, serie → ark med
+  sesonger og «Alle / Kun nye»), seriesider «Manglende episoder», Nedlastinger «På denne enheten / På serveren»
+  (kø med fremdrift + «Mine forespørsler»).
+* **Profiler – «Hvem ser på?» (docs/PROFILES.md, `Screens/ProfilePickerView.swift`):** vises etter innlogging
+  på husstandsenheter og fra avataren / «Bytt profil». Runde avatarer (bilde eller emoji på farge), «BARN»,
+  PIN-tastatur, «Legg til profil» for admin, «Bytt server» / «Logg ut». Bytte gir nytt token i Keychain og
+  laster alt på nytt.
 * **Avspilling:** `POST /api/items/:id/playback` med enhetsprofil (`ios`/`tvos`/`macos`, mp4/m4v/mov,
   h264/hevc + av1 ved maskinvarestøtte, aac/ac3/eac3/mp3/flac/alac, HDR via
   `AVPlayer.eligibleForHDRPlayback`). Kvalitet fra preferansene: `qualityCellular` på mobilnett

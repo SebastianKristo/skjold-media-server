@@ -43,14 +43,14 @@ struct DownloadsView: View {
 
     var body: some View {
         Group {
-            if model.arrEnabled && place == .server {
+            if showsServer && place == .server {
                 ServerQueueView()
             } else {
                 deviceList
             }
         }
         .safeAreaInset(edge: .top, spacing: 0) {
-            if model.arrEnabled {
+            if showsServer {
                 Picker("Nedlastinger", selection: $place) {
                     ForEach(Place.allCases) { Text($0.title).tag($0) }
                 }
@@ -62,6 +62,9 @@ struct DownloadsView: View {
         }
         .navigationTitle("Nedlastinger")
     }
+
+    /// «På serveren» needs Sonarr/Radarr and is hidden for kids profiles.
+    private var showsServer: Bool { model.arrEnabled && model.user?.isKid != true }
 
     private var deviceList: some View {
         List {

@@ -14,6 +14,9 @@ import { LibraryPage, LibraryRoute } from './pages/LibraryPage';
 import { PersonPage } from './pages/PersonPage';
 import { SearchPage } from './pages/SearchPage';
 import { installSpatialNav } from './utils/spatialNav';
+import { CalendarPage } from './pages/CalendarPage';
+import { ArrSearchPage } from './pages/ArrSearchPage';
+import { ProfilesProvider } from './components/ProfilePicker';
 
 // Heavier, less frequently used screens are split out (player pulls in hls.js on demand).
 const PlayerRoute = lazy(() => import('./player/PlayerPage').then((m) => ({ default: m.PlayerRoute })));
@@ -48,6 +51,8 @@ function Gate() {
           <Route path="favorites" element={<FavoritesPage />} />
           <Route path="search" element={<SearchPage />} />
           <Route path="downloads" element={<DownloadsPage />} />
+          <Route path="calendar" element={<CalendarPage />} />
+          <Route path="request" element={<ArrSearchPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="settings/:section/:page" element={<SettingsPage />} />
           <Route path="link" element={<LinkDevicePage />} />
@@ -73,7 +78,9 @@ export function App() {
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <AuthProvider>
         <ToastProvider>
-          <Gate />
+          <ProfilesProvider>
+            <Gate />
+          </ProfilesProvider>
         </ToastProvider>
       </AuthProvider>
     </BrowserRouter>

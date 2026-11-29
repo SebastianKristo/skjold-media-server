@@ -966,7 +966,7 @@ struct CalendarEntryCard: View {
             Button { onRequest(entry) } label: { label }
                 .buttonStyle(.plain)
                 .accessibilityLabel(accessibilityText)
-                .accessibilityHint(model.canRequestDownloads ? "\(model.requestVerb)" : "")
+                .accessibilityHint(model.canRequestDownloads ? model.requestVerb : "")
         }
     }
 

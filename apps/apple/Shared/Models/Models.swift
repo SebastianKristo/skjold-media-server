@@ -613,7 +613,8 @@ struct CalendarDay: Decodable, Hashable, Sendable, Identifiable {
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         date = c.value(.date, "")
-        items = c.value(.items, [])
+        // Element-wise, so one odd Sonarr/Radarr entry does not empty the whole day.
+        items = (c.optional(.items) as [Lenient<CalendarEntry>]?)?.compactMap(\.value) ?? []
     }
 
     /// Only the entries that are in the Skjold library (for rows that navigate / play).

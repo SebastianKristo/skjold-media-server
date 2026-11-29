@@ -9,6 +9,21 @@ export type HomeSectionId = 'continueWatching' | 'nextUp' | 'recentMovies' | 're
 
 /** Every server setting the admin pages edit (GET/PATCH /api/settings). */
 export interface AdminSettings extends ServerSettings {
+  // Sonarr / Radarr (docs/ARR.md) – the API keys are write-only: GET returns sonarrHasKey / radarrHasKey
+  sonarrUrl: string;
+  sonarrApiKey?: string;
+  sonarrHasKey?: boolean;
+  sonarrQualityProfileId: number;
+  sonarrRootFolder: string;
+  sonarrLanguageProfileId: number;
+  radarrUrl: string;
+  radarrApiKey?: string;
+  radarrHasKey?: boolean;
+  radarrQualityProfileId: number;
+  radarrRootFolder: string;
+  radarrMinimumAvailability: 'announced' | 'inCinemas' | 'released';
+  requestsEnabled: boolean;
+  requestsAutoApprove: 'admins' | 'everyone';
   vaapiDevice: string;
   subtitleLanguages: string;
   engineMode: 'builtin' | 'jellyfin';
