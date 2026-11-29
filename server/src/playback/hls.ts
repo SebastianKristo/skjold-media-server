@@ -5,6 +5,15 @@ import { config, paths } from '../config.js';
 import { newId, sleep } from '../util/misc.js';
 import { audioEncoderArgs, videoEncoderArgs, type EncodePlan } from './profiles.js';
 import type { VideoInfo } from '../library/probe.js';
+import { getSettings } from '../settings.js';
+import { recordAlert } from '../admin/alerts.js';
+
+/** ffmpeg logs of HLS sessions (Avspilling › Historikk «FFmpeg-logg»). */
+export const FFMPEG_LOG_DIR = path.join(config.dataDir, 'logs', 'ffmpeg');
+fs.mkdirSync(FFMPEG_LOG_DIR, { recursive: true });
+const SESSION_DIR = /^[0-9a-f]{32}$/;
+/** Current transcoder temp dir (Avspilling › Innstillinger), falling back to the data dir. */
+export const transcodeDir = () => getSettings().transcodeTempDir || paths.transcode;
 
 export const SEGMENT_LENGTH = 6;
 
@@ -27,6 +36,9 @@ export interface HlsSession {
   createdAt: number;
   deviceName: string;
   position: number;
+  logPath: string | null;
+  throttledMs: number;
+  pausedAt: number;
 }
 
 const sessions = new Map<string, HlsSession>();
@@ -41,9 +53,15 @@ export function listSessions() {
   return [...sessions.values()];
 }
 
-export function createSession(opts: Omit<HlsSession, 'id' | 'dir' | 'proc' | 'procStartSegment' | 'lastRequested' | 'lastAccess' | 'paused' | 'createdAt' | 'position'>): HlsSession {
+/** Transcodes that are running (or were active the last minute) – for «Maks samtidige transkodinger». */
+export function activeTranscodes() {
+  const t = Date.now();
+  return [...sessions.values()].filter((s) => s.plan.method === 'transcode' && t - s.lastAccess < 60_000).length;
+}
+
+export function createSession(opts: Omit<HlsSession, 'id' | 'dir' | 'proc' | 'procStartSegment' | 'lastRequested' | 'lastAccess' | 'paused' | 'createdAt' | 'position' | 'logPath' | 'throttledMs' | 'pausedAt'>): HlsSession {
   const id = newId();
-  const dir = path.join(paths.transcode, id);
+  const dir = path.join(transcodeDir(), id);
   fs.mkdirSync(dir, { recursive: true });
   const s: HlsSession = {
     ...opts,
@@ -56,6 +74,9 @@ export function createSession(opts: Omit<HlsSession, 'id' | 'dir' | 'proc' | 'pr
     paused: false,
     createdAt: Date.now(),
     position: 0,
+    logPath: path.join(FFMPEG_LOG_DIR, `${id}.log`),
+    throttledMs: 0,
+    pausedAt: 0,
   };
   sessions.set(id, s);
   return s;
@@ -150,19 +171,42 @@ function stopProc(s: HlsSession) {
     s.proc.kill('SIGKILL');
   }
   s.proc = null;
-  s.paused = false;
+  setPaused(s, false);
+}
+
+function setPaused(s: HlsSession, paused: boolean) {
+  if (paused === s.paused) return;
+  if (paused) s.pausedAt = Date.now();
+  else if (s.pausedAt) s.throttledMs += Date.now() - s.pausedAt;
+  s.paused = paused;
+}
+
+function appendLog(s: HlsSession, text: string) {
+  if (!s.logPath) return;
+  try {
+    fs.appendFileSync(s.logPath, text);
+  } catch {
+    /* log dir not writable */
+  }
 }
 
 function startProc(s: HlsSession, startSegment: number) {
   stopProc(s);
   const args = buildArgs(s, startSegment);
+  appendLog(s, `\n# ${new Date().toISOString()} start segment ${startSegment}\n$ ${config.ffmpeg} ${args.map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(' ')}\n`);
   const proc = spawn(config.ffmpeg, args, { stdio: ['ignore', 'ignore', 'pipe'] });
   let err = '';
   proc.stderr!.on('data', (d) => {
     if (err.length < 8000) err += d.toString();
+    appendLog(s, d.toString());
   });
+  proc.on('error', (e) => recordAlert('error', 'ffmpeg', `ffmpeg kunne ikke starte: ${e.message}`));
   proc.on('close', (code, signal) => {
-    if (code && code !== 0 && signal !== 'SIGKILL') console.warn(`[hls ${s.id}] ffmpeg avsluttet med ${code}: ${err.slice(0, 600)}`);
+    appendLog(s, `# avsluttet: ${signal ?? code}\n`);
+    if (code && code !== 0 && signal !== 'SIGKILL') {
+      console.warn(`[hls ${s.id}] ffmpeg avsluttet med ${code}: ${err.slice(0, 600)}`);
+      recordAlert('error', 'ffmpeg', `Transkoding feilet (kode ${code}): ${err.trim().split('\n').pop()?.slice(0, 200) ?? ''}`, { sessionId: s.id, itemId: s.itemId });
+    }
   });
   s.proc = proc;
   s.procStartSegment = startSegment;
@@ -193,7 +237,7 @@ export async function ensureSegment(s: HlsSession, n: number, timeoutMs = 45_000
     startProc(s, n);
   } else if (s.paused) {
     s.proc!.kill('SIGCONT');
-    s.paused = false;
+    setPaused(s, false);
   }
   const deadline = Date.now() + timeoutMs;
   while (Date.now() < deadline) {
@@ -225,17 +269,29 @@ export async function ensureInit(s: HlsSession): Promise<string | null> {
   return null;
 }
 
-/** Pause the encoder when it is far ahead of the player to save CPU. */
-function throttle(s: HlsSession) {
+/**
+ * Throttling (Avspilling › Innstillinger «Strupebuffer»): pause the encoder with SIGSTOP when it is more than
+ * `throttleBufferSec` ahead of the client's last requested segment, resume (SIGCONT) when the client is within half of
+ * that again or requests a segment that isn't ready (ensureSegment). Seeking restarts the encoder as before.
+ */
+export function throttleDecision(aheadSeconds: number, paused: boolean, bufferSec: number): 'pause' | 'resume' | 'keep' {
+  if (bufferSec <= 0) return paused ? 'resume' : 'keep';
+  if (!paused && aheadSeconds > bufferSec) return 'pause';
+  if (paused && aheadSeconds < bufferSec / 2) return 'resume';
+  return 'keep';
+}
+
+export function throttle(s: HlsSession) {
   if (!s.proc || s.proc.exitCode !== null) return;
   const produced = highestReady(s, Math.max(s.lastRequested, s.procStartSegment));
-  const ahead = produced - s.lastRequested;
-  if (!s.paused && ahead > 25) {
+  const ahead = (produced - s.lastRequested) * SEGMENT_LENGTH;
+  const d = throttleDecision(ahead, s.paused, getSettings().throttleBufferSec ?? 60);
+  if (d === 'pause') {
     s.proc.kill('SIGSTOP');
-    s.paused = true;
-  } else if (s.paused && ahead < 12) {
+    setPaused(s, true);
+  } else if (d === 'resume') {
     s.proc.kill('SIGCONT');
-    s.paused = false;
+    setPaused(s, false);
   }
 }
 
@@ -247,18 +303,38 @@ export function destroySession(id: string) {
   fs.rm(s.dir, { recursive: true, force: true }, () => {});
 }
 
-/** Reap idle sessions: stop encoders after 60 s without requests, delete after 30 min. */
+/** Remove session dirs (32 hex chars) that don't belong to a live session – never anything else in the temp dir. */
+export function pruneTranscodeDirs(): number {
+  let n = 0;
+  for (const root of new Set([transcodeDir(), paths.transcode])) {
+    let entries: string[] = [];
+    try {
+      entries = fs.readdirSync(root);
+    } catch {
+      continue;
+    }
+    for (const d of entries) {
+      if (!SESSION_DIR.test(d) || sessions.has(d)) continue;
+      fs.rmSync(path.join(root, d), { recursive: true, force: true });
+      n++;
+    }
+  }
+  return n;
+}
+
+/** Reap idle sessions: stop encoders after 60 s without requests, delete after 30 min. Throttle check every 2 s. */
 export function startReaper() {
   // Clean stale transcode dirs from previous runs
-  for (const d of fs.readdirSync(paths.transcode)) fs.rmSync(path.join(paths.transcode, d), { recursive: true, force: true });
+  pruneTranscodeDirs();
+  let tick = 0;
   setInterval(() => {
     const t = Date.now();
+    tick++;
     for (const s of sessions.values()) {
-      if (s.paused && t - s.lastAccess > 10_000) {
-        // allow paused encoders to resume if the player catches up (handled in ensureSegment)
-      }
+      throttle(s);
+      if (tick % 5) continue;
       if (s.proc && t - s.lastAccess > 60_000) stopProc(s);
       if (t - s.lastAccess > 30 * 60_000) destroySession(s.id);
     }
-  }, 10_000).unref();
+  }, 2_000).unref();
 }

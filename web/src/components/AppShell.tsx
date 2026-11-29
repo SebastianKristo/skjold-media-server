@@ -8,6 +8,7 @@ import { readLocal, writeLocal } from '../utils/storage';
 import { ProgressBar, Spinner } from './Feedback';
 import { Icon, Logo, type IconName } from './Icon';
 import { Menu } from './Menu';
+import { UserAvatar } from './UserAvatar';
 import { libraryHref, ShellDataProvider, useShellData } from './ShellData';
 
 /** Bottom tab bar (phones / small tablets). */
@@ -121,12 +122,12 @@ function TopBar({ onToggleSidebar, sidebarOpen }: { onToggleSidebar: () => void;
         </Link>
         <Menu
           label={`Konto: ${user?.username ?? ''}`}
-          heading={user?.username}
+          heading={user?.displayName || user?.username}
           buttonClassName="topbar__avatar-btn"
           dataNav={false}
           trigger={
             <>
-              <span className="avatar-circle">{(user?.username ?? '?').slice(0, 1).toUpperCase()}</span>
+              <UserAvatar user={user} />
               <Icon name="chevronDown" size={14} className="topbar__avatar-chev" />
             </>
           }
@@ -387,9 +388,9 @@ function Sidebar() {
         {user?.isAdmin && <SideLink to="/settings?tab=libraries" icon="shield" label="Administrasjon" active={adminActive} />}
         <SideLink
           to="/settings?tab=account"
-          label={user?.username ?? ''}
+          label={user?.displayName || user?.username || ''}
           active={isSettings && !adminActive}
-          leading={<span className="avatar-circle avatar-circle--sm">{(user?.username ?? '?').slice(0, 1).toUpperCase()}</span>}
+          leading={<UserAvatar user={user} small />}
         />
       </div>
     </aside>

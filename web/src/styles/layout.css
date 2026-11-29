@@ -118,6 +118,10 @@
   height: 28px;
   font-size: 13px;
 }
+.avatar-circle--img {
+  object-fit: cover;
+  background: rgba(255, 255, 255, 0.08);
+}
 
 /* Search pill */
 .topsearch {

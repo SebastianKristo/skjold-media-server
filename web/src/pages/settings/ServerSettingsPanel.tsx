@@ -5,6 +5,7 @@ import { ErrorState, PageLoader, Spinner } from '../../components/Feedback';
 import { useToast } from '../../components/Toast';
 import { errorMessage, useAsync } from '../../utils/hooks';
 import { SkjoldIdServerSettings } from './PasswordlessSettings';
+import { CloudSettings } from './CloudSettings';
 import { Toggle } from './PlaybackSettings';
 
 const HW: { id: HwAccel; label: string }[] = [
@@ -23,6 +24,7 @@ export function ServerSettingsPanel() {
   const [form, setForm] = useState<ServerSettings | null>(null);
   const [dirty, setDirty] = useState<Set<keyof ServerSettings>>(new Set());
   const [busy, setBusy] = useState(false);
+  const [cloudRev, setCloudRev] = useState(0);
 
   useEffect(() => {
     if (data) {
@@ -128,7 +130,17 @@ export function ServerSettingsPanel() {
         </div>
       </div>
 
-      <SkjoldIdServerSettings />
+      {/* Skjold Cloud fills in Skjold-ID, remoteUrl and users – reload those when it changes */}
+      <CloudSettings
+        onChanged={() => {
+          setCloudRev((r) => r + 1);
+          if (dirty.size === 0) reload();
+        }}
+      />
+      <details className="group glass-card cloud-advanced">
+        <summary>Avansert (manuelt oppsett)</summary>
+        <SkjoldIdServerSettings key={cloudRev} embedded />
+      </details>
     </form>
   );
 }

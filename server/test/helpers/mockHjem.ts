@@ -28,7 +28,7 @@ export async function startMockHjem(port = 0) {
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const jwk = { ...publicKey.export({ format: 'jwk' }), kid: 'k1', alg: 'ES256', use: 'sig' };
   const pairs = new Map<string, PairRow>();
-  const servers = new Map<string, { secret: string; revoked: boolean; remote: any }>();
+  const servers = new Map<string, { secret: string; revoked: boolean; remote: any; lastName?: string }>();
 
   const mock = {
     url: '',
@@ -188,7 +188,8 @@ export async function startMockHjem(port = 0) {
         if (mock.remotePutError === 400) return send(400, { error: 'remote_failed', message: 'Cloudflare svarte 500' });
         if (body.name === 'tatt') return send(400, { error: 'remote_failed', message: 'Navnet media-tatt er tatt' });
         const s = servers.get(id)!;
-        const name = body.name ?? (s.remote?.hostname?.replace(/^media-|\.skjold-lab\.com$/g, '') || 'hjemme');
+        const name = body.name ?? s.lastName ?? 'hjemme';
+        s.lastName = name;
         // tunnel_token whenever enabled (a rename makes a new tunnel; the same name gives a new token for the same tunnel)
         s.remote = body.enabled ? remoteFor(name, true, true) : { enabled: false };
         return send(200, { remote: s.remote });
@@ -214,6 +215,14 @@ export async function startMockHjem(port = 0) {
     }
     if (req.method === 'POST' && p === '/mock/scenario') {
       mock.scenario = body.scenario;
+      return send(200, { ok: true });
+    }
+    if (req.method === 'POST' && p === '/mock/members') {
+      mock.members = Array.isArray(body) ? body : null;
+      return send(200, { ok: true });
+    }
+    if (req.method === 'POST' && p === '/mock/account') {
+      mock.account = body;
       return send(200, { ok: true });
     }
     if (p === '/mock/pending') return send(200, [...pairs.values()].filter((r) => !r.delivered && !r.decision).map((r) => r.userCode));

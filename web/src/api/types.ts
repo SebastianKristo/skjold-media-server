@@ -18,6 +18,8 @@ export interface SystemInfo {
   isRemote?: boolean;
   /** Passwordless sign-in options (API v2). */
   auth?: { passkeys: boolean; deviceLogin: boolean; skjoldId: { enabled: boolean; label: string; appClientId?: string }; cloud?: { paired: boolean } };
+  /** Media engine: 'builtin' or 'jellyfin' (Jellyfin fetches metadata itself). */
+  engine?: { mode: string; version: string | null };
 }
 
 export type SubtitleMode = 'off' | 'auto' | 'always' | 'forcedOnly';
@@ -434,4 +436,15 @@ export interface PlaybackSession {
   position?: number;
   active?: boolean;
   title: string | null;
+}
+
+/** GET /api/calendar?from&to – episodes grouped by air date. */
+export interface CalendarDay {
+  date: string;
+  items: (ItemSummary & { premiere?: boolean })[];
+}
+
+/** The signed-in user's own rating of an item (1–10, shown as 1–5 stars), or null. */
+export interface UserRating {
+  rating: number | null;
 }

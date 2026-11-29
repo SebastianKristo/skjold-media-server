@@ -56,6 +56,8 @@ export function AccountSettings() {
 
 function PasswordForm() {
   const notify = useToast();
+  // Accounts created from a Skjold account have no password until one is chosen here.
+  const [noPassword, setNoPassword] = useState(useAuth().user?.hasPassword === false);
   const [form, setForm] = useState({ current: '', next: '', confirm: '' });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +71,8 @@ function PasswordForm() {
     try {
       await api.changePassword(form.current, form.next);
       setForm({ current: '', next: '', confirm: '' });
-      notify('Passordet er endret', 'success');
+      notify(noPassword ? 'Passordet er lagret – du kan nå også logge inn med passord' : 'Passordet er endret', 'success');
+      setNoPassword(false);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -80,11 +83,15 @@ function PasswordForm() {
 
   return (
     <form className="group glass-card form" onSubmit={submit}>
-      <h3 className="group__title">Endre passord</h3>
-      <label className="field">
-        <span className="field__label">Nåværende passord</span>
-        <input className="input" type="password" autoComplete="current-password" value={form.current} onChange={set('current')} required />
-      </label>
+      <h3 className="group__title">{noPassword ? 'Velg passord' : 'Endre passord'}</h3>
+      {noPassword ? (
+        <p className="field__hint">Kontoen ble opprettet med Skjold og har ikke passord ennå. Velg et hvis du også vil logge inn med brukernavn og passord.</p>
+      ) : (
+        <label className="field">
+          <span className="field__label">Nåværende passord</span>
+          <input className="input" type="password" autoComplete="current-password" value={form.current} onChange={set('current')} required />
+        </label>
+      )}
       <div className="form__row">
         <label className="field">
           <span className="field__label">Nytt passord</span>
@@ -97,8 +104,8 @@ function PasswordForm() {
       </div>
       {error && <p className="form__error">{error}</p>}
       <div>
-        <button className="btn btn--primary btn--sm" disabled={busy || !form.current || !form.next}>
-          {busy ? <Spinner size={16} /> : 'Endre passord'}
+        <button className="btn btn--primary btn--sm" disabled={busy || (!noPassword && !form.current) || !form.next}>
+          {busy ? <Spinner size={16} /> : noPassword ? 'Lagre passord' : 'Endre passord'}
         </button>
       </div>
     </form>

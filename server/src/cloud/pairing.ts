@@ -294,6 +294,8 @@ async function complete(p: Pairing, d: any) {
     cloudRemote: null,
     cloudTunnelToken: '',
   };
+  // the old server's Skjold domain goes away with it (applyRemote below sets the new one)
+  if (old.cloudRemote?.url && old.remoteUrl === old.cloudRemote.url && !old.remoteUrlManual) patch.remoteUrl = '';
   if (hasOidc) Object.assign(patch, { skjoldIdIssuer: issuer!, skjoldIdClientId: clientId!, skjoldIdClientSecret: clientSecret! });
   else if (old.cloudOidcClientId && old.skjoldIdClientId === old.cloudOidcClientId) Object.assign(patch, { skjoldIdClientId: '', skjoldIdClientSecret: '' });
   if (p.mode === 'setup' && p.serverName) patch.serverName = p.serverName;

@@ -17,6 +17,38 @@ const dedupe = new Map<string, string>(); // key -> task id (queued/running)
 
 export type Progress = (p: number, title?: string) => void;
 
+// Queues with a concurrency limit (e.g. «downloads» = Maks samtidige bakgrunnstranskodinger); others run one at a time.
+const limits = new Map<string, () => number>();
+const active = new Map<string, number>();
+const waiters = new Map<string, (() => void)[]>();
+export function setQueueConcurrency(queue: string, fn: () => number) {
+  limits.set(queue, fn);
+}
+async function acquire(queue: string) {
+  const max = Math.max(1, limits.get(queue)!());
+  if ((active.get(queue) ?? 0) < max) {
+    active.set(queue, (active.get(queue) ?? 0) + 1);
+    return;
+  }
+  await new Promise<void>((r) => waiters.set(queue, [...(waiters.get(queue) ?? []), r]));
+  active.set(queue, (active.get(queue) ?? 0) + 1);
+}
+function release(queue: string) {
+  active.set(queue, Math.max(0, (active.get(queue) ?? 1) - 1));
+  const max = Math.max(1, limits.get(queue)!());
+  const w = waiters.get(queue) ?? [];
+  // Wake as many waiters as there are free slots (the limit may have been raised meanwhile)
+  let free = max - (active.get(queue) ?? 0);
+  while (w.length && free-- > 0) w.shift()!();
+}
+
+type FailListener = (task: Task, error: unknown) => void;
+const failListeners = new Set<FailListener>();
+/** Called when a task fails (Varsler). */
+export function onTaskFailed(fn: FailListener) {
+  failListeners.add(fn);
+}
+
 /**
  * Enqueue a background task. Tasks in the same queue run one at a time.
  * `key` dedupes identical queued/running tasks (e.g. scanning the same library twice).
@@ -38,8 +70,7 @@ export function enqueue(
   const task: Task = { id: newId(), type, title, progress: 0, status: 'queued', startedAt: null, finishedAt: null, error: null };
   tasks.set(task.id, task);
   if (key) dedupe.set(key, task.id);
-  const prev = queues.get(queue) ?? Promise.resolve();
-  const next = prev.then(async () => {
+  const body = async () => {
     task.status = 'running';
     task.startedAt = now();
     try {
@@ -53,12 +84,32 @@ export function enqueue(
       task.status = 'failed';
       task.error = String(e?.message ?? e);
       console.error(`[task] ${type} failed:`, e);
+      for (const fn of failListeners) {
+        try {
+          fn(task, e);
+        } catch {
+          /* ignore */
+        }
+      }
     } finally {
       task.finishedAt = now();
       if (key && dedupe.get(key) === task.id) dedupe.delete(key);
       prune();
     }
-  });
+  };
+  if (limits.has(queue)) {
+    void (async () => {
+      await acquire(queue);
+      try {
+        await body();
+      } finally {
+        release(queue);
+      }
+    })();
+    return task;
+  }
+  const prev = queues.get(queue) ?? Promise.resolve();
+  const next = prev.then(body);
   queues.set(queue, next);
   return task;
 }

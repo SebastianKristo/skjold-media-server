@@ -27,6 +27,8 @@ import {
   StatusRow,
 } from '../components/Onboarding';
 import { errorMessage, useDocumentTitle } from '../utils/hooks';
+import { authFromStatus, cloud } from '../api/cloud';
+import { CloudPairPanel } from '../components/CloudPairPanel';
 
 const FORGOT = 'Glemt passordet? Spør administratoren av serveren.';
 
@@ -472,6 +474,7 @@ export function AuthCallbackPage() {
 
 export function SetupPage() {
   const { completeAuth } = useAuth();
+  const [mode, setMode] = useState<'choose' | 'cloud' | 'manual'>('choose');
   const [form, setForm] = useState({ serverName: '', username: '', password: '', confirm: '', tmdbApiKey: '' });
   const [advanced, setAdvanced] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -504,13 +507,57 @@ export function SetupPage() {
     }
   };
 
+  if (mode === 'choose') {
+    return (
+      <OnboardingScaffold top={<BrandWordmark height={26} />}>
+        <OnboardingTitle title={'Kom i gang'} subtitle="Serveren er ny. Koble den til Skjold-kontoen din, så fylles resten inn automatisk." />
+        <div className="onb-stack" style={{ gap: 18 }}>
+          <FieldBox>
+            <FieldRow icon="server" label="Servernavn" placeholder="Servernavn (valgfritt)" value={form.serverName} onChange={set('serverName')} autoFocus />
+          </FieldBox>
+          <PrimaryButton icon={<BrandMark height={15} />} onClick={() => setMode('cloud')}>
+            Sett opp med Skjold
+          </PrimaryButton>
+          <OrDivider />
+          <SecondaryButton icon={<OnbIcon name="person" />} onClick={() => setMode('manual')}>
+            Sett opp manuelt
+          </SecondaryButton>
+        </div>
+        <p className="onb__hint">Med Skjold blir du administrator med Skjold-kontoen din, og «Logg inn med Skjold» settes opp av seg selv.</p>
+      </OnboardingScaffold>
+    );
+  }
+
+  if (mode === 'cloud') {
+    return (
+      <OnboardingScaffold top={<BackButton onClick={() => setMode('choose')} />}>
+        <OnboardingTitle title={'Sett opp\nmed Skjold'} subtitle="Godkjenn serveren med Skjold-kontoen din. Den blir administrator her." />
+        {error && <ErrorRow message={error} />}
+        <CloudPairPanel
+          variant="onboarding"
+          start={() => cloud.setupStart(form.serverName.trim() || undefined)}
+          poll={cloud.setupStatus}
+          cancel={cloud.setupCancel}
+          onApproved={(st) => {
+            const res = authFromStatus(st);
+            if (res) completeAuth(res);
+            else setError('Serveren er koblet til, men innloggingen kom ikke fram. Last siden på nytt og logg inn med Skjold.');
+          }}
+        />
+        <SecondaryButton icon={<OnbIcon name="person" />} onClick={() => setMode('manual')}>
+          Sett opp manuelt
+        </SecondaryButton>
+      </OnboardingScaffold>
+    );
+  }
+
   return (
-    <OnboardingScaffold top={<BrandWordmark height={26} />}>
+    <OnboardingScaffold top={<BackButton onClick={() => setMode('choose')} />}>
       <OnboardingTitle title={'Opprett\nadministrator'} subtitle="Serveren er ny. Den første kontoen blir administrator." />
       <form className="onb-stack" onSubmit={submit} noValidate style={{ gap: 18 }}>
         <FieldBox error={!!error}>
-          <FieldRow icon="server" label="Servernavn" placeholder="Servernavn (valgfritt)" value={form.serverName} onChange={set('serverName')} autoFocus />
-          <FieldRow icon="person" label="Brukernavn" autoComplete="username" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={form.username} onChange={set('username')} />
+          <FieldRow icon="server" label="Servernavn" placeholder="Servernavn (valgfritt)" value={form.serverName} onChange={set('serverName')} />
+          <FieldRow icon="person" label="Brukernavn" autoComplete="username" autoCapitalize="off" autoCorrect="off" spellCheck={false} value={form.username} onChange={set('username')} autoFocus />
           <PasswordRow label="Passord" autoComplete="new-password" value={form.password} onChange={set('password')} />
           <PasswordRow label="Gjenta passord" autoComplete="new-password" value={form.confirm} onChange={set('confirm')} />
         </FieldBox>

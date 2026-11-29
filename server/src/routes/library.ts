@@ -8,6 +8,7 @@ import { identifyItem, identifySearch, refreshItem, ensurePersonDetails, type It
 import { itemImage, personImage, contentTypeFor } from '../images.js';
 import { notFound, badRequest, now, sortTitle } from '../util/misc.js';
 import { tmdbEnabled } from '../metadata/tmdb.js';
+import { getRating, setRating } from '../ratings.js';
 
 const SORTS: Record<string, string> = {
   title: 'i.sort_title COLLATE NOCASE',
@@ -188,6 +189,12 @@ export default async function libraryRoutes(app: FastifyInstance) {
       return userDataFor(req.user.id, item).userData;
     });
   }
+
+  // ---- The user's own rating (1–10, null = none) ----
+  app.get<{ Params: { id: string } }>('/api/items/:id/rating', async (req) => ({ rating: getRating(req.user.id, req.params.id) }));
+  app.put<{ Params: { id: string }; Body: { rating?: number | null } }>('/api/items/:id/rating', async (req) => ({
+    rating: setRating(req.user.id, req.params.id, req.body?.rating ?? null),
+  }));
 
   // ---- Fix match / metadata editing (admin) ----
   app.get<{ Params: { id: string }; Querystring: { q?: string; year?: string } }>('/api/items/:id/identify', async (req) => {

@@ -249,7 +249,7 @@ function SkjoldIdAccountSection() {
 const SKJOLD_KEYS: (keyof SkjoldIdSettings)[] = ['skjoldIdIssuer', 'skjoldIdClientId', 'skjoldIdClientSecret', 'skjoldIdAutoCreateUsers', 'skjoldIdLabel', 'skjoldIdScopes'];
 
 /** Rendered inside the Server panel's <form>: uses type="button" everywhere and saves its own fields. */
-export function SkjoldIdServerSettings() {
+export function SkjoldIdServerSettings({ embedded }: { embedded?: boolean } = {}) {
   const notify = useToast();
   const settings = useAsync(() => api.settings() as Promise<ServerSettings & Partial<SkjoldIdSettings> & { skjoldIdHasSecret?: boolean }>, []);
   const config = useAsync(() => pwless.skjoldConfig(), []);
@@ -335,13 +335,14 @@ export function SkjoldIdServerSettings() {
   );
 
   return (
-    <div className="group glass-card form">
+    <div className={embedded ? 'form' : 'group glass-card form'}>
       <div className="settings-section__head">
         <h3 className="group__title">Logg inn med Skjold (Skjold-ID)</h3>
         <span className={`pill ${config.data?.enabled ? 'pill--accent' : ''}`}>{config.data?.enabled ? 'Aktiv' : 'Ikke satt opp'}</span>
       </div>
       <p className="field__hint">
-        Lar brukere logge inn med Skjold-kontoen sin (Skjold-hjem) via OpenID Connect med PKCE. Opprett en klient på{' '}
+        Fylles ut automatisk når serveren er koblet til Skjold Cloud. Manuelt: lar brukere logge inn med Skjold-kontoen sin (Skjold-hjem) via
+        OpenID Connect med PKCE. Opprett en klient på{' '}
         <a href="https://hjem.skjold-lab.com/konto" target="_blank" rel="noreferrer">
           hjem.skjold-lab.com/konto
         </a>{' '}

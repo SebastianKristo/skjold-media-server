@@ -1,10 +1,49 @@
-/* Skjold design tokens – see docs/DESIGN.md */
+/* Skjold design tokens – see docs/DESIGN.md and brand/ (Skjold gold, Sora + IBM Plex Mono, background #0B0B0C).
+   The browse UI follows Plex Web's layout and is always dark. */
+@font-face {
+  font-family: 'Sora';
+  src: url('/fonts/sora-latin-300-normal.woff2') format('woff2');
+  font-weight: 300;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Sora';
+  src: url('/fonts/sora-latin-400-normal.woff2') format('woff2');
+  font-weight: 400 500;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Sora';
+  src: url('/fonts/sora-latin-600-normal.woff2') format('woff2');
+  font-weight: 600 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('/fonts/ibm-plex-mono-latin-400-normal.woff2') format('woff2');
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'IBM Plex Mono';
+  src: url('/fonts/ibm-plex-mono-latin-500-normal.woff2') format('woff2');
+  font-weight: 500 800;
+  font-display: swap;
+}
+
 :root {
   color-scheme: dark;
-  --bg: #141416;
-  --bg-elevated: #1c1c1f;
-  --sidebar-bg: #1b1b1e;
-  --topbar-bg: #0e0e10;
+  /* brand */
+  --gold: #d9a441;
+  --gold-light: #f0c46a;
+  --brand-light: #f2f2ee;
+  --brand-muted: #8b8b86;
+
+  --bg: #0b0b0c;
+  --bg-elevated: #1c1c1e;
+  --sidebar-bg: #19191a;
+  --topbar-bg: #1f1f1f;
+  --panel: #19191a;
   --surface: rgba(28, 28, 32, 0.72);
   --surface-strong: rgba(36, 36, 42, 0.9);
   --fill: rgba(255, 255, 255, 0.08);
@@ -14,12 +53,14 @@
   --label: #ffffff;
   --label-2: rgba(235, 235, 245, 0.62);
   --label-3: rgba(235, 235, 245, 0.38);
-  --accent: #ffb340;
-  --accent-contrast: #1b1200;
-  --accent-soft: rgba(255, 179, 64, 0.16);
+  /* Skjold gold, a touch brighter than --gold for small UI text on near-black */
+  --accent: #e0a93e;
+  --accent-hover: var(--gold-light);
+  --accent-contrast: #1a1204;
+  --accent-soft: rgba(224, 169, 62, 0.16);
   --success: #32d74b;
   --danger: #ff453a;
-  --placeholder: #222226;
+  --placeholder: #202022;
 
   --blur: saturate(180%) blur(30px);
   --shadow-card: 0 12px 32px rgba(0, 0, 0, 0.45);
@@ -28,7 +69,7 @@
   --radius-card: 12px;
   --radius-btn: 12px;
   --radius-sheet: 20px;
-  --radius-poster: 8px;
+  --radius-poster: 4px;
 
   --s1: 4px;
   --s2: 8px;
@@ -40,46 +81,19 @@
   --s8: 48px;
 
   --gutter: 48px;
-  --nav-h: 60px;
+  --nav-h: 64px;
   --tabbar-h: 0px;
-  --sidebar-w: 248px;
+  --sidebar-w: 260px;
   --sidebar-w-compact: 76px;
 
-  --font: -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-mono: ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
+  --font: 'Sora', -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', system-ui, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SF Mono', SFMono-Regular, Menlo, Consolas, monospace;
 
-  --poster-w: clamp(128px, 11.5vw, 196px);
+  --poster-w: 182px;
   --thumb-w: clamp(250px, 22vw, 380px);
-  --person-w: clamp(110px, 11.5vw, 170px);
+  --person-w: 220px;
 
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
-}
-
-@media (prefers-color-scheme: light) {
-  :root {
-    color-scheme: light;
-    --bg: #f5f5f7;
-    --bg-elevated: #ffffff;
-    --sidebar-bg: #ebebef;
-    --topbar-bg: #ffffff;
-    --surface: rgba(255, 255, 255, 0.72);
-    --surface-strong: rgba(255, 255, 255, 0.92);
-    --fill: rgba(0, 0, 0, 0.05);
-    --fill-hover: rgba(0, 0, 0, 0.09);
-    --fill-active: rgba(0, 0, 0, 0.14);
-    --separator: rgba(0, 0, 0, 0.1);
-    --label: #1d1d1f;
-    --label-2: rgba(60, 60, 67, 0.62);
-    --label-3: rgba(60, 60, 67, 0.38);
-    --accent: #e08a00;
-    --accent-contrast: #ffffff;
-    --accent-soft: rgba(224, 138, 0, 0.14);
-    --success: #28a745;
-    --danger: #d70015;
-    --placeholder: #e3e3e8;
-    --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.14);
-    --shadow-pop: 0 24px 60px rgba(0, 0, 0, 0.18);
-  }
 }
 
 @media (max-width: 1099px) {
@@ -99,7 +113,7 @@
     --tabbar-h: calc(56px + env(safe-area-inset-bottom, 0px));
     --poster-w: 118px;
     --thumb-w: 248px;
-    --person-w: 104px;
+    --person-w: 120px;
   }
 }
 @media (min-width: 1800px) {

@@ -65,11 +65,28 @@ const PATHS = {
   moreVertical: 'M12 5h.01M12 12h.01M12 19h.01',
   caretDown: 'M7 10l5 5 5-5z',
   copy: 'M9 9h11v11H9zM5 15H4V4h11v1',
+  minimize: 'M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5',
+  maximize: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
+  wrench: 'M14.7 6.3a4 4 0 0 0 5 5L21 13l-8 8a2.8 2.8 0 0 1-4-4l8-8zM14.7 6.3 17 4l3 3-2.3 2.3M5 5l4 4M3.5 6.5l3-3',
+  cast: 'M3 8V6a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1h-6M3 12a7 7 0 0 1 7 7M3 16a3 3 0 0 1 3 3M3 19h.01',
+  airplay: 'M6 17H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1h-2M12 14l5 6H7z',
+  bookmark: 'M6 3.5h12a.5.5 0 0 1 .5.5v16.5L12 16l-6.5 4.5V4a.5.5 0 0 1 .5-.5z',
+  image: 'M3 5h18v14H3zM3 16l5-5 4 4 3-3 6 6M15.5 9.5h.01',
+  list: 'M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01',
+  music: 'M9 18V5l11-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  thumbsUp: 'M7 10v10H4V10zM7 10l4-7a2 2 0 0 1 2.6 2.4L12.5 9H19a2 2 0 0 1 2 2.3l-1.3 7A2 2 0 0 1 17.7 20H7',
+  thumbsDown: 'M7 14V4H4v10zM7 14l4 7a2 2 0 0 0 2.6-2.4L12.5 15H19a2 2 0 0 0 2-2.3l-1.3-7A2 2 0 0 0 17.7 4H7',
+  circle: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
+  trailer: 'M3 5h18v14H3zM10 9v6l5-3z',
+  dots: 'M5 12h.01M12 12h.01M19 12h.01',
 } as const;
 
 export type IconName = keyof typeof PATHS;
 
 const FILLED: Partial<Record<IconName, true>> = { play: true, pause: true, skip: true, next: true, caretDown: true };
+
+/** Icons drawn with dots that need a heavier stroke. */
+const HEAVY: Partial<Record<IconName, number>> = { more: 3, dots: 3, moreVertical: 3.2 };
 
 export function Icon({
   name,
@@ -85,7 +102,7 @@ export function Icon({
       viewBox="0 0 24 24"
       fill={fill ? 'currentColor' : 'none'}
       stroke="currentColor"
-      strokeWidth={fill ? 0 : 1.8}
+      strokeWidth={fill ? 0 : HEAVY[name] ?? 1.8}
       strokeLinecap="round"
       strokeLinejoin="round"
       aria-hidden="true"
@@ -97,18 +114,33 @@ export function Icon({
   );
 }
 
-/** Skjold mark: a simple rounded shield with a play notch. Original. */
+/** Skjold mark (brand/logo/skjold-merke-*.svg): five rounded bars hanging from a common top, the middle one gold. */
+const BARS: [number, number, boolean][] = [
+  [0, 58.82, false],
+  [36.76, 88.24, false],
+  [73.53, 117.65, true],
+  [110.29, 88.24, false],
+  [147.06, 58.82, false],
+];
+
 export function Logo({ size = 28 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-      <defs>
-        <linearGradient id="skjold-g" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0" stopColor="#FFC766" />
-          <stop offset="1" stopColor="#F08C00" />
-        </linearGradient>
-      </defs>
-      <path d="M16 2.5 4.5 6.8v8.4c0 7 4.9 12.2 11.5 14.3 6.6-2.1 11.5-7.3 11.5-14.3V6.8z" fill="url(#skjold-g)" />
-      <path d="M13 10.5v10.5l8.5-5.25z" fill="#0B0B0F" opacity="0.85" />
+    <svg width={(size * 169.12) / 117.65} height={size} viewBox="0 0 169.12 117.65" aria-hidden="true" focusable="false" className="logo-mark">
+      {BARS.map(([x, h, gold]) => (
+        <rect key={x} x={x} y={0} width={22.06} height={h} rx={11.03} fill={gold ? '#D9A441' : 'var(--logo-bar, #F2F2EE)'} />
+      ))}
     </svg>
+  );
+}
+
+/** Mark + SKJOLD wordmark (Sora SemiBold) for the top bar. */
+export function Wordmark({ size = 22 }: { size?: number }) {
+  return (
+    <span className="wordmark" role="img" aria-label="Skjold Media">
+      <Logo size={size} />
+      <span className="wordmark__text" aria-hidden>
+        SKJOLD
+      </span>
+    </span>
   );
 }

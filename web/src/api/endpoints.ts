@@ -2,6 +2,7 @@ import { request } from './client';
 import type {
   AdminUser,
   AuthResponse,
+  CalendarDay,
   Device,
   DownloadJob,
   FsListing,
@@ -33,6 +34,7 @@ import type {
   Task,
   User,
   UserData,
+  UserRating,
 } from './types';
 
 const id = encodeURIComponent;
@@ -85,6 +87,11 @@ export const api = {
     request<UserData>(`/api/items/${id(itemId)}/played`, { method: played ? 'POST' : 'DELETE' }),
   setFavorite: (itemId: string, favorite: boolean) =>
     request<UserData>(`/api/items/${id(itemId)}/favorite`, { method: favorite ? 'POST' : 'DELETE' }),
+  calendar: (from: string, to: string, scope?: 'mine', signal?: AbortSignal) =>
+    request<{ days: CalendarDay[] }>('/api/calendar', { query: { from, to, scope }, signal }),
+  rating: (itemId: string, signal?: AbortSignal) => request<UserRating>(`/api/items/${id(itemId)}/rating`, { signal }),
+  setRating: (itemId: string, rating: number | null) =>
+    request<UserRating>(`/api/items/${id(itemId)}/rating`, { method: 'PUT', body: { rating } }),
 
   // Metadata (admin)
   identifySearch: (itemId: string, q: string, year?: number | null) =>
