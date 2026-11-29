@@ -624,6 +624,9 @@ a.activity__row:hover {
     top: 10px;
     right: 8px;
   }
+  .banner__body {
+    flex: 1 1 calc(100% - 70px);
+  }
   .banner__cta {
     margin-left: 64px;
   }

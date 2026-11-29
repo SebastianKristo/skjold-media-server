@@ -63,7 +63,7 @@ export const MediaCard = memo(function MediaCard({ item, variant = 'poster', to,
   const text = cardText(item, variant);
   const lines = subtitle !== undefined ? [subtitle, ...text.lines.slice(1)].filter(Boolean) as string[] : text.lines;
   const progress = ud?.progress ?? 0;
-  const inProgress = showProgress && progress > 0.005 && !ud.played;
+  const inProgress = showProgress && (item.type === 'movie' || item.type === 'episode') && progress > 0.005 && !ud.played;
   const remaining = inProgress ? formatRemaining({ ...item, userData: ud }) : null;
   const noteLine = note !== undefined ? note : variant === 'thumb' ? remaining : null;
   const img = variant === 'poster' ? item.posterUrl ?? item.thumbUrl : item.thumbUrl ?? item.backdropUrl ?? item.posterUrl;

@@ -552,6 +552,13 @@ select.input option {
 .card__art:focus-within .card__link::after {
   opacity: 1;
 }
+.card__link .img__title {
+  transition: opacity 0.15s;
+}
+.card__art:hover .img__title,
+.card__art:focus-within .img__title {
+  opacity: 0;
+}
 .card__hover {
   position: absolute;
   inset: 0;
@@ -989,12 +996,13 @@ select.input option {
   margin-top: 4px;
 }
 .hero .btn--glass {
-  background: rgba(255, 255, 255, 0.16);
+  background: rgba(20, 20, 22, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   color: #fff;
   border-radius: 8px;
 }
 .hero .btn--glass:hover {
-  background: rgba(255, 255, 255, 0.26);
+  background: rgba(20, 20, 22, 0.62);
 }
 .hero__dots {
   position: absolute;
@@ -1017,8 +1025,8 @@ select.input option {
 }
 @media (max-width: 640px) {
   .hero {
-    height: 62vh;
-    min-height: 380px;
+    height: 54vh;
+    min-height: 360px;
     border-radius: 12px;
   }
   .hero__content {

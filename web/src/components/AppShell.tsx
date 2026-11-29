@@ -176,7 +176,7 @@ function TopSearch() {
 
   const go = (v: string) => {
     const q = v.trim();
-    navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search', { replace: onSearch });
+    navigate(q ? `/search?q=${encodeURIComponent(q)}` : '/search', { replace: window.location.pathname === '/search' });
   };
 
   return (
