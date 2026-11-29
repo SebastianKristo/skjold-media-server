@@ -225,3 +225,70 @@ with `/api/playback/progress` when back online (queue offline progress events).
 | GET/POST/DELETE | `/api/users`, `/api/users/:id` | `{ username, password, isAdmin }` |
 | GET | `/api/tasks` | `{ id, type, title, progress, status, startedAt }[]` running/recent background tasks |
 | GET | `/api/sessions` | active playback sessions |
+
+---
+
+## Innlogging uten passord (v2)
+
+`GET /api/system/info` gets `auth: { passkeys: boolean, deviceLogin: boolean, skjoldId: { enabled: boolean, label: string } }`
+and `engine: { mode: "builtin" | "jellyfin", version: string | null }`.
+
+### Logg inn med kode / QR (TV, ny telefon, nettleser)
+Like Jellyfin Quick Connect / Netflix TV sign-in. The *new* device shows a code + QR, an already signed-in device approves.
+
+| Method | Path | Auth | Body / response |
+|---|---|---|---|
+| POST | `/api/auth/device/start` | public | `{ deviceName, deviceType }` → `{ code: "K7Q4MX", displayCode: "K7Q-4MX", qrUrl: "<base>/link?code=K7Q4MX", pollToken, interval: 2, expiresAt }` (code: 6 chars from `ABCDEFGHJKMNPQRSTUVWXYZ23456789`, valid 10 min) |
+| GET | `/api/auth/device/poll?pollToken=` | public | `{ status: "pending" \| "approved" \| "denied" \| "expired", token?, user? }` (token returned once) |
+| GET | `/api/auth/device/:code` | user | `{ code, deviceName, deviceType, createdAt, ip }` – shown on the approving device |
+| POST | `/api/auth/device/:code/approve` · `/deny` | user | `{ ok: true }` – the new device signs in as the approving user |
+
+Web route `/link` (optionally `/link?code=…`): enter/confirm a code. Apps: «Koble til en enhet» (scan QR or type code).
+`qrUrl` uses `remoteUrl` when set, else the request origin.
+
+### Passkeys (WebAuthn)
+RP ID = hostname the web client is served from (needs HTTPS, or `localhost`). Native apps use passkeys through the
+browser flow below (ASWebAuthenticationSession / Custom Tabs), so no associated-domains entitlement is needed per server.
+
+| Method | Path | Auth | |
+|---|---|---|---|
+| POST | `/api/auth/passkey/register/options` | user | → `PublicKeyCredentialCreationOptionsJSON` |
+| POST | `/api/auth/passkey/register/verify` | user | `{ response, name }` → `Passkey` |
+| GET | `/api/auth/passkeys` | user | → `Passkey[]` = `{ id, name, createdAt, lastUsedAt }` |
+| DELETE | `/api/auth/passkeys/:id` | user | |
+| POST | `/api/auth/passkey/login/options` | public | `{ username? }` → `{ challengeId, options: PublicKeyCredentialRequestOptionsJSON }` |
+| POST | `/api/auth/passkey/login/verify` | public | `{ challengeId, response, deviceName, deviceType }` → `AuthResponse` |
+
+### Logg inn med Skjold (Skjold-ID, OIDC)
+Server-side OIDC client (authorization code + PKCE). Configured by the admin: `skjoldIdIssuer`, `skjoldIdClientId`,
+`skjoldIdClientSecret`, `skjoldIdAutoCreateUsers` (settings). Users can link their Skjold-ID in Konto.
+
+| Method | Path | Auth | |
+|---|---|---|---|
+| GET | `/api/auth/skjold/start?redirect=<target>&link=0\|1` | public (link=1 needs `token`) | 302 → Skjold-ID authorize |
+| GET | `/api/auth/skjold/callback` | public | 302 → `<target>?code=<one-time>` (or `?error=`) |
+| POST | `/api/auth/exchange` | public | `{ code, deviceName, deviceType }` → `AuthResponse` (one-time codes live 60 s) |
+
+### App sign-in through the browser (passkey or Skjold-ID)
+Apps open `<server>/auth/app?redirect=skjold://auth&deviceName=…` in ASWebAuthenticationSession (Apple) or a Custom Tab
+(Android). The web page offers passkey / Skjold-ID / password, then redirects to `skjold://auth?code=<one-time>`;
+the app calls `POST /api/auth/exchange`. Allowed redirect targets: `skjold://…` and same-origin paths.
+
+## Medie-motor og plugins (admin)
+
+Skjold can run **Jellyfin as its engine** (bundled in the Docker image, listening on 127.0.0.1 only, or an existing external
+Jellyfin). Jellyfin then does library scanning, metadata (TMDB/OMDb/TVDB…), artwork, matching, transcoding and plugins;
+Skjold keeps its own API, users, login, design and extras (subtitle editor, downloads, recommendations).
+Item ids are Jellyfin ids in engine mode. Clients don't change.
+
+| Method | Path | |
+|---|---|---|
+| GET | `/api/engine/status` | `{ mode, running, version, url, managed: boolean }` |
+| POST | `/api/engine/restart` | |
+| GET | `/api/plugins` | installed: `{ id, name, version, description, status, canUninstall, hasConfiguration, imageUrl }[]` |
+| GET | `/api/plugins/catalog` | `{ guid, name, category, description, overview, imageUrl, installed, versions: { version, targetAbi, repositoryUrl }[] }[]` |
+| POST | `/api/plugins/install` | `{ guid, name, version?, repositoryUrl? }` |
+| POST | `/api/plugins/:id/:version/enable` · `/disable` | |
+| DELETE | `/api/plugins/:id/:version` | uninstall |
+| GET / PUT | `/api/plugins/:id/configuration` | plugin configuration JSON |
+| GET / PUT | `/api/plugins/repositories` | `{ name, url, enabled }[]` |
