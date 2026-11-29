@@ -20,6 +20,18 @@ Brukeren skriver norsk – svar og UI-tekster på norsk (bokmål).
    tilbakeknapp og serverbrikke på innlogging, «Glemt passordet? Spør administratoren av serveren.»
    Komponentene ligger i `apps/apple/Shared/Screens/OnboardingComponents.swift`.
 4. Ta inspirasjon fra Plex, Jellyfin og Silo, men aldri kopier logoer, navn eller grafikk.
+5. **Felles Skjold-merkevare** (bestemt 29.11.2026): bruk merket, fargene og skriftene i `brand/` (Sora + IBM Plex Mono,
+   Skjold-gull `#D9A441`/`#F0C46A`, bakgrunn `#0B0B0C`). Produktnavn «Skjold Media» (ordmerke SKJOLD i Sora SemiBold).
+6. **Web = Plex-oppsett med Silo-stil:** struktur og oppsett som Plex Web (toppfelt med meny, logo, tilbake, bred søkekapsel
+   og ikoner til høyre; enkelt sidepanel Hjem/Filmer/Serier/Nedlastinger/Mer; biblioteksider med «Anbefalt / Bibliotek /
+   Kategorier»; plakatrader med piler), men visuell stil fra Silo (mørkere flater, avrundede kort, kvalitetsmerker som piller,
+   myk typografi) i Skjold-merkevaren.
+7. **Jellyfin er motoren** (bestemt 29.11.2026): bruk Jellyfin under panseret for skanning, metadata, omslag, matching,
+   transkoding, trickplay og plugins. Skjold eier API-et, brukere, innlogging, design og ekstrafunksjoner.
+8. **Innlogging:** passord, passkey, kode/QR («Koble til en enhet») og «Logg inn med Skjold» (OIDC mot Skjold-hjem,
+   https://hjem.skjold-lab.com – bestilt hos Skjold-app-økten i pult-forsterker; knappen er skjult til OIDC finnes).
+9. **Felles repo:** medieserveren skal inn i det private `skjold`-repoet som `media/` når eieren har laget det.
+   Apple: team `23A28PYU2U`, bundle-ID-er `no.kristo.skjold.media.*` (no.kristo.skjold er Skjold-appen).
 
 ## Kommandoer
 - Server: `cd server && npm test` og `npm run typecheck`
