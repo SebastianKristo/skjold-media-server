@@ -37,6 +37,11 @@ export async function startMockHjem(port = 0) {
     interval: 0,
     expiresIn: 600,
     remoteOnPoll: true,
+    /** oidc: null in the poll result (hjem got no usable redirect_uris) */
+    oidcNull: false,
+    /** F members list; null = endpoint not built yet (404) */
+    members: null as null | Record<string, unknown>[],
+    memberCalls: 0,
     account: { sub: 'usr_sebastian', email: 'sebastian@example.no', name: 'Sebastian Kristo', picture: 'https://example.no/avatar.png' } as Record<string, string>,
     starts: [] as any[],
     polls: [] as string[],
@@ -145,7 +150,7 @@ export async function startMockHjem(port = 0) {
         return send(200, {
           server_id: id,
           server_secret: secret,
-          oidc: { issuer: mock.url, client_id: `skjold_${rnd(8)}`, client_secret: `skh_${rnd(24)}` },
+          oidc: mock.oidcNull ? null : { issuer: mock.url, client_id: `skjold_${rnd(8)}`, client_secret: `skh_${rnd(24)}` },
           account: mock.account,
           ...(remote ? { remote } : {}),
         });
@@ -163,10 +168,14 @@ export async function startMockHjem(port = 0) {
           return row.polls <= mock.pendingPolls ? pending() : approve();
       }
     }
-    const m = p.match(/^\/api\/cloud\/servers\/([^/]+)(\/remote)?$/);
+    const m = p.match(/^\/api\/cloud\/servers\/([^/]+)(\/remote|\/members)?$/);
     if (m) {
       const id = basic();
       if (!id || id !== decodeURIComponent(m[1]!)) return send(401, { error: 'invalid_client' });
+      if (m[2] === '/members' && req.method === 'GET') {
+        mock.memberCalls++;
+        return mock.members ? send(200, mock.members) : send(404, { error: 'not_found' });
+      }
       if (m[2] && req.method === 'PUT') {
         mock.remotePuts.push({ id, body });
         if (body.name === 'tatt') return send(409, { error: 'conflict', message: 'Adressen media-tatt.skjold-lab.com er tatt' });
@@ -178,7 +187,7 @@ export async function startMockHjem(port = 0) {
       }
       if (req.method === 'PUT') {
         mock.heartbeats.push({ id, auth: req.headers.authorization, body });
-        return send(200, { ok: true, last_seen: new Date().toISOString() });
+        return send(200, { ok: true, server_id: id });
       }
       if (req.method === 'DELETE') {
         mock.deletes.push(id);

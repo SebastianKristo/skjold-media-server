@@ -15,6 +15,7 @@ import adminRoutes from './routes/admin.js';
 import calendarRoutes from './routes/calendar.js';
 import passwordlessRoutes, { PASSWORDLESS_PUBLIC } from './routes/passwordless.js';
 import cloudRoutes, { CLOUD_PUBLIC } from './routes/cloud.js';
+import avatarRoutes, { AVATARS_PUBLIC } from './routes/avatars.js';
 import { startCloudSync, cancelAllPairings } from './cloud/pairing.js';
 import { stopTunnel } from './cloud/tunnel.js';
 import { startReaper } from './playback/hls.js';
@@ -22,7 +23,7 @@ import { resumeDownloads } from './downloads.js';
 import { scanLibraryTask, watchLibraries } from './library/scanner.js';
 import { installEngine, engineActive } from './engine/index.js';
 
-const PUBLIC = [/^\/api\/health$/, /^\/api\/system\/info$/, /^\/api\/setup$/, /^\/api\/auth\/login$/, /^\/api\/hls\//, /^\/api\/images\//, /^\/api\/trickplay\//, /^\/api\/engine\/s\//, PASSWORDLESS_PUBLIC, CLOUD_PUBLIC];
+const PUBLIC = [/^\/api\/health$/, /^\/api\/system\/info$/, /^\/api\/setup$/, /^\/api\/auth\/login$/, /^\/api\/hls\//, /^\/api\/images\//, /^\/api\/trickplay\//, /^\/api\/engine\/s\//, PASSWORDLESS_PUBLIC, CLOUD_PUBLIC, AVATARS_PUBLIC];
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL ?? 'info', transport: undefined },
@@ -78,6 +79,7 @@ await app.register(adminRoutes);
 await app.register(calendarRoutes);
 await app.register(passwordlessRoutes);
 await app.register(cloudRoutes);
+await app.register(avatarRoutes);
 
 app.get('/api/health', async () => ({ ok: true }));
 

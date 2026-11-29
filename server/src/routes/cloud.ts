@@ -7,6 +7,7 @@ import { checkLimit, rateLimit, requestOrigin } from '../passwordless/core.js';
 import { NOT_LINKED_MESSAGE, skjoldIdEnabled, uniqueUsername } from '../passwordless/skjoldId.js';
 import { cancelPairing, cloudPaired, cloudStatus, heartbeat, pairingStatus, setRemote, startPairing, unpair } from '../cloud/pairing.js';
 import { userForClaims, verifyIdToken } from '../cloud/tokenExchange.js';
+import { membersView, syncMembers } from '../cloud/members.js';
 import { setupRequired } from './auth.js';
 import { authResponse } from './passwordless.js';
 
@@ -44,6 +45,16 @@ export default async function cloudRoutes(app: FastifyInstance) {
     requireAdmin(req);
     return unpair();
   });
+  app.get('/api/cloud/members', async (req) => {
+    requireAdmin(req);
+    return membersView();
+  });
+  app.post('/api/cloud/members/sync', async (req) => {
+    requireAdmin(req);
+    rateLimit(`cloud-members:${req.user.id}`, 30, 10 * 60_000);
+    const r = await syncMembers((e) => req.log.warn({ err: e }, 'Skjold Cloud member sync'));
+    return { ...membersView(), result: r };
+  });
   app.put<{ Body: { enabled?: boolean; name?: string } }>('/api/cloud/remote', async (req) => {
     requireAdmin(req);
     rateLimit(`cloud-remote:${req.user.id}`, 20, 10 * 60_000);
@@ -76,7 +87,12 @@ export default async function cloudRoutes(app: FastifyInstance) {
       if (e instanceof HttpError && e.statusCode === 401) rateLimit(key, 1e9, 5 * 60_000);
       throw e;
     }
-    const userId = userForClaims(claims, uniqueUsername);
+    let userId = userForClaims(claims, uniqueUsername);
+    // Shared with this server in Skjold Cloud a minute ago? Fetch the member list once and try again.
+    if (!userId && cloudPaired()) {
+      await syncMembers((e) => req.log.warn({ err: e }, 'Skjold Cloud member sync'));
+      userId = userForClaims(claims, uniqueUsername);
+    }
     if (!userId) return reply.code(403).send({ error: 'not_linked', message: NOT_LINKED_MESSAGE });
     return authResponse(userId, req.body?.deviceName, req.body?.deviceType);
   });

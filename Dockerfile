@@ -17,12 +17,23 @@ RUN npm run build && npm prune --omit=dev
 # Node runtime to copy into the Jellyfin image
 FROM node:22-bookworm-slim AS noderuntime
 
+# cloudflared for «Fjerntilgang via Skjold Cloud» (Skjold starts it itself with the tunnel token it gets from Skjold Cloud)
+FROM debian:bookworm-slim AS cloudflared
+ARG TARGETARCH
+ARG CLOUDFLARED_VERSION=latest
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl \
+ && if [ "$CLOUDFLARED_VERSION" = "latest" ]; then base=https://github.com/cloudflare/cloudflared/releases/latest/download; \
+    else base=https://github.com/cloudflare/cloudflared/releases/download/$CLOUDFLARED_VERSION; fi \
+ && curl -fsSL -o /cloudflared "$base/cloudflared-linux-${TARGETARCH:-amd64}" \
+ && chmod +x /cloudflared && /cloudflared --version
+
 # ---- Runtime: official Jellyfin image + Node 22 ----
 # One container runs Skjold (port 7979) and the bundled Jellyfin engine, which Skjold starts as a child process
 # bound to 127.0.0.1:8096 only (no extra public port – the base image's EXPOSE 8096 is only metadata, nothing listens publicly).
 # jellyfin-ffmpeg (chromaprint, zscale tonemapping, VAAPI/QSV/NVENC drivers) is used by Skjold too.
 FROM jellyfin/jellyfin:10.11.11@sha256:aefb67e6a7ff1debdd154a78a7bbb780fd0c873d8639210a7f6a2016ad2b35db
 COPY --from=noderuntime /usr/local/bin/node /usr/local/bin/node
+COPY --from=cloudflared /cloudflared /usr/local/bin/cloudflared
 RUN apt-get update \
  && apt-get install -y --no-install-recommends tini ca-certificates \
  && rm -rf /var/lib/apt/lists/* \

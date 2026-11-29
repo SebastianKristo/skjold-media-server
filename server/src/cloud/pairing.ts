@@ -42,7 +42,7 @@ interface HjemResponse {
   data: any;
 }
 
-async function hjem(method: string, path: string, body?: unknown, basic?: { id: string; secret: string }): Promise<HjemResponse> {
+export async function hjem(method: string, path: string, body?: unknown, basic?: { id: string; secret: string }): Promise<HjemResponse> {
   const base = cloudBase();
   const url = `${base}${path}`;
   const headers: Record<string, string> = { accept: 'application/json', 'user-agent': `SkjoldMedia/${config.version}` };
@@ -254,11 +254,13 @@ async function pollOnce(p: Pairing) {
 async function complete(p: Pairing, d: any) {
   const serverId = clip(d?.server_id, 200);
   const serverSecret = clip(d?.server_secret, 1000);
+  // oidc is null when hjem got no usable redirect_uris – pairing still works, «Logg inn med Skjold» doesn't.
   const issuer = httpUrl(d?.oidc?.issuer);
   const clientId = clip(d?.oidc?.client_id, 500);
   const clientSecret = clip(d?.oidc?.client_secret, 1000);
+  const hasOidc = !!(issuer && clientId && clientSecret);
   const sub = clip(d?.account?.sub, 500);
-  if (!serverId || !serverSecret || !issuer || !clientId || !clientSecret || !sub) throw new HttpError(502, 'Skjold Cloud svarte med ufullstendig koblingsinformasjon');
+  if (!serverId || !serverSecret || !sub || (d?.oidc && !hasOidc)) throw new HttpError(502, 'Skjold Cloud svarte med ufullstendig koblingsinformasjon');
   const picture = httpUrl(d.account.picture);
   const account: CloudAccount = {
     sub,
@@ -273,8 +275,12 @@ async function complete(p: Pairing, d: any) {
     const username = uniqueUsername({ email: account.email, name: account.name });
     userId = createUser(username, crypto.randomBytes(32).toString('base64url'), true);
     // No password until the owner chooses one (password sign-in is off for this account until then).
-    run('UPDATE users SET password_hash = ? WHERE id = ?', NO_PASSWORD, userId);
+    run("UPDATE users SET password_hash = ?, source = 'skjold' WHERE id = ?", NO_PASSWORD, userId);
   }
+
+  // Re-pairing always creates a new server at hjem – replace everything and retire the old entry (best effort).
+  const old = getSettings();
+  const oldServer = old.cloudServerId && old.cloudServerId !== serverId ? { id: old.cloudServerId, secret: old.cloudServerSecret } : null;
 
   const patch: Partial<Settings> = {
     cloudServerId: serverId,
@@ -283,17 +289,27 @@ async function complete(p: Pairing, d: any) {
     cloudPairedAt: now(),
     cloudLastSyncAt: now(),
     cloudLastError: '',
-    cloudOidcClientId: clientId,
-    skjoldIdIssuer: issuer,
-    skjoldIdClientId: clientId,
-    skjoldIdClientSecret: clientSecret,
+    cloudOidcClientId: clientId ?? '',
+    // a new server has no tunnel until hjem says so
+    cloudRemote: null,
+    cloudTunnelToken: '',
   };
+  if (hasOidc) Object.assign(patch, { skjoldIdIssuer: issuer!, skjoldIdClientId: clientId!, skjoldIdClientSecret: clientSecret! });
+  else if (old.cloudOidcClientId && old.skjoldIdClientId === old.cloudOidcClientId) Object.assign(patch, { skjoldIdClientId: '', skjoldIdClientSecret: '' });
   if (p.mode === 'setup' && p.serverName) patch.serverName = p.serverName;
   updateSettings(patch, { internal: true });
   if (d.remote && typeof d.remote === 'object') applyRemote(d.remote);
+  else syncTunnel();
+  if (oldServer) void hjem('DELETE', `/api/cloud/servers/${encodeURIComponent(oldServer.id)}`, undefined, oldServer).catch(() => undefined);
+  if (!hasOidc) p.message = 'Koblet til, men Skjold Cloud laget ingen innloggingsklient (ingen gyldige adresser) – velg et passord under Konto';
 
-  if (userId && !linkUser(userId, issuer, account)) p.message = 'Skjold-kontoen er allerede koblet til en annen bruker på denne serveren – den koblingen beholdes';
+  const linkIssuer = issuer ?? (getSettings().skjoldIdIssuer?.trim() || cloudBase()).replace(/\/+$/, '');
+  if (userId && !linkUser(userId, linkIssuer, account)) p.message = 'Skjold-kontoen er allerede koblet til en annen bruker på denne serveren – den koblingen beholdes';
   p.account = account;
+  // The owner's own name + picture, and everyone else the owner shared the server with (F).
+  const members = await import('./members.js');
+  if (userId) members.applyAccountProfile(userId, account);
+  void members.syncMembers();
   if (p.mode === 'setup' && userId) {
     const row = get<UserRow>('SELECT * FROM users WHERE id = ?', userId)!;
     p.auth = { token: issueToken(userId, 'Oppsett', 'web'), user: publicUser(row) };
@@ -378,7 +394,10 @@ export function heartbeat() {
       const r = await hjem('PUT', `/api/cloud/servers/${encodeURIComponent(s.cloudServerId)}`, serverBody(), { id: s.cloudServerId, secret: s.cloudServerSecret });
       if (r.status === 401 || r.status === 403) updateSettings({ cloudLastError: INVALID_LINK_MESSAGE }, { internal: true });
       else if (r.status === 404) updateSettings({ cloudLastError: 'Serveren finnes ikke lenger i Skjold Cloud – koble til på nytt' }, { internal: true });
-      else if (r.status >= 200 && r.status < 300) updateSettings({ cloudLastSyncAt: now(), cloudLastError: '' }, { internal: true });
+      else if (r.status >= 200 && r.status < 300) {
+        updateSettings({ cloudLastSyncAt: now(), cloudLastError: '' }, { internal: true });
+        await (await import('./members.js')).syncMembers();
+      }
       else updateSettings({ cloudLastError: hjemError(r, 'Synkronisering feilet').message }, { internal: true });
     } catch (e) {
       updateSettings({ cloudLastError: e instanceof Error ? e.message : String(e) }, { internal: true });
@@ -436,6 +455,7 @@ export function startCloudSync(log: { warn: (o: unknown, msg?: string) => void }
 
 // ───────────────────────────── Remote access through a Skjold domain (D3)
 
+export const REMOTE_UNAVAILABLE = 'Fjerntilgang er ikke tilgjengelig ennå i Skjold Cloud';
 const REMOTE_NAME = /^[a-z0-9](?:[a-z0-9-]{1,28})[a-z0-9]$/;
 let applyingRemote = false;
 
@@ -482,6 +502,8 @@ export function remoteStatus() {
   const t = tunnelStatus();
   const enabled = !!r?.enabled;
   return {
+    /** false until Skjold Cloud has given this server a remote object (D not built on hjem yet) */
+    available: !!r,
     enabled,
     url: r?.url ?? null,
     hostname: r?.hostname ?? null,
@@ -513,6 +535,7 @@ export async function setRemote(body: { enabled?: unknown; name?: unknown }) {
     const detail = [d.message, d.error_description, d.error].find((v) => typeof v === 'string' && v) as string | undefined;
     if (r.status === 409) throw new HttpError(409, detail && detail !== 'conflict' ? detail : 'Adressen er allerede tatt – velg et annet navn');
     if (r.status === 400 || r.status === 422) throw new HttpError(400, detail || 'Skjold Cloud godtok ikke navnet');
+    if (r.status === 404 || r.status === 405 || r.status === 501) throw new HttpError(501, REMOTE_UNAVAILABLE);
     throw hjemError(r, 'Kunne ikke endre fjerntilgang');
   }
   return applyRemote(r.data?.remote && typeof r.data.remote === 'object' ? r.data.remote : r.data);

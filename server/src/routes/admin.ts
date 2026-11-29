@@ -98,6 +98,8 @@ export default async function adminRoutes(app: FastifyInstance) {
       ...publicUser(u),
       createdAt: u.created_at,
       lastSeenAt: get<{ t: string | null }>('SELECT MAX(last_seen_at) AS t FROM tokens WHERE user_id = ?', u.id)?.t ?? null,
+      // «Skjold» badge: the user is linked to a Skjold account (Logg inn med Skjold / Skjold Cloud)
+      skjoldLinked: !!get('SELECT 1 AS x FROM skjold_id_links WHERE user_id = ? LIMIT 1', u.id),
     })),
   );
 
