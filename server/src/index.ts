@@ -16,7 +16,7 @@ import { startReaper } from './playback/hls.js';
 import { resumeDownloads } from './downloads.js';
 import { scanLibraryTask, watchLibraries } from './library/scanner.js';
 
-const PUBLIC = [/^\/api\/system\/info$/, /^\/api\/setup$/, /^\/api\/auth\/login$/, /^\/api\/hls\//, /^\/api\/images\//];
+const PUBLIC = [/^\/api\/health$/, /^\/api\/system\/info$/, /^\/api\/setup$/, /^\/api\/auth\/login$/, /^\/api\/hls\//, /^\/api\/images\//];
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL ?? 'info', transport: undefined },
