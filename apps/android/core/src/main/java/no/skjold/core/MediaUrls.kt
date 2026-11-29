@@ -19,7 +19,9 @@ class MediaUrls(private val session: SessionStore) {
         // Never leak our token to third party hosts (e.g. TMDB urls in identify results).
         val sameServer = !isAbsolute || url.host == base.toHttpUrlOrNull()?.host
         // Images and HLS are public (the HLS session id is the capability) – keeps image cache keys stable.
-        val isPublic = url.encodedPath.contains("/api/images/") || url.encodedPath.contains("/api/hls/")
+        // Sonarr/Radarr artwork is proxied publicly too (`/api/arr/image/:kind/:id/:type.jpg`, docs/ARR.md).
+        val isPublic = url.encodedPath.contains("/api/images/") || url.encodedPath.contains("/api/hls/") ||
+            url.encodedPath.contains("/api/arr/image/")
         val builder = url.newBuilder() // HttpUrl adds '?' or '&' as needed.
         params.forEach { (k, v) -> builder.setQueryParameter(k, v) }
         if (sameServer && !isPublic && current.token != null) builder.setQueryParameter("token", current.token)

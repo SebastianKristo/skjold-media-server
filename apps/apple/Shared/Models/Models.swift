@@ -25,6 +25,10 @@ struct SystemInfo: Codable, Hashable, Sendable {
     var isRemote: Bool
     /// Passwordless sign-in methods (v2). nil on older servers.
     var auth: AuthCapabilities?
+    /// Sonarr / Radarr (docs/ARR.md). nil when not set up or on older servers.
+    var arr: ArrCapabilities?
+    /// Household profiles (docs/PROFILES.md). nil on older servers.
+    var profiles: ProfilesCapabilities?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -34,6 +38,8 @@ struct SystemInfo: Codable, Hashable, Sendable {
         remoteUrl = c.optional(.remoteUrl)
         isRemote = c.value(.isRemote, false)
         auth = c.optional(.auth)
+        arr = c.optional(.arr)
+        profiles = c.optional(.profiles)
     }
 }
 
@@ -47,6 +53,11 @@ struct User: Codable, Hashable, Sendable {
     var username: String
     var isAdmin: Bool
     var preferences: Preferences
+    /// Household profile fields (docs/PROFILES.md) – all optional, older servers send none of them.
+    var name: String?
+    var avatarUrl: String?
+    var avatar: ProfileAvatar?
+    var isKid: Bool
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -54,6 +65,16 @@ struct User: Codable, Hashable, Sendable {
         username = c.value(.username, "")
         isAdmin = c.value(.isAdmin, false)
         preferences = c.value(.preferences, Preferences())
+        name = c.optional(.name)
+        avatarUrl = c.optional(.avatarUrl)
+        avatar = c.optional(.avatar)
+        isKid = c.value(.isKid, false)
+    }
+
+    /// Name shown in the profile menu / picker.
+    var displayName: String {
+        if let name, !name.isEmpty { return name }
+        return username
     }
 }
 
@@ -580,15 +601,31 @@ struct HomeResponse: Codable, Hashable, Sendable {
     }
 }
 
-/// `/api/calendar` – episodes grouped by air date.
-struct CalendarDay: Codable, Hashable, Sendable, Identifiable {
+/// `/api/calendar` – episodes (and, with Sonarr/Radarr, upcoming releases) grouped by air date.
+struct CalendarDay: Decodable, Hashable, Sendable, Identifiable {
     var date: String
-    var items: [ItemSummary]
+    var items: [CalendarEntry]
     var id: String { date }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        date = c.value(.date, "")
+        items = c.value(.items, [])
+    }
+
+    /// Only the entries that are in the Skjold library (for rows that navigate / play).
+    var libraryItems: [ItemSummary] {
+        items.filter(\.isInLibrary).map(\.librarySummary)
+    }
 }
 
-struct CalendarResponse: Codable, Sendable {
+struct CalendarResponse: Decodable, Sendable {
     var days: [CalendarDay]
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        days = c.value(.days, [])
+    }
 }
 
 struct Library: Codable, Hashable, Sendable, Identifiable {

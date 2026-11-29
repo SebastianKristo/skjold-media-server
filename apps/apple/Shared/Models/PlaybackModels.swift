@@ -208,6 +208,10 @@ struct PlayRequest: Codable, Hashable, Sendable, Identifiable {
     var startPosition: Double?
     /// Subtitle picked on the detail page: nil = automatic, "" = off, otherwise a subtitle track id.
     var subtitleChoice: String? = nil
+    /// Audio track index picked on the detail page (nil = automatic from preferences).
+    var audioIndex: Int? = nil
+    /// Version (media source) picked on the detail page (nil = the first / best one).
+    var mediaSourceId: String? = nil
     var nonce = UUID()
 
     var id: UUID { nonce }

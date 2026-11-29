@@ -49,6 +49,19 @@ export interface Settings extends MediaSettings {
   cloudMembers: CloudMember[];
   cloudMembersSyncAt: string;
   cloudMembersError: string;
+  // Sonarr / Radarr (docs/ARR.md, arr/) – API keys are write-only: GET returns only sonarrHasKey / radarrHasKey
+  sonarrUrl: string;
+  sonarrApiKey: string;
+  sonarrQualityProfileId: number; // 0 = first profile
+  sonarrRootFolder: string; // '' = first root folder
+  sonarrLanguageProfileId: number; // Sonarr v3 only, 0 = first / not used (v4)
+  radarrUrl: string;
+  radarrApiKey: string;
+  radarrQualityProfileId: number;
+  radarrRootFolder: string;
+  radarrMinimumAvailability: 'announced' | 'inCinemas' | 'released';
+  requestsEnabled: boolean; // non-admins may request content
+  requestsAutoApprove: 'admins' | 'everyone';
 }
 
 export interface CloudMember {
@@ -118,6 +131,18 @@ const defaults: Settings = {
   cloudMembers: [],
   cloudMembersSyncAt: '',
   cloudMembersError: '',
+  sonarrUrl: process.env.SKJOLD_SONARR_URL ?? '',
+  sonarrApiKey: process.env.SKJOLD_SONARR_API_KEY ?? '',
+  sonarrQualityProfileId: 0,
+  sonarrRootFolder: '',
+  sonarrLanguageProfileId: 0,
+  radarrUrl: process.env.SKJOLD_RADARR_URL ?? '',
+  radarrApiKey: process.env.SKJOLD_RADARR_API_KEY ?? '',
+  radarrQualityProfileId: 0,
+  radarrRootFolder: '',
+  radarrMinimumAvailability: 'released',
+  requestsEnabled: true,
+  requestsAutoApprove: 'admins',
 };
 
 /** Written only by the server itself (Skjold Cloud pairing) – ignored in PATCH /api/settings. */
@@ -125,7 +150,8 @@ export const INTERNAL_KEYS: (keyof Settings)[] = ['cloudServerId', 'cloudServerS
   'cloudRemote', 'cloudTunnelToken', 'remoteUrlManual', 'cloudMembers', 'cloudMembersSyncAt', 'cloudMembersError'];
 
 const SECRET_KEYS: (keyof Settings)[] = ['tmdbApiKey', 'openSubtitlesApiKey', 'openSubtitlesPassword', 'skjoldIdClientSecret',
-  'jellyfinApiKey', 'jellyfinManagedApiKey', 'jellyfinAdminPassword', 'cloudServerSecret', 'cloudTunnelToken'];
+  'jellyfinApiKey', 'jellyfinManagedApiKey', 'jellyfinAdminPassword', 'cloudServerSecret', 'cloudTunnelToken',
+  'sonarrApiKey', 'radarrApiKey'];
 type Listener = (changed: (keyof Settings)[]) => void;
 const listeners = new Set<Listener>();
 
@@ -201,5 +227,10 @@ export function maskedSettings() {
   // Skjold Cloud server secret: never returned either.
   delete s.cloudServerSecret;
   delete s.cloudTunnelToken;
+  // Sonarr / Radarr API keys: write-only like the Skjold-ID secret
+  s.sonarrHasKey = !!getSettings().sonarrApiKey;
+  s.radarrHasKey = !!getSettings().radarrApiKey;
+  delete s.sonarrApiKey;
+  delete s.radarrApiKey;
   return s;
 }

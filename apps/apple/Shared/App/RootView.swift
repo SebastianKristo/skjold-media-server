@@ -45,6 +45,7 @@ struct RootView: View {
                     LinkDeviceSheet(initialCode: request.code)
                         .environment(model)
                 }
+                .modifier(ProfilePickerPresenter())
         }
     }
 

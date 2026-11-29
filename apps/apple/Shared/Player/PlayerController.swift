@@ -199,8 +199,13 @@ final class PlayerController {
             self.detail = detail
             self.summary = detail.summary
             applyTitles(detail.summary)
-            let source = detail.mediaSources.first
-            selectedAudioIndex = Self.chooseAudio(source?.audioTracks ?? [], preferences: model.preferences)
+            let source = chosenSource(in: detail)
+            let requestedAudio = itemId == request.itemId ? request.audioIndex : nil
+            if let requestedAudio, (source?.audioTracks ?? []).contains(where: { $0.index == requestedAudio }) {
+                selectedAudioIndex = requestedAudio
+            } else {
+                selectedAudioIndex = Self.chooseAudio(source?.audioTracks ?? [], preferences: model.preferences)
+            }
             quality = model.preferredQuality
             let start = startPosition ?? (detail.userData.isResumable ? detail.userData.position : 0)
             let playback = try await requestPlayback(start: start, burnSubtitleId: nil, mediaSourceId: source?.id)
@@ -212,6 +217,15 @@ final class PlayerController {
             errorMessage = error.localizedDescription
             notifyIfChanged()
         }
+    }
+
+    /// The version picked on the detail page (only for the item that was asked for), else the first one.
+    private func chosenSource(in detail: ItemDetail) -> MediaSource? {
+        if itemId == request.itemId, let wanted = request.mediaSourceId,
+           let match = detail.mediaSources.first(where: { $0.id == wanted }) {
+            return match
+        }
+        return detail.mediaSources.first
     }
 
     private func requestPlayback(start: Double, burnSubtitleId: String?, mediaSourceId: String?) async throws -> PlaybackInfo {
@@ -230,7 +244,7 @@ final class PlayerController {
 
     private func apply(_ playback: PlaybackInfo, startAt start: Double, initialSelection: Bool) {
         info = playback
-        let source = detail?.mediaSources.first
+        let source = detail.flatMap { chosenSource(in: $0) }
         duration = playback.duration > 0 ? playback.duration : (source?.duration ?? 0)
         segments = playback.segments.isEmpty ? (detail?.segments ?? []) : playback.segments
         audioTracks = playback.audioTracks.isEmpty ? (source?.audioTracks ?? []) : playback.audioTracks
@@ -647,7 +661,7 @@ final class PlayerController {
         guard !isOffline, !stopped else { return }
         let position = currentTime
         let burn = selectedSubtitle.flatMap { $0.textBased ? nil : $0.id }
-        let mediaSourceId = info?.mediaSourceId ?? detail?.mediaSources.first?.id
+        let mediaSourceId = info?.mediaSourceId ?? detail.flatMap { chosenSource(in: $0) }?.id
         stopRemoteSession()
         isLoading = true
         notifyIfChanged()

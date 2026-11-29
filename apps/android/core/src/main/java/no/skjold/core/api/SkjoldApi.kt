@@ -2,7 +2,15 @@ package no.skjold.core.api
 
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import no.skjold.core.model.ArrQueueItem
+import no.skjold.core.model.ArrSearchResults
+import no.skjold.core.model.ArrShowDetail
 import no.skjold.core.model.AuthResponse
+import no.skjold.core.model.CalendarResponse
+import no.skjold.core.model.CreateProfileRequest
+import no.skjold.core.model.HouseholdDeviceRequest
+import no.skjold.core.model.Profile
+import no.skjold.core.model.ProfileSwitchRequest
 import no.skjold.core.model.ChangePasswordRequest
 import no.skjold.core.model.Device
 import no.skjold.core.model.DeviceLinkInfo
@@ -199,4 +207,62 @@ interface SkjoldApi {
 
     @DELETE("api/downloads/{id}")
     suspend fun deleteDownload(@Path("id") id: String)
+
+    // --- calendar (docs/API.md + docs/ARR.md §2)
+    @GET("api/calendar")
+    suspend fun calendar(
+        @Query("from") from: String,
+        @Query("to") to: String,
+        @Query("scope") scope: String,
+    ): CalendarResponse
+
+    // --- Sonarr / Radarr through Skjold (docs/ARR.md)
+    @GET("api/arr/search")
+    suspend fun arrSearch(@Query("q") query: String, @Query("type") type: String): ArrSearchResults
+
+    @GET("api/arr/show/{tvdbId}")
+    suspend fun arrShow(@Path("tvdbId") tvdbId: Long): ArrShowDetail
+
+    /** `{kind:'movie', tmdbId}` · `{kind:'show', tvdbId, seasons}` · `{kind:'episodes', tvdbId, episodes}`. */
+    @POST("api/arr/requests")
+    suspend fun createArrRequest(@Body body: JsonObject): JsonElement
+
+    /** `mine=1` → own requests; admins without it get everyone's. */
+    @GET("api/arr/requests")
+    suspend fun arrRequests(@Query("mine") mine: Int?): JsonElement
+
+    @POST("api/arr/requests/{id}/approve")
+    suspend fun approveArrRequest(@Path("id") id: String): Response<Unit>
+
+    @POST("api/arr/requests/{id}/decline")
+    suspend fun declineArrRequest(@Path("id") id: String): Response<Unit>
+
+    @DELETE("api/arr/requests/{id}")
+    suspend fun deleteArrRequest(@Path("id") id: String): Response<Unit>
+
+    @GET("api/arr/queue")
+    suspend fun arrQueue(): List<ArrQueueItem>
+
+    @DELETE("api/arr/queue/{kind}/{id}")
+    suspend fun deleteArrQueueItem(@Path("kind") kind: String, @Path("id") id: String): Response<Unit>
+
+    // --- household profiles (docs/PROFILES.md)
+    @GET("api/profiles")
+    suspend fun profiles(): List<Profile>
+
+    /** New token for this device; the old one becomes invalid. Wrong PIN → `401 { error: "pin" }`. */
+    @POST("api/profiles/{id}/switch")
+    suspend fun switchProfile(@Path("id") id: String, @Body body: ProfileSwitchRequest): AuthResponse
+
+    @POST("api/profiles")
+    suspend fun createProfile(@Body body: CreateProfileRequest): Profile
+
+    @PATCH("api/profiles/{id}")
+    suspend fun updateProfile(@Path("id") id: String, @Body body: JsonObject): Profile
+
+    @DELETE("api/profiles/{id}")
+    suspend fun deleteProfile(@Path("id") id: String): Response<Unit>
+
+    @PATCH("api/me/device")
+    suspend fun setHouseholdDevice(@Body body: HouseholdDeviceRequest): Response<Unit>
 }

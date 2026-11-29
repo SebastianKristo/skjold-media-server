@@ -15,11 +15,40 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import no.skjold.app.R
+
+/** Skjold brand typefaces (brand/fonts): Sora for text and titles, IBM Plex Mono for small labels and numbers. */
+val SoraFamily = FontFamily(
+    Font(R.font.sora_light, FontWeight.Light),
+    Font(R.font.sora_regular, FontWeight.Normal),
+    Font(R.font.sora_semibold, FontWeight.SemiBold),
+    Font(R.font.sora_semibold, FontWeight.Bold),
+)
+
+val PlexMonoFamily = FontFamily(
+    Font(R.font.plexmono_regular, FontWeight.Normal),
+    Font(R.font.plexmono_medium, FontWeight.Medium),
+    Font(R.font.plexmono_medium, FontWeight.SemiBold),
+)
+
+/** Skjold brand colours (brand/README.md). */
+object Brand {
+    val gold = Color(0xFFD9A441)
+    val goldLight = Color(0xFFF0C46A)
+    val background = Color(0xFF0B0B0C)
+    val card = Color(0xFF141415)
+    val muted = Color(0xFF8B8B86)
+    val green = Color(0xFF6FCF7F)
+    val red = Color(0xFFE8564A)
+    val indigo = Color(0xFF5E5CE6)
+}
 
 /** Design tokens from docs/DESIGN.md. */
 @Immutable
@@ -41,16 +70,16 @@ data class SkjoldColors(
 
 val DarkSkjoldColors = SkjoldColors(
     isDark = true,
-    background = Color(0xFF0B0B0F),
+    background = Brand.background,
     glass = Color(0xB81C1C20),
     glassStrong = Color(0xE61C1C20),
     separator = Color(0x1AFFFFFF),
     label = Color(0xFFFFFFFF),
     secondaryLabel = Color(0x9EEBEBF5),
-    accent = Color(0xFFFFB340),
+    accent = Brand.gold,
     onAccent = Color(0xFF1A1200),
-    success = Color(0xFF32D74B),
-    placeholder = Color(0xFF1C1C21),
+    success = Brand.green,
+    placeholder = Color(0xFF1C1C1E),
 )
 
 val LightSkjoldColors = SkjoldColors(
@@ -61,7 +90,7 @@ val LightSkjoldColors = SkjoldColors(
     separator = Color(0x1A000000),
     label = Color(0xFF1D1D1F),
     secondaryLabel = Color(0x9E3C3C43),
-    accent = Color(0xFFE08A00),
+    accent = Color(0xFFB8862E),
     onAccent = Color(0xFFFFFFFF),
     success = Color(0xFF28A745),
     placeholder = Color(0xFFE3E3E8),
@@ -79,7 +108,7 @@ object Skj {
         @Composable @ReadOnlyComposable get() = LocalGutter.current
 }
 
-private val SkjoldTypography = Typography(
+private val BaseTypography = Typography(
     // Large title 34/700
     headlineLarge = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.01.em),
     headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold),
@@ -99,6 +128,26 @@ private val SkjoldTypography = Typography(
     // Caption 12/500 +0.04em (uppercase applied by callers)
     labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.04.em),
 )
+
+private fun TextStyle.sora() = copy(fontFamily = SoraFamily)
+
+private val SkjoldTypography = BaseTypography.run {
+    copy(
+        headlineLarge = headlineLarge.sora(),
+        headlineMedium = headlineMedium.sora(),
+        headlineSmall = headlineSmall.sora(),
+        titleLarge = titleLarge.sora(),
+        titleMedium = titleMedium.sora(),
+        titleSmall = titleSmall.sora(),
+        bodyLarge = bodyLarge.sora(),
+        bodyMedium = bodyMedium.sora(),
+        bodySmall = bodySmall.sora(),
+        labelLarge = labelLarge.sora(),
+        labelMedium = labelMedium.sora(),
+        // Captions/pills use the mono face.
+        labelSmall = labelSmall.copy(fontFamily = PlexMonoFamily),
+    )
+}
 
 private val SkjoldShapes = Shapes(
     extraSmall = RoundedCornerShape(8.dp),
@@ -141,7 +190,7 @@ fun SkjoldTheme(theme: String = "dark", content: @Composable () -> Unit) {
             surfaceContainerHighest = Color(0xFF242429),
             outline = Color(0x33FFFFFF),
             outlineVariant = c.separator,
-            error = Color(0xFFFF453A),
+            error = Brand.red,
         )
     } else {
         lightColorScheme(

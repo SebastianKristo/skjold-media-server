@@ -294,3 +294,91 @@ extension APIClient {
         try await perform("DELETE", "/api/downloads/\(p(id))")
     }
 }
+
+// MARK: - Sonarr / Radarr (docs/ARR.md)
+
+extension APIClient {
+    /// «Ikke i biblioteket»: Sonarr/Radarr lookup through Skjold. `type` = movie | show | all.
+    func arrSearch(_ text: String, type: String = "all") async throws -> ArrSearchResults {
+        try await get("/api/arr/search", query: [URLQueryItem(name: "q", value: text), URLQueryItem(name: "type", value: type)])
+    }
+
+    /// Seasons and episodes with status per episode.
+    func arrShow(tvdbId: Int) async throws -> ArrShowDetail {
+        try await get("/api/arr/show/\(tvdbId)")
+    }
+
+    /// Request / download a movie, a show (seasons) or single episodes. Tolerates an empty or unexpected body.
+    @discardableResult
+    func arrRequest(_ body: ArrRequestBody) async throws -> ArrRequestResult {
+        let data = try await self.data("POST", "/api/arr/requests", body: body)
+        return (try? JSONDecoder().decode(ArrRequestResult.self, from: data)) ?? ArrRequestResult()
+    }
+
+    func arrRequests(mine: Bool = true) async throws -> [ArrRequestEntry] {
+        let list: LenientList<ArrRequestEntry> = try await get("/api/arr/requests",
+                                                               query: mine ? [URLQueryItem(name: "mine", value: "1")] : [])
+        return list.values
+    }
+
+    func deleteArrRequest(_ id: String) async throws {
+        try await perform("DELETE", "/api/arr/requests/\(APIClient.pathComponent(id))")
+    }
+
+    /// The server's Sonarr + Radarr download queue («På serveren»).
+    func arrQueue() async throws -> [ArrQueueItem] {
+        let list: LenientList<ArrQueueItem> = try await get("/api/arr/queue")
+        return list.values
+    }
+}
+
+// MARK: - Household profiles (docs/PROFILES.md)
+
+extension APIClient {
+    /// Only answers on a household device (403 otherwise).
+    func profiles() async throws -> [Profile] {
+        let list: LenientList<Profile> = try await get("/api/profiles")
+        return list.values
+    }
+
+    /// New token for the same device. Maps `401 { error: "pin" }` to `.wrongPin` and the lock-out to `.locked`.
+    func switchProfile(_ id: String, pin: String?) async throws -> AuthResponse {
+        let request = try makeRequest("POST", "/api/profiles/\(APIClient.pathComponent(id))/switch", body: ProfileSwitchBody(pin: pin))
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await Self.session.data(for: request)
+        } catch let error as URLError where error.code == .cancelled {
+            throw CancellationError()
+        } catch {
+            throw APIError.transport(error.localizedDescription)
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 200
+        let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let code = object?["error"] as? String
+        let message = object?["message"] as? String
+        switch status {
+        case 200..<300:
+            do {
+                return try JSONDecoder().decode(AuthResponse.self, from: data)
+            } catch {
+                throw APIError.decoding("Mangler token for profilen.")
+            }
+        case 401 where code == "pin" || pin != nil:
+            throw ProfileSwitchError.wrongPin
+        case 401:
+            throw APIError.unauthorized
+        case 423, 429:
+            throw ProfileSwitchError.locked(message ?? (code != "pin" ? code : nil))
+        case 404:
+            throw APIError.notFound
+        default:
+            throw ProfileSwitchError.failed(message ?? code ?? "Kunne ikke bytte profil (\(status)).")
+        }
+    }
+
+    /// Admin: new household profile without password.
+    func createProfile(_ body: NewProfileBody) async throws {
+        try await perform("POST", "/api/profiles", body: body)
+    }
+}

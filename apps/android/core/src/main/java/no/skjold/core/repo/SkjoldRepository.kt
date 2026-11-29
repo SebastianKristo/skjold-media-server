@@ -6,9 +6,16 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.add
+import kotlinx.serialization.json.addJsonObject
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import no.skjold.core.api.SkjoldJson
 import no.skjold.core.SkjoldGraph
 import no.skjold.core.api.userMessage
 import no.skjold.core.auth.DeviceCode
@@ -16,7 +23,20 @@ import no.skjold.core.auth.DeviceLoginState
 import no.skjold.core.model.DeviceLinkInfo
 import no.skjold.core.model.DeviceStartRequest
 import no.skjold.core.model.ExchangeRequest
+import no.skjold.core.model.ArrQueueItem
+import no.skjold.core.model.ArrRequest
+import no.skjold.core.model.ArrSearchResults
+import no.skjold.core.model.ArrShowDetail
 import no.skjold.core.model.AuthResponse
+import no.skjold.core.model.CalendarResponse
+import no.skjold.core.model.CreateProfileRequest
+import no.skjold.core.model.EpisodeRef
+import no.skjold.core.model.HouseholdDeviceRequest
+import no.skjold.core.model.Profile
+import no.skjold.core.model.ProfileAvatar
+import no.skjold.core.model.ProfilePinException
+import no.skjold.core.model.ProfileSwitchRequest
+import no.skjold.core.model.SeasonSelection
 import no.skjold.core.model.ChangePasswordRequest
 import no.skjold.core.model.Device
 import no.skjold.core.model.Genre
@@ -108,7 +128,7 @@ class SkjoldRepository(private val graph: SkjoldGraph) {
         throw lastError
     }
 
-    suspend fun systemInfo(): SystemInfo = api.systemInfo().also { session.setRemote(it.isRemote) }
+    suspend fun systemInfo(): SystemInfo = api.systemInfo().also { session.setInfo(it) }
 
     /** Wi-Fi vs. mobile data (or remote access) default quality. */
     fun preferredQuality(): String =
@@ -332,6 +352,138 @@ class SkjoldRepository(private val graph: SkjoldGraph) {
 
     suspend fun downloadSubtitle(id: String, result: SubtitleSearchResult): SubtitleTrack =
         api.downloadSubtitle(id, SubtitleDownloadRequest(result.provider, result.id))
+
+    // ---- calendar (docs/ARR.md §2)
+
+    /** @param from/to `YYYY-MM-DD`, @param scope [no.skjold.core.model.CalendarScope]. */
+    suspend fun calendar(from: String, to: String, scope: String): CalendarResponse = api.calendar(from, to, scope)
+
+    // ---- Sonarr / Radarr (docs/ARR.md)
+
+    /** @param type movie | show | all */
+    suspend fun arrSearch(query: String, type: String = "all"): ArrSearchResults = api.arrSearch(query.trim(), type)
+
+    suspend fun arrShow(tvdbId: Long): ArrShowDetail = api.arrShow(tvdbId)
+
+    suspend fun requestMovie(tmdbId: Long): ArrRequest = createRequest(
+        buildJsonObject {
+            put("kind", "movie")
+            put("tmdbId", tmdbId)
+        },
+    )
+
+    suspend fun requestShow(tvdbId: Long, seasons: SeasonSelection): ArrRequest = createRequest(
+        buildJsonObject {
+            put("kind", "show")
+            put("tvdbId", tvdbId)
+            when (seasons) {
+                SeasonSelection.All -> put("seasons", "all")
+                SeasonSelection.Future -> put("seasons", "future")
+                is SeasonSelection.Seasons -> putJsonArray("seasons") { seasons.numbers.distinct().sorted().forEach { add(it) } }
+            }
+        },
+    )
+
+    suspend fun requestEpisodes(tvdbId: Long, episodes: List<EpisodeRef>): ArrRequest = createRequest(
+        buildJsonObject {
+            put("kind", "episodes")
+            put("tvdbId", tvdbId)
+            putJsonArray("episodes") {
+                episodes.distinct().forEach { ep ->
+                    addJsonObject {
+                        put("season", ep.season)
+                        put("episode", ep.episode)
+                    }
+                }
+            }
+        },
+    )
+
+    /** The server may answer with the request itself or `{ request: … }`; anything else → a request without status. */
+    private suspend fun createRequest(body: JsonObject): ArrRequest {
+        val element = api.createArrRequest(body)
+        val obj = (element as? JsonObject)?.let { (it["request"] as? JsonObject) ?: it } ?: return ArrRequest()
+        return runCatching { SkjoldJson.decodeFromJsonElement(ArrRequest.serializer(), obj) }.getOrDefault(ArrRequest())
+    }
+
+    /** @param mine true → `?mine=1` (own requests); false → everyone's (admin). */
+    suspend fun arrRequests(mine: Boolean): List<ArrRequest> {
+        val element = api.arrRequests(if (mine) 1 else null)
+        val array: JsonArray = when (element) {
+            is JsonArray -> element
+            is JsonObject -> (element["requests"] ?: element["items"]) as? JsonArray ?: JsonArray(emptyList())
+            else -> JsonArray(emptyList())
+        }
+        return array.mapNotNull { runCatching { SkjoldJson.decodeFromJsonElement(ArrRequest.serializer(), it) }.getOrNull() }
+    }
+
+    suspend fun approveRequest(id: String) = api.approveArrRequest(id).ensureSuccess()
+    suspend fun declineRequest(id: String) = api.declineArrRequest(id).ensureSuccess()
+    suspend fun cancelRequest(id: String) = api.deleteArrRequest(id).ensureSuccess()
+
+    suspend fun arrQueue(): List<ArrQueueItem> = api.arrQueue()
+    suspend fun removeFromQueue(kind: String, id: String) = api.deleteArrQueueItem(kind, id).ensureSuccess()
+
+    // ---- household profiles (docs/PROFILES.md)
+
+    /**
+     * Profiles of the household. Also records whether this is a household device: the server only answers on one
+     * (403/401 otherwise → [no.skjold.core.session.Session.householdDevice] = false and the error is rethrown).
+     */
+    suspend fun profiles(): List<Profile> {
+        try {
+            return api.profiles().also { session.setHouseholdDevice(true) }
+        } catch (e: HttpException) {
+            if (e.code() == 401 || e.code() == 403 || e.code() == 404) session.setHouseholdDevice(false)
+            throw e
+        }
+    }
+
+    /**
+     * Switches this device to [profileId]. The server issues a new token for the same device (the old one becomes
+     * invalid), which replaces the stored token. Throws [ProfilePinException] for a wrong PIN or while locked.
+     */
+    suspend fun switchProfile(profileId: String, pin: String?): User {
+        runCatching { graph.progress.flush() } // progress of the previous profile goes out with its own token
+        val auth = try {
+            api.switchProfile(profileId, ProfileSwitchRequest(pin?.takeIf { it.isNotBlank() }))
+        } catch (e: HttpException) {
+            when (e.code()) {
+                401 -> throw ProfilePinException(false, if (pin.isNullOrBlank()) "Profilen krever PIN-kode." else "Feil PIN-kode. Prøv igjen.")
+                423, 429 -> throw ProfilePinException(true, "For mange feil forsøk. Vent ett minutt og prøv igjen.")
+                else -> throw e
+            }
+        }
+        session.setAuth(auth)
+        cachedQualities = null
+        return auth.user
+    }
+
+    suspend fun createProfile(name: String, avatar: ProfileAvatar?, isKid: Boolean, maxRating: String?, pin: String?): Profile =
+        api.createProfile(
+            CreateProfileRequest(
+                name = name.trim(),
+                avatar = avatar,
+                isKid = isKid,
+                maxRating = maxRating?.takeIf { isKid && it.isNotBlank() },
+                pin = pin?.takeIf { it.length == 4 },
+            ),
+        )
+
+    /** PATCH a subset (`name`, `avatar`, `isKid`, `maxRating`, `pin` – null removes the PIN). */
+    suspend fun updateProfile(id: String, changes: JsonObject): Profile = api.updateProfile(id, changes)
+
+    suspend fun deleteProfile(id: String) = api.deleteProfile(id).ensureSuccess()
+
+    /** «Del enheten med husstanden» (admin token). */
+    suspend fun setHouseholdDevice(enabled: Boolean) {
+        api.setHouseholdDevice(HouseholdDeviceRequest(enabled)).ensureSuccess()
+        session.setHouseholdDevice(enabled)
+    }
+
+    private fun retrofit2.Response<Unit>.ensureSuccess() {
+        if (!isSuccessful) throw HttpException(this)
+    }
 
     suspend fun <T> io(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
 }

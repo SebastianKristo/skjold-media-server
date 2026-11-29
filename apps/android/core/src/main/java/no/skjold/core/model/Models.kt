@@ -15,6 +15,10 @@ data class SystemInfo(
     val isRemote: Boolean = false,
     /** Passwordless sign-in methods (API v2). Defaults to "nothing" on older servers. */
     val auth: AuthMethods = AuthMethods(),
+    /** Sonarr/Radarr (docs/ARR.md). Missing on servers without it → calendar releases, «Søk og last ned» and the server queue stay hidden. */
+    val arr: ArrInfo? = null,
+    /** Household profiles (docs/PROFILES.md). Missing → «Hvem ser på?» stays hidden. */
+    val profiles: ProfilesInfo? = null,
 )
 
 @Serializable
@@ -91,7 +95,15 @@ data class User(
     val username: String,
     val isAdmin: Boolean = false,
     val preferences: UserPreferences = UserPreferences(),
-)
+    // Household profiles (docs/PROFILES.md) – optional, older servers send none of these.
+    val name: String? = null,
+    val avatarUrl: String? = null,
+    val avatar: ProfileAvatar? = null,
+    val isKid: Boolean = false,
+    val maxRating: String? = null,
+) {
+    val displayName: String get() = name?.takeIf { it.isNotBlank() } ?: username
+}
 
 /** `Preferences` in API.md. */
 @Serializable
@@ -529,6 +541,8 @@ data class Device(
     val createdAt: String? = null,
     val lastSeenAt: String? = null,
     val current: Boolean = false,
+    /** «Del enheten med husstanden» (docs/PROFILES.md). Null on older servers. */
+    val householdDevice: Boolean? = null,
 )
 
 @Serializable

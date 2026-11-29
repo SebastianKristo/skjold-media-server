@@ -63,6 +63,11 @@ final class AppModel {
     /// «Koble til en enhet» opened from a `skjold://link?code=…` link; shown once signed in.
     var linkRequest: LinkRequest?
 
+    /// Household profiles of this device (empty when the device is not a household device or the server has none).
+    private(set) var profiles: [Profile] = []
+    /// «Hvem ser på?» is showing (after sign-in on household devices, or from the avatar / «Bytt profil»).
+    var showProfilePicker = false
+
     let network = NetworkMonitor()
     let progressQueue = ProgressQueue()
     #if !os(tvOS)
@@ -96,6 +101,20 @@ final class AppModel {
     var preferences: Preferences { user?.preferences ?? Preferences() }
 
     var isAdmin: Bool { user?.isAdmin == true }
+
+    /// Sonarr/Radarr is set up on the server (`/api/system/info` → `arr`).
+    var arrEnabled: Bool { serverInfo?.arr?.anyEnabled == true }
+
+    /// «Last ned» / «Be om» buttons: arr is set up and the profile is not a kids profile.
+    var canRequestDownloads: Bool { arrEnabled && user?.isKid != true }
+
+    /// Households: the server supports profiles and this device may switch between them.
+    var profilesEnabled: Bool { serverInfo?.profiles?.enabled == true && !profiles.isEmpty }
+
+    /// The profile this device uses right now (matches the signed-in user).
+    var activeProfile: Profile? {
+        profiles.first(where: { $0.id == user?.id }) ?? profiles.first(where: \.active)
+    }
 
     /// Quality from preferences: cellular (NWPath.isExpensive) or remote access via the internet
     /// (`SystemInfo.isRemote`) use `qualityCellular`, otherwise `qualityWifi`.
@@ -141,6 +160,7 @@ final class AppModel {
         }
         phase = .ready
         await refreshSession()
+        await loadProfiles(presentIfHousehold: true)
     }
 
     /// Re-validates the token and refreshes user, server info and qualities. Silent when offline.
@@ -366,7 +386,47 @@ final class AppModel {
         if let serverURL { Keychain.setToken(response.token, for: serverURL.absoluteString) }
         setUser(response.user)
         phase = .ready
-        Task { await refreshSession() }
+        Task {
+            await refreshSession()
+            await loadProfiles(presentIfHousehold: true)
+        }
+    }
+
+    // MARK: Household profiles
+
+    /// Loads the household profiles. `GET /api/profiles` only answers on household devices; anything else
+    /// (older server, ordinary device) leaves the list empty and hides «Bytt profil».
+    func loadProfiles(presentIfHousehold: Bool = false) async {
+        guard phase == .ready, serverInfo?.profiles?.enabled == true else {
+            profiles = []
+            return
+        }
+        guard let list = try? await api.profiles() else { return }
+        profiles = list
+        if presentIfHousehold, list.count > 1 { showProfilePicker = true }
+    }
+
+    /// Switches this device to another profile: new token in AppModel + Keychain, then everything reloads.
+    func switchProfile(_ profile: Profile, pin: String?) async throws {
+        if profile.id == user?.id {
+            showProfilePicker = false
+            return
+        }
+        await flushProgress()
+        let response = try await api.switchProfile(profile.id, pin: pin)
+        token = response.token
+        if let serverURL { Keychain.setToken(response.token, for: serverURL.absoluteString) }
+        setUser(response.user)
+        selectedTab = .home
+        showProfilePicker = false
+        libraryVersion += 1
+        await refreshSession()
+        await loadProfiles()
+    }
+
+    func createProfile(_ body: NewProfileBody) async throws {
+        try await api.createProfile(body)
+        await loadProfiles()
     }
 
     func logout() async {
@@ -378,11 +438,14 @@ final class AppModel {
         if let serverURL { Keychain.setToken(nil, for: serverURL.absoluteString) }
         token = nil
         user = nil
+        profiles = []
+        showProfilePicker = false
         UserDefaults.standard.removeObject(forKey: Self.userKey)
         phase = .needsLogin
     }
 
     func changeServer() {
+        showProfilePicker = false
         phase = .needsServer
         selectedTab = .home
     }
@@ -427,7 +490,8 @@ final class AppModel {
 
     // MARK: Playback
 
-    func play(_ itemId: String, startPosition: Double? = nil, subtitleChoice: String? = nil) {
+    func play(_ itemId: String, startPosition: Double? = nil, subtitleChoice: String? = nil,
+              audioIndex: Int? = nil, mediaSourceId: String? = nil) {
         #if os(iOS)
         // A Chromecast is connected: play on the TV (the phone is the remote).
         if CastManager.shared.isConnected {
@@ -435,7 +499,8 @@ final class AppModel {
             return
         }
         #endif
-        let request = PlayRequest(itemId: itemId, startPosition: startPosition, subtitleChoice: subtitleChoice)
+        let request = PlayRequest(itemId: itemId, startPosition: startPosition, subtitleChoice: subtitleChoice,
+                                  audioIndex: audioIndex, mediaSourceId: mediaSourceId)
         #if os(macOS)
         pendingPlayRequest = request
         #else
