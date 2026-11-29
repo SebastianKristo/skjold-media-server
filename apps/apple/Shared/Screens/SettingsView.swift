@@ -1,0 +1,295 @@
+import SwiftUI
+
+struct SettingsView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
+    @AppStorage("appearance") private var appearance = "dark"
+    #if os(iOS)
+    @AppStorage("downloadsAllowCellular") private var downloadsAllowCellular = false
+    #endif
+    @State private var confirmLogout = false
+    @State private var confirmDeleteDownloads = false
+    @State private var showPasswordSheet = false
+    @State private var imageCacheSize: Int64 = 0
+
+    var body: some View {
+        Form {
+            playbackSection
+            subtitleSection
+            #if !os(tvOS)
+            downloadsSection
+            #endif
+            accountSection
+            serverSection
+            appSection
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Innstillinger")
+        .task { imageCacheSize = ImagePipeline.shared.diskUsage }
+        .sheet(isPresented: $showPasswordSheet) {
+            NavigationStack { ChangePasswordView() }
+                .tint(Theme.accent)
+        }
+        .confirmationDialog("Logge ut av \(model.serverInfo?.name ?? "serveren")?", isPresented: $confirmLogout, titleVisibility: .visible) {
+            Button("Logg ut", role: .destructive) { Task { await model.logout() } }
+            Button("Avbryt", role: .cancel) {}
+        }
+        #if !os(tvOS)
+        .confirmationDialog("Slette alle nedlastinger?", isPresented: $confirmDeleteDownloads, titleVisibility: .visible) {
+            Button("Slett alle", role: .destructive) { model.downloads.deleteAll() }
+            Button("Avbryt", role: .cancel) {}
+        }
+        #endif
+    }
+
+    // MARK: Bindings
+
+    private func preference<T>(_ keyPath: WritableKeyPath<Preferences, T>) -> Binding<T> {
+        Binding(
+            get: { model.preferences[keyPath: keyPath] },
+            set: { value in model.updatePreferences { $0[keyPath: keyPath] = value } }
+        )
+    }
+
+    // MARK: Sections
+
+    private var playbackSection: some View {
+        Section {
+            #if os(iOS)
+            qualityPicker("Kvalitet på Wi‑Fi", keyPath: \.qualityWifi)
+            qualityPicker("Kvalitet på mobildata", keyPath: \.qualityCellular)
+            #else
+            qualityPicker("Kvalitet hjemme", keyPath: \.qualityWifi)
+            qualityPicker("Kvalitet via internett", keyPath: \.qualityCellular)
+            #endif
+            Picker("Lydspråk", selection: preference(\.audioLanguage)) {
+                Text("Standard for filen").tag(String?.none)
+                ForEach(Lang.common) { language in
+                    Text(language.name).tag(Optional(language.code))
+                }
+            }
+            Toggle("Hopp over intro automatisk", isOn: preference(\.autoSkipIntro))
+            Toggle("Spill av neste episode automatisk", isOn: preference(\.autoPlayNext))
+        } header: {
+            Text("Avspilling")
+        } footer: {
+            Text("Kvaliteten for mobildata brukes også når du er koblet til serveren via internett.")
+        }
+    }
+
+    private var subtitleSection: some View {
+        Section("Undertekster") {
+            Picker("Vis undertekster", selection: preference(\.subtitleMode)) {
+                ForEach(SubtitleMode.allCases) { mode in
+                    Text(mode.label).tag(mode)
+                }
+            }
+            Picker("Foretrukket språk", selection: preference(\.subtitleLanguage)) {
+                Text("Ingen").tag(String?.none)
+                ForEach(Lang.common) { language in
+                    Text(language.name).tag(Optional(language.code))
+                }
+            }
+        }
+    }
+
+    private func qualityPicker(_ title: String, keyPath: WritableKeyPath<Preferences, String>) -> some View {
+        Picker(title, selection: preference(keyPath)) {
+            ForEach(model.qualities) { quality in
+                Text(quality.label).tag(quality.id)
+            }
+        }
+    }
+
+    #if !os(tvOS)
+    private var downloadsSection: some View {
+        Section("Nedlastinger") {
+            #if os(iOS)
+            Toggle("Last ned over mobildata", isOn: $downloadsAllowCellular)
+            #endif
+            LabeledContent("Lagringsplass brukt", value: Format.bytes(model.downloads.totalBytesOnDisk))
+            Button("Slett alle nedlastinger", role: .destructive) { confirmDeleteDownloads = true }
+                .disabled(model.downloads.entries.isEmpty)
+        }
+    }
+    #endif
+
+    private var accountSection: some View {
+        Section("Konto") {
+            LabeledContent("Bruker", value: model.user?.username ?? "–")
+            if model.isAdmin {
+                LabeledContent("Rolle", value: "Administrator")
+            }
+            #if !os(tvOS)
+            Button("Endre passord …") { showPasswordSheet = true }
+            #endif
+            NavigationLink {
+                DevicesView()
+            } label: {
+                Text("Påloggede enheter")
+            }
+            Button("Logg ut", role: .destructive) { confirmLogout = true }
+        }
+    }
+
+    private var serverSection: some View {
+        Section {
+            LabeledContent("Navn", value: model.serverInfo?.name ?? "–")
+            LabeledContent("Adresse", value: model.serverURL?.absoluteString ?? "–")
+            if let version = model.serverInfo?.version, !version.isEmpty {
+                LabeledContent("Versjon", value: version)
+            }
+            LabeledContent("Tilkobling", value: model.serverInfo?.isRemote == true ? "Via internett" : "Lokalt nettverk")
+            #if !os(tvOS)
+            if model.isAdmin, let url = model.serverURL {
+                Button("Åpne administrasjon i nettleseren") { openURL(url) }
+            }
+            #endif
+            Button("Bytt server") { model.changeServer() }
+        } header: {
+            Text("Server")
+        } footer: {
+            if model.isAdmin {
+                Text("Biblioteker, brukere, metadata-nøkler og fjerntilgang administreres i nettleseren.")
+            }
+        }
+    }
+
+    private var appSection: some View {
+        Section("Appen") {
+            #if !os(tvOS)
+            Picker("Utseende", selection: $appearance) {
+                Text("Mørkt").tag("dark")
+                Text("Lyst").tag("light")
+                Text("Følg systemet").tag("system")
+            }
+            #endif
+            LabeledContent("Bildebuffer", value: Format.bytes(imageCacheSize))
+            Button("Tøm bildebuffer") {
+                ImagePipeline.shared.removeAll()
+                imageCacheSize = 0
+            }
+            LabeledContent("Versjon", value: Self.appVersion)
+        }
+    }
+
+    private static var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let version = info?["CFBundleShortVersionString"] as? String ?? "1.0"
+        let build = info?["CFBundleVersion"] as? String ?? "1"
+        return "\(version) (\(build))"
+    }
+}
+
+// MARK: - Change password
+
+struct ChangePasswordView: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    @State private var current = ""
+    @State private var new = ""
+    @State private var repeated = ""
+    @State private var isSaving = false
+    @State private var errorMessage: String?
+
+    var body: some View {
+        Form {
+            Section {
+                SecureField("Nåværende passord", text: $current)
+                    .textContentType(.password)
+                SecureField("Nytt passord", text: $new)
+                SecureField("Gjenta nytt passord", text: $repeated)
+            } footer: {
+                if !repeated.isEmpty && new != repeated {
+                    Text("Passordene er ikke like.").foregroundStyle(.red)
+                }
+            }
+            if let errorMessage {
+                Section { Text(errorMessage).foregroundStyle(.red) }
+            }
+        }
+        .formStyle(.grouped)
+        .navigationTitle("Endre passord")
+        .inlineNavigationTitle()
+        .toolbar {
+            ToolbarItem(placement: .cancellationAction) {
+                Button("Avbryt") { dismiss() }
+            }
+            ToolbarItem(placement: .confirmationAction) {
+                Button("Lagre") { Task { await save() } }
+                    .disabled(current.isEmpty || new.count < 4 || new != repeated || isSaving)
+            }
+        }
+        #if os(macOS)
+        .frame(minWidth: 420, minHeight: 300)
+        #endif
+    }
+
+    private func save() async {
+        isSaving = true
+        defer { isSaving = false }
+        do {
+            try await model.api.changePassword(current: current, new: new)
+            dismiss()
+        } catch APIError.unauthorized {
+            errorMessage = "Nåværende passord er feil."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+}
+
+// MARK: - Devices
+
+struct DevicesView: View {
+    @Environment(AppModel.self) private var model
+    @State private var devices: [DeviceSession] = []
+    @State private var errorMessage: String?
+    @State private var loaded = false
+
+    var body: some View {
+        List {
+            if let errorMessage {
+                Text(errorMessage).foregroundStyle(.red)
+            }
+            ForEach(devices) { device in
+                HStack(spacing: 12) {
+                    Image(systemName: device.symbol)
+                        .font(.title3)
+                        .foregroundStyle(Theme.accent)
+                        .frame(width: 30)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(device.name).font(.headline)
+                        if let seen = Format.date(device.lastSeenAt) {
+                            Text("Sist aktiv \(seen)")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if device.current {
+                        Text("Denne enheten")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(Theme.accent)
+                    }
+                }
+            }
+        }
+        .overlay {
+            if loaded && devices.isEmpty && errorMessage == nil {
+                ContentUnavailableView("Ingen enheter", systemImage: "laptopcomputer.and.iphone")
+            } else if !loaded {
+                ProgressView()
+            }
+        }
+        .navigationTitle("Påloggede enheter")
+        .task {
+            do {
+                devices = try await model.api.devices()
+            } catch {
+                errorMessage = error.localizedDescription
+            }
+            loaded = true
+        }
+    }
+}

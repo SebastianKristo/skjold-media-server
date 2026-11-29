@@ -1,0 +1,68 @@
+import SwiftUI
+import AVFoundation
+#if os(iOS)
+import UIKit
+#endif
+
+@main
+struct SkjoldApp: App {
+    #if os(iOS)
+    @UIApplicationDelegateAdaptor(SkjoldAppDelegate.self) private var appDelegate
+    #endif
+
+    @State private var model = AppModel()
+
+    init() {
+        // Larger shared URL cache for API responses (artwork has its own cache in ImagePipeline).
+        URLCache.shared = URLCache(memoryCapacity: 32 * 1024 * 1024, diskCapacity: 128 * 1024 * 1024)
+        #if os(iOS) || os(tvOS)
+        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
+        #endif
+    }
+
+    var body: some Scene {
+        #if os(macOS)
+        WindowGroup {
+            RootView()
+                .environment(model)
+        }
+        .defaultSize(width: 1280, height: 820)
+        .commands {
+            SidebarCommands()
+        }
+
+        WindowGroup("Avspiller", id: "player", for: PlayRequest.self) { $request in
+            if let request {
+                MacPlayerScreen(request: request)
+                    .environment(model)
+            }
+        }
+        .defaultSize(width: 1280, height: 720)
+        .windowStyle(.hiddenTitleBar)
+
+        Settings {
+            NavigationStack {
+                SettingsView()
+            }
+            .frame(minWidth: 520, minHeight: 560)
+            .environment(model)
+            .tint(Theme.accent)
+        }
+        #else
+        WindowGroup {
+            RootView()
+                .environment(model)
+        }
+        #endif
+    }
+}
+
+#if os(iOS)
+final class SkjoldAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication,
+                     handleEventsForBackgroundURLSession identifier: String,
+                     completionHandler: @escaping () -> Void) {
+        BackgroundSessionCompletion.store(completionHandler, for: identifier)
+    }
+}
+#endif

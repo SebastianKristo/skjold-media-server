@@ -1,0 +1,404 @@
+// Typed models mirroring docs/API.md (v1). Times are seconds unless suffixed `Ms`.
+
+export type QualityId =
+  | 'original'
+  | '1080p-8'
+  | '1080p-4'
+  | '720p-3'
+  | '720p-1.5'
+  | '480p-1'
+  | '360p-0.5';
+
+export interface SystemInfo {
+  name: string;
+  version: string;
+  setupRequired: boolean;
+  remoteUrl: string | null;
+  /** Request reached the server via Cloudflare / the internet. */
+  isRemote?: boolean;
+}
+
+export type SubtitleMode = 'off' | 'auto' | 'always' | 'forcedOnly';
+
+export interface Preferences {
+  subtitleLanguage: string | null;
+  subtitleMode: SubtitleMode;
+  audioLanguage: string | null;
+  qualityWifi: QualityId;
+  qualityCellular: QualityId;
+  autoSkipIntro: boolean;
+  autoPlayNext: boolean;
+  metadataLanguage: string;
+}
+
+export interface User {
+  id: string;
+  username: string;
+  isAdmin: boolean;
+  preferences: Preferences;
+}
+
+export interface AuthResponse {
+  token: string;
+  user: User;
+}
+
+export interface Quality {
+  id: QualityId;
+  label: string;
+  maxHeight: number | null;
+  videoBitrate: number | null;
+  audioBitrate: number | null;
+}
+
+export type ItemType = 'movie' | 'show' | 'season' | 'episode';
+
+export interface UserData {
+  played: boolean;
+  position: number;
+  progress: number;
+  lastPlayedAt: string | null;
+  favorite: boolean;
+  playCount: number;
+}
+
+export interface ItemSummary {
+  id: string;
+  type: ItemType;
+  title: string;
+  year: number | null;
+  posterUrl: string | null;
+  backdropUrl: string | null;
+  thumbUrl: string | null;
+  logoUrl: string | null;
+  rating: number | null;
+  officialRating: string | null;
+  runtime: number | null;
+  genres: string[];
+  showId: string | null;
+  showTitle: string | null;
+  seasonId: string | null;
+  seasonNumber: number | null;
+  episodeNumber: number | null;
+  /** Multi-episode files (S01E01E02). */
+  episodeEnd?: number | null;
+  childCount: number | null;
+  unplayedCount: number | null;
+  premiereDate?: string | null;
+  addedAt?: string;
+  /** Episodes only (for episode lists). */
+  overview?: string | null;
+  userData: UserData;
+}
+
+export interface Credit {
+  personId: string;
+  name: string;
+  role: string;
+  profileUrl: string | null;
+}
+
+export type HdrType = 'SDR' | 'HDR10' | 'HLG' | 'DV';
+
+export interface VideoInfo {
+  codec: string;
+  width: number;
+  height: number;
+  profile: string | null;
+  hdr: HdrType;
+  bitDepth: number;
+}
+
+export interface AudioTrack {
+  index: number;
+  language: string | null;
+  title: string | null;
+  codec: string;
+  channels: number;
+  default: boolean;
+}
+
+export type SubtitleSource = 'embedded' | 'external' | 'downloaded' | 'uploaded';
+
+export interface SubtitleTrack {
+  id: string;
+  language: string | null;
+  title: string | null;
+  format: string;
+  source: SubtitleSource;
+  forced: boolean;
+  default: boolean;
+  textBased: boolean;
+  offsetMs: number;
+  edited: boolean;
+  url: string | null;
+}
+
+export interface MediaSource {
+  id: string;
+  path: string;
+  container: string;
+  size: number;
+  duration: number;
+  bitrate: number;
+  video: VideoInfo | null;
+  audioTracks: AudioTrack[];
+  subtitleTracks: SubtitleTrack[];
+}
+
+export type SegmentType = 'intro' | 'recap' | 'credits' | 'preview';
+
+export interface MediaSegment {
+  id: string;
+  type: SegmentType;
+  start: number;
+  end: number;
+  source: 'detected' | 'manual' | 'chapter';
+}
+
+export interface ExternalIds {
+  tmdb: number | null;
+  imdb: string | null;
+  tvdb: number | null;
+}
+
+export interface ItemDetail extends ItemSummary {
+  originalTitle: string | null;
+  overview: string | null;
+  tagline: string | null;
+  premiereDate: string | null;
+  studios: string[];
+  status: string | null;
+  externalIds: ExternalIds;
+  cast: Credit[];
+  crew: Credit[];
+  mediaSources: MediaSource[];
+  seasons: ItemSummary[] | null;
+  nextUp: ItemSummary | null;
+  segments: MediaSegment[];
+  lockedFields: string[];
+  trailerUrl: string | null;
+}
+
+export type HomeRowReason = 'because' | 'genre' | 'favorites' | 'toprated' | 'unwatched';
+
+export interface HomeRow {
+  title: string;
+  reason: HomeRowReason;
+  items: ItemSummary[];
+}
+
+export interface HomeResponse {
+  continueWatching: ItemSummary[];
+  nextUp: ItemSummary[];
+  recentMovies: ItemSummary[];
+  recentShows: ItemSummary[];
+  featured: ItemDetail[];
+  rows: HomeRow[];
+}
+
+export interface Library {
+  id: string;
+  name: string;
+  type: 'movies' | 'shows';
+  paths: string[];
+  itemCount: number;
+  lastScanAt: string | null;
+}
+
+export type SortKey = 'title' | 'year' | 'added' | 'rating' | 'played' | 'random';
+
+export interface ItemsQuery {
+  libraryId?: string;
+  type?: ItemType | ItemType[];
+  genre?: string;
+  search?: string;
+  sort?: SortKey;
+  order?: 'asc' | 'desc';
+  unplayed?: boolean;
+  favorite?: boolean;
+  limit?: number;
+  offset?: number;
+}
+
+export interface ItemsResponse {
+  items: ItemSummary[];
+  total: number;
+}
+
+export interface Genre {
+  name: string;
+  count: number;
+  backdropUrl: string | null;
+}
+
+export interface Person {
+  id: string;
+  name: string;
+  profileUrl: string | null;
+  knownFor: string | null;
+}
+
+export interface PersonDetail extends Person {
+  biography: string | null;
+  birthday: string | null;
+  deathday: string | null;
+  placeOfBirth: string | null;
+  items: (ItemSummary & { role: string })[];
+}
+
+export interface SearchResponse {
+  movies: ItemSummary[];
+  shows: ItemSummary[];
+  episodes: ItemSummary[];
+  people: Person[];
+}
+
+export interface IdentifyResult {
+  tmdbId: number;
+  title: string;
+  year: number | null;
+  overview: string | null;
+  posterUrl: string | null;
+  type: string;
+}
+
+export interface MetadataPatch {
+  title?: string;
+  sortTitle?: string;
+  year?: number | null;
+  overview?: string;
+  tagline?: string;
+  genres?: string[];
+  officialRating?: string;
+}
+
+export interface DeviceProfile {
+  name: string;
+  containers: string[];
+  videoCodecs: string[];
+  audioCodecs: string[];
+  maxHeight?: number;
+  supportsHdr?: boolean;
+}
+
+export interface PlaybackRequest {
+  mediaSourceId?: string;
+  quality?: QualityId;
+  startPosition?: number;
+  audioIndex?: number;
+  subtitleId?: string | null;
+  burnSubtitles?: boolean;
+  device: DeviceProfile;
+}
+
+export interface PlaybackInfo {
+  sessionId: string;
+  method: 'direct' | 'remux' | 'transcode';
+  url: string;
+  isHls: boolean;
+  duration: number;
+  startPosition: number;
+  mediaSourceId: string;
+  quality: QualityId;
+  audioTracks: AudioTrack[];
+  subtitleTracks: SubtitleTrack[];
+  selectedAudioIndex: number | null;
+  selectedSubtitleId: string | null;
+  /** Image subtitle burned into the video – don't render it client side. */
+  subtitleBurnedIn?: boolean;
+  segments: MediaSegment[];
+  nextEpisode: ItemSummary | null;
+  /** Human readable (Norwegian), e.g. "lydkodek dts støttes ikke". */
+  transcodeReasons?: string[];
+  trickplayUrl: string | null;
+}
+
+export interface ProgressReport {
+  itemId: string;
+  sessionId?: string;
+  position: number;
+  paused: boolean;
+  event?: 'start' | 'progress' | 'stop';
+}
+
+export interface SubtitleCue {
+  index: number;
+  start: number;
+  end: number;
+  text: string;
+}
+
+export interface SubtitleSearchResult {
+  provider: string;
+  id: string;
+  language: string;
+  release: string;
+  downloads: number;
+  rating: number;
+  hearingImpaired: boolean;
+  fileName: string;
+}
+
+export type DownloadStatus = 'queued' | 'processing' | 'ready' | 'failed';
+
+export interface DownloadJob {
+  id: string;
+  itemId: string;
+  quality: QualityId;
+  status: DownloadStatus;
+  progress: number;
+  size: number | null;
+  fileUrl: string | null;
+  item: ItemSummary;
+  subtitles: SubtitleTrack[];
+}
+
+export interface FsListing {
+  path: string;
+  parent: string | null;
+  dirs: string[];
+}
+
+export type HwAccel = 'none' | 'vaapi' | 'qsv' | 'nvenc' | 'videotoolbox';
+
+export interface ServerSettings {
+  serverName: string;
+  tmdbApiKey: string;
+  openSubtitlesApiKey: string;
+  openSubtitlesUsername: string;
+  openSubtitlesPassword: string;
+  metadataLanguage: string;
+  remoteUrl: string;
+  hwAccel: HwAccel;
+  transcodeThreads: number;
+  segmentDetection: boolean;
+}
+
+export interface AdminUser {
+  id: string;
+  username: string;
+  isAdmin: boolean;
+}
+
+export interface Task {
+  id: string;
+  type: string;
+  title: string;
+  progress: number;
+  status: string;
+  startedAt: string | null;
+}
+
+export interface Device {
+  id: string;
+  name: string;
+  type: string;
+  createdAt: string;
+  lastSeenAt: string | null;
+  current: boolean;
+}
+
+export interface PlaybackSession {
+  [key: string]: unknown;
+}

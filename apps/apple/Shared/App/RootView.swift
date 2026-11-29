@@ -1,0 +1,63 @@
+import SwiftUI
+
+struct RootView: View {
+    @Environment(AppModel.self) private var model
+    #if os(iOS)
+    @Environment(\.horizontalSizeClass) private var horizontalSizeClass
+    #endif
+    #if os(macOS)
+    @Environment(\.openWindow) private var openWindow
+    #endif
+    @AppStorage("appearance") private var appearance = "dark"
+
+    var body: some View {
+        content
+            .environment(\.layout, layout)
+            .tint(Theme.accent)
+            .preferredColorScheme(colorScheme)
+            .task { await model.bootstrap() }
+            #if os(macOS)
+            .frame(minWidth: 900, minHeight: 600)
+            .onChange(of: model.pendingPlayRequest) { _, request in
+                guard let request else { return }
+                openWindow(id: "player", value: request)
+                model.pendingPlayRequest = nil
+            }
+            #endif
+    }
+
+    @ViewBuilder
+    private var content: some View {
+        switch model.phase {
+        case .launching:
+            LoadingView()
+                .background(Theme.background)
+        case .needsServer:
+            NavigationStack { ConnectView() }
+        case .needsLogin:
+            NavigationStack { LoginView() }
+        case .ready:
+            MainView()
+        }
+    }
+
+    private var layout: LayoutMetrics {
+        #if os(iOS)
+        horizontalSizeClass == .regular ? .tablet : .phone
+        #else
+        .platformDefault
+        #endif
+    }
+
+    private var colorScheme: ColorScheme? {
+        #if os(tvOS)
+        return .dark
+        #else
+        switch appearance {
+        case "light": return .light
+        case "system": return nil
+        default: return .dark
+        }
+        #endif
+    }
+}

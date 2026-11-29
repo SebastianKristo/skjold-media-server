@@ -1,0 +1,208 @@
+import Foundation
+
+enum Format {
+    /// "1 t 52 min", "45 min"
+    static func runtime(_ seconds: Double?) -> String? {
+        guard let seconds, seconds > 0 else { return nil }
+        let minutes = Int((seconds / 60).rounded())
+        if minutes >= 60 {
+            let h = minutes / 60, m = minutes % 60
+            return m == 0 ? "\(h) t" : "\(h) t \(m) min"
+        }
+        return "\(max(minutes, 1)) min"
+    }
+
+    /// "23 min igjen"
+    static func remaining(position: Double, runtime: Double?) -> String? {
+        guard let runtime, runtime > 0 else { return nil }
+        let left = max(0, runtime - position)
+        guard let text = Self.runtime(left) else { return nil }
+        return "\(text) igjen"
+    }
+
+    /// "1:02:03" / "2:03"
+    static func clock(_ seconds: Double) -> String {
+        guard seconds.isFinite else { return "0:00" }
+        let total = Int(max(0, seconds).rounded(.down))
+        let h = total / 3600, m = (total % 3600) / 60, s = total % 60
+        return h > 0 ? String(format: "%d:%02d:%02d", h, m, s) : String(format: "%d:%02d", m, s)
+    }
+
+    /// "1:23.4" for segment editing.
+    static func preciseClock(_ seconds: Double) -> String {
+        let total = max(0, seconds)
+        let m = Int(total) / 60
+        let s = total - Double(m * 60)
+        return String(format: "%d:%04.1f", m, s)
+    }
+
+    static func bytes(_ count: Int64) -> String {
+        ByteCountFormatter.string(fromByteCount: count, countStyle: .file)
+    }
+
+    static func rating(_ value: Double?) -> String? {
+        guard let value, value > 0 else { return nil }
+        return String(format: "%.1f", value).replacingOccurrences(of: ".", with: ",")
+    }
+
+    static func channels(_ count: Int) -> String {
+        switch count {
+        case 1: "Mono"
+        case 2: "Stereo"
+        case 6: "5.1"
+        case 8: "7.1"
+        default: "\(count) kan."
+        }
+    }
+
+    /// "S1:E3"
+    static func episodeCode(season: Int?, episode: Int?) -> String? {
+        switch (season, episode) {
+        case let (s?, e?): "S\(s):E\(e)"
+        case let (nil, e?): "E\(e)"
+        case let (s?, nil): "S\(s)"
+        default: nil
+        }
+    }
+
+    static func offset(_ seconds: Double) -> String {
+        let sign = seconds > 0 ? "+" : (seconds < 0 ? "−" : "±")
+        return sign + String(format: "%.1f s", abs(seconds)).replacingOccurrences(of: ".", with: ",")
+    }
+
+    static func date(_ iso: String?) -> String? {
+        guard let iso, !iso.isEmpty else { return nil }
+        let day = String(iso.prefix(10))
+        let parser = DateFormatter()
+        parser.locale = Locale(identifier: "en_US_POSIX")
+        parser.dateFormat = "yyyy-MM-dd"
+        guard let date = parser.date(from: day) else { return day }
+        let out = DateFormatter()
+        out.locale = Locale(identifier: "nb_NO")
+        out.dateStyle = .long
+        return out.string(from: date)
+    }
+
+    /// Parses "1:23.4", "01:02:03,5" or "83.4" into seconds.
+    static func parseTime(_ text: String) -> Double? {
+        let trimmed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        guard !trimmed.isEmpty else { return nil }
+        let parts = trimmed.split(separator: ":", omittingEmptySubsequences: false)
+        guard parts.count <= 3 else { return nil }
+        var total = 0.0
+        for part in parts {
+            guard let value = Double(part) else { return nil }
+            total = total * 60 + value
+        }
+        return total
+    }
+}
+
+extension ItemSummary {
+    /// "2019 · 1 t 52 min · 15"
+    var metadataLine: String {
+        var parts: [String] = []
+        if let year { parts.append(String(year)) }
+        if let r = Format.runtime(runtime), type == .movie || type == .episode { parts.append(r) }
+        if type == .show, let count = childCount, count > 0 { parts.append(count == 1 ? "1 sesong" : "\(count) sesonger") }
+        if let officialRating, !officialRating.isEmpty { parts.append(officialRating) }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Title used on cards: show title for episodes.
+    var cardTitle: String {
+        if type == .episode, let showTitle { return showTitle }
+        return title
+    }
+
+    /// Secondary card text: "S1:E3 · Pilot" for episodes, year otherwise.
+    var cardSubtitle: String? {
+        switch type {
+        case .episode:
+            let code = Format.episodeCode(season: seasonNumber, episode: episodeNumber)
+            return [code, title].compactMap { $0 }.joined(separator: " · ")
+        case .season:
+            return showTitle
+        default:
+            return year.map(String.init)
+        }
+    }
+
+    /// 16:9 artwork for continue watching / episode rows.
+    var landscapeImagePath: String? {
+        type == .episode ? (thumbUrl ?? backdropUrl) : (backdropUrl ?? thumbUrl)
+    }
+}
+
+/// ISO 639-2/B helpers. The server uses 639-2/B ("nor", "eng", "ger" ...), but media files
+/// often carry 639-1 or 639-2/T codes – everything is normalised before comparing.
+enum Lang {
+    static func normalize(_ code: String?) -> String? {
+        guard let raw = code?.lowercased().trimmingCharacters(in: .whitespaces), !raw.isEmpty, raw != "und" else {
+            return nil
+        }
+        let base = String(raw.split(separator: "-").first ?? Substring(raw))
+        switch base {
+        case "no", "nb", "nob", "nn", "nno", "nor": return "nor"
+        case "en", "eng": return "eng"
+        case "sv", "swe": return "swe"
+        case "da", "dan": return "dan"
+        case "fi", "fin": return "fin"
+        case "is", "ice", "isl": return "ice"
+        case "de", "deu", "ger": return "ger"
+        case "fr", "fra", "fre": return "fre"
+        case "es", "spa": return "spa"
+        case "it", "ita": return "ita"
+        case "nl", "nld", "dut": return "dut"
+        case "pt", "por": return "por"
+        case "pl", "pol": return "pol"
+        case "ru", "rus": return "rus"
+        case "ja", "jpn": return "jpn"
+        case "ko", "kor": return "kor"
+        case "zh", "zho", "chi": return "chi"
+        case "ar", "ara": return "ara"
+        case "tr", "tur": return "tur"
+        default: return base
+        }
+    }
+
+    struct Option: Identifiable, Hashable, Sendable {
+        let code: String
+        let name: String
+        var id: String { code }
+
+        init(_ code: String, _ name: String) {
+            self.code = code
+            self.name = name
+        }
+    }
+
+    static let common: [Option] = [
+        .init("nor", "Norsk"), .init("eng", "Engelsk"), .init("swe", "Svensk"), .init("dan", "Dansk"), .init("fin", "Finsk"),
+        .init("ice", "Islandsk"), .init("ger", "Tysk"), .init("fre", "Fransk"), .init("spa", "Spansk"), .init("ita", "Italiensk"),
+        .init("dut", "Nederlandsk"), .init("por", "Portugisisk"), .init("pol", "Polsk"), .init("rus", "Russisk"),
+        .init("jpn", "Japansk"), .init("kor", "Koreansk"), .init("chi", "Kinesisk"), .init("ara", "Arabisk"), .init("tur", "Tyrkisk"),
+    ]
+
+    static func name(_ code: String?) -> String {
+        guard let normalized = normalize(code) else { return "Ukjent språk" }
+        if let match = common.first(where: { $0.code == normalized }) { return match.name }
+        if let localized = Locale(identifier: "nb_NO").localizedString(forLanguageCode: normalized) {
+            return localized.prefix(1).uppercased() + localized.dropFirst()
+        }
+        return normalized.uppercased()
+    }
+
+    static func matches(_ a: String?, _ b: String?) -> Bool {
+        guard let a = normalize(a), let b = normalize(b) else { return false }
+        return a == b
+    }
+}
+
+extension Array where Element: Hashable {
+    /// Removes duplicates while keeping the original order.
+    func uniqued() -> [Element] {
+        var seen = Set<Element>()
+        return filter { seen.insert($0).inserted }
+    }
+}

@@ -1,0 +1,291 @@
+import Foundation
+import Observation
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+enum AppTab: String, Hashable, CaseIterable, Identifiable {
+    case home, movies, shows, search, downloads, settings
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .home: "Hjem"
+        case .movies: "Filmer"
+        case .shows: "Serier"
+        case .search: "Søk"
+        case .downloads: "Nedlastinger"
+        case .settings: "Innstillinger"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .home: "house"
+        case .movies: "film"
+        case .shows: "tv"
+        case .search: "magnifyingglass"
+        case .downloads: "arrow.down.circle"
+        case .settings: "gearshape"
+        }
+    }
+}
+
+/// App-wide state: server, session, preferences, connectivity, downloads.
+@MainActor
+@Observable
+final class AppModel {
+    enum Phase: Equatable {
+        case launching, needsServer, needsLogin, ready
+    }
+
+    private(set) var phase: Phase = .launching
+    private(set) var serverURL: URL?
+    private(set) var serverInfo: SystemInfo?
+    private(set) var token: String?
+    private(set) var user: User?
+    private(set) var qualities: [QualityProfile] = QualityProfile.defaults
+
+    var selectedTab: AppTab = .home
+    /// Bumped whenever watched state / metadata changes so screens reload.
+    var libraryVersion = 0
+    /// macOS: a play request the root view turns into a player window.
+    var pendingPlayRequest: PlayRequest?
+
+    let network = NetworkMonitor()
+    let progressQueue = ProgressQueue()
+    #if !os(tvOS)
+    let downloads = DownloadManager()
+    #endif
+
+    private static let serverKey = "serverURL"
+    private static let userKey = "cachedUser"
+
+    init() {
+        if let saved = UserDefaults.standard.string(forKey: Self.serverKey), let url = URL(string: saved) {
+            serverURL = url
+        }
+        network.onReconnect = { [weak self] in
+            Task { await self?.refreshSession() }
+        }
+        #if !os(tvOS)
+        downloads.attach(to: self)
+        #endif
+    }
+
+    // MARK: Derived
+
+    var api: APIClient {
+        APIClient(baseURL: serverURL ?? URL(string: "http://localhost:7979")!, token: token)
+    }
+
+    var preferences: Preferences { user?.preferences ?? Preferences() }
+
+    var isAdmin: Bool { user?.isAdmin == true }
+
+    /// Quality from preferences: cellular (NWPath.isExpensive) or remote access via the internet
+    /// (`SystemInfo.isRemote`) use `qualityCellular`, otherwise `qualityWifi`.
+    var preferredQuality: String {
+        (network.isExpensive || serverInfo?.isRemote == true) ? preferences.qualityCellular : preferences.qualityWifi
+    }
+
+    static var deviceType: String {
+        #if os(tvOS)
+        "tvos"
+        #elseif os(macOS)
+        "macos"
+        #else
+        "ios"
+        #endif
+    }
+
+    static var deviceName: String {
+        #if os(macOS)
+        Host.current().localizedName ?? "Mac"
+        #else
+        UIDevice.current.name
+        #endif
+    }
+
+    // MARK: Session lifecycle
+
+    func bootstrap() async {
+        guard phase == .launching else { return }
+        guard let serverURL else {
+            phase = .needsServer
+            return
+        }
+        token = Keychain.token(for: serverURL.absoluteString)
+        guard token != nil else {
+            phase = .needsLogin
+            serverInfo = try? await api.systemInfo()
+            return
+        }
+        if let data = UserDefaults.standard.data(forKey: Self.userKey),
+           let cached = try? JSONDecoder().decode(User.self, from: data) {
+            user = cached
+        }
+        phase = .ready
+        await refreshSession()
+    }
+
+    /// Re-validates the token and refreshes user, server info and qualities. Silent when offline.
+    func refreshSession() async {
+        guard phase == .ready else { return }
+        do {
+            serverInfo = try await api.systemInfo()
+            let me = try await api.me()
+            setUser(me)
+            if let list = try? await api.qualities(), !list.isEmpty { qualities = list }
+            await flushProgress()
+            #if !os(tvOS)
+            downloads.resumePending()
+            #endif
+        } catch APIError.unauthorized {
+            signOutLocally()
+        } catch {
+            // Offline or server unreachable: keep cached user so downloads keep working.
+        }
+    }
+
+    /// Validates the address and stores it. Adds a scheme / default port when missing.
+    @discardableResult
+    func connect(to address: String) async throws -> SystemInfo {
+        guard let url = Self.normalizeServerURL(address) else { throw APIError.invalidURL }
+        let info = try await APIClient(baseURL: url, token: nil).systemInfo()
+        serverURL = url
+        serverInfo = info
+        UserDefaults.standard.set(url.absoluteString, forKey: Self.serverKey)
+        token = Keychain.token(for: url.absoluteString)
+        if token != nil, !info.setupRequired {
+            phase = .ready
+            await refreshSession()
+        } else {
+            token = nil
+            phase = .needsLogin
+        }
+        return info
+    }
+
+    func login(username: String, password: String) async throws {
+        let response = try await api.login(username: username, password: password,
+                                           deviceName: Self.deviceName, deviceType: Self.deviceType)
+        completeSignIn(response)
+    }
+
+    func setupServer(username: String, password: String, serverName: String?) async throws {
+        let response = try await api.setup(username: username, password: password, serverName: serverName)
+        completeSignIn(response)
+        serverInfo = try? await api.systemInfo()
+    }
+
+    private func completeSignIn(_ response: AuthResponse) {
+        token = response.token
+        if let serverURL { Keychain.setToken(response.token, for: serverURL.absoluteString) }
+        setUser(response.user)
+        phase = .ready
+        Task { await refreshSession() }
+    }
+
+    func logout() async {
+        try? await api.logout()
+        signOutLocally()
+    }
+
+    func signOutLocally() {
+        if let serverURL { Keychain.setToken(nil, for: serverURL.absoluteString) }
+        token = nil
+        user = nil
+        UserDefaults.standard.removeObject(forKey: Self.userKey)
+        phase = .needsLogin
+    }
+
+    func changeServer() {
+        phase = .needsServer
+        selectedTab = .home
+    }
+
+    private func setUser(_ user: User) {
+        self.user = user
+        if let data = try? JSONEncoder().encode(user) {
+            UserDefaults.standard.set(data, forKey: Self.userKey)
+        }
+    }
+
+    static func normalizeServerURL(_ input: String) -> URL? {
+        var text = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty else { return nil }
+        let hadScheme = text.contains("://")
+        if !hadScheme { text = "http://" + text }
+        guard var components = URLComponents(string: text), let host = components.host, !host.isEmpty else { return nil }
+        let isLocal = host.split(separator: ".").allSatisfy { Int($0) != nil } // IPv4
+            || host.hasSuffix(".local") || !host.contains(".") || host.contains(":")
+        if !hadScheme, !isLocal {
+            components.scheme = "https" // public hostname (e.g. Cloudflare tunnel)
+        } else if components.port == nil, components.scheme == "http", isLocal {
+            components.port = 7979
+        }
+        if components.path == "/" { components.path = "" }
+        return components.url
+    }
+
+    // MARK: Preferences
+
+    func updatePreferences(_ change: (inout Preferences) -> Void) {
+        guard var current = user else { return }
+        change(&current.preferences)
+        setUser(current)
+        let preferences = current.preferences
+        Task {
+            if let updated = try? await api.updatePreferences(preferences) {
+                setUser(updated)
+            }
+        }
+    }
+
+    // MARK: Playback
+
+    func play(_ itemId: String, startPosition: Double? = nil) {
+        let request = PlayRequest(itemId: itemId, startPosition: startPosition)
+        #if os(macOS)
+        pendingPlayRequest = request
+        #else
+        PlayerPresenter.shared.present(request, model: self)
+        #endif
+    }
+
+    /// Sends a progress report; queues it for later when offline.
+    func reportProgress(_ report: ProgressReport) {
+        let api = self.api
+        Task {
+            do {
+                try await api.reportProgress(report)
+                if report.event == "stop" { libraryVersion += 1 }
+            } catch {
+                progressQueue.enqueue(report)
+                if report.event == "stop" { libraryVersion += 1 }
+            }
+        }
+    }
+
+    func flushProgress() async {
+        guard !progressQueue.pending.isEmpty else { return }
+        await progressQueue.flush(using: api)
+        libraryVersion += 1
+    }
+
+    // MARK: Item actions
+
+    func togglePlayed(_ item: ItemSummary) async {
+        _ = try? await api.setPlayed(item.id, !item.userData.played)
+        libraryVersion += 1
+    }
+
+    func toggleFavorite(_ item: ItemSummary) async {
+        _ = try? await api.setFavorite(item.id, !item.userData.favorite)
+        libraryVersion += 1
+    }
+}

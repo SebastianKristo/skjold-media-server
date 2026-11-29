@@ -1,0 +1,172 @@
+package no.skjold.core.api
+
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import no.skjold.core.model.AuthResponse
+import no.skjold.core.model.ChangePasswordRequest
+import no.skjold.core.model.Device
+import no.skjold.core.model.DownloadJob
+import no.skjold.core.model.DownloadRequest
+import no.skjold.core.model.Genre
+import no.skjold.core.model.HomeResponse
+import no.skjold.core.model.IdentifyRequest
+import no.skjold.core.model.IdentifyResult
+import no.skjold.core.model.ItemDetail
+import no.skjold.core.model.ItemSummary
+import no.skjold.core.model.ItemsPage
+import no.skjold.core.model.Library
+import no.skjold.core.model.LoginRequest
+import no.skjold.core.model.MediaSegment
+import no.skjold.core.model.PersonDetail
+import no.skjold.core.model.PlaybackInfo
+import no.skjold.core.model.ProgressReport
+import no.skjold.core.model.Quality
+import no.skjold.core.model.SearchResults
+import no.skjold.core.model.SegmentsUpdate
+import no.skjold.core.model.SetupRequest
+import no.skjold.core.model.SubtitleDownloadRequest
+import no.skjold.core.model.SubtitleSearchResult
+import no.skjold.core.model.SubtitleTrack
+import no.skjold.core.model.SystemInfo
+import no.skjold.core.model.TaskRef
+import no.skjold.core.model.User
+import no.skjold.core.model.UserData
+import retrofit2.http.Body
+import retrofit2.http.DELETE
+import retrofit2.http.GET
+import retrofit2.http.PATCH
+import retrofit2.http.POST
+import retrofit2.http.PUT
+import retrofit2.http.Path
+import retrofit2.http.Query
+import retrofit2.http.QueryMap
+
+/**
+ * Retrofit definition of docs/API.md. Paths are relative; [ApiClient] rewrites the placeholder
+ * host to the currently selected server and adds `Authorization: Bearer`.
+ */
+interface SkjoldApi {
+    // --- system / auth
+    @GET("api/system/info")
+    suspend fun systemInfo(): SystemInfo
+
+    @POST("api/setup")
+    suspend fun setup(@Body body: SetupRequest): AuthResponse
+
+    @POST("api/auth/login")
+    suspend fun login(@Body body: LoginRequest): AuthResponse
+
+    @POST("api/auth/logout")
+    suspend fun logout()
+
+    @GET("api/me")
+    suspend fun me(): User
+
+    /** Partial `Preferences` object. */
+    @PATCH("api/me/preferences")
+    suspend fun updatePreferences(@Body body: JsonObject): User
+
+    @POST("api/me/password")
+    suspend fun changePassword(@Body body: ChangePasswordRequest)
+
+    @GET("api/devices")
+    suspend fun devices(): List<Device>
+
+    @GET("api/qualities")
+    suspend fun qualities(): List<Quality>
+
+    // --- browsing
+    @GET("api/home")
+    suspend fun home(): HomeResponse
+
+    @GET("api/libraries")
+    suspend fun libraries(): List<Library>
+
+    @GET("api/items")
+    suspend fun items(@QueryMap query: Map<String, String>): ItemsPage
+
+    @GET("api/items/{id}")
+    suspend fun item(@Path("id") id: String): ItemDetail
+
+    @GET("api/items/{id}/children")
+    suspend fun children(@Path("id") id: String): List<ItemSummary>
+
+    @GET("api/items/{id}/similar")
+    suspend fun similar(@Path("id") id: String): List<ItemSummary>
+
+    @GET("api/genres")
+    suspend fun genres(@Query("type") type: String): List<Genre>
+
+    @GET("api/search")
+    suspend fun search(@Query("q") query: String): SearchResults
+
+    @GET("api/people/{id}")
+    suspend fun person(@Path("id") id: String): PersonDetail
+
+    @POST("api/items/{id}/played")
+    suspend fun markPlayed(@Path("id") id: String): UserData
+
+    @DELETE("api/items/{id}/played")
+    suspend fun markUnplayed(@Path("id") id: String): UserData
+
+    @POST("api/items/{id}/favorite")
+    suspend fun addFavorite(@Path("id") id: String): UserData
+
+    @DELETE("api/items/{id}/favorite")
+    suspend fun removeFavorite(@Path("id") id: String): UserData
+
+    // --- admin: metadata
+    @GET("api/items/{id}/identify")
+    suspend fun identifySearch(
+        @Path("id") id: String,
+        @Query("q") query: String?,
+        @Query("year") year: Int?,
+    ): List<IdentifyResult>
+
+    @POST("api/items/{id}/identify")
+    suspend fun identify(@Path("id") id: String, @Body body: IdentifyRequest): ItemDetail
+
+    @POST("api/items/{id}/refresh")
+    suspend fun refresh(@Path("id") id: String): ItemDetail
+
+    // --- playback
+    @POST("api/items/{id}/playback")
+    suspend fun playback(@Path("id") id: String, @Body body: JsonObject): PlaybackInfo
+
+    @POST("api/playback/progress")
+    suspend fun progress(@Body body: ProgressReport)
+
+    @DELETE("api/hls/{sessionId}")
+    suspend fun stopHls(@Path("sessionId") sessionId: String)
+
+    // --- segments
+    @GET("api/items/{id}/segments")
+    suspend fun segments(@Path("id") id: String): List<MediaSegment>
+
+    @PUT("api/items/{id}/segments")
+    suspend fun putSegments(@Path("id") id: String, @Body body: SegmentsUpdate)
+
+    @POST("api/items/{id}/detect-segments")
+    suspend fun detectSegments(@Path("id") id: String): TaskRef
+
+    // --- subtitles
+    @GET("api/items/{id}/subtitles/search")
+    suspend fun searchSubtitles(@Path("id") id: String, @Query("language") languages: String?): List<SubtitleSearchResult>
+
+    @POST("api/items/{id}/subtitles/download")
+    suspend fun downloadSubtitle(@Path("id") id: String, @Body body: SubtitleDownloadRequest): SubtitleTrack
+
+    // --- downloads
+    /** Returns a single `DownloadJob` or an array (season/show). */
+    @POST("api/downloads")
+    suspend fun createDownload(@Body body: DownloadRequest): JsonElement
+
+    @GET("api/downloads")
+    suspend fun downloads(): List<DownloadJob>
+
+    @GET("api/downloads/{id}")
+    suspend fun download(@Path("id") id: String): DownloadJob
+
+    @DELETE("api/downloads/{id}")
+    suspend fun deleteDownload(@Path("id") id: String)
+}

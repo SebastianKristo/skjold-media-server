@@ -1,0 +1,68 @@
+import { lazy, Suspense, useEffect } from 'react';
+import { BrowserRouter, Link, Route, Routes } from 'react-router-dom';
+import { AuthProvider, useAuth } from './auth/AuthContext';
+import { AppShell } from './components/AppShell';
+import { EmptyState, PageLoader } from './components/Feedback';
+import { ToastProvider } from './components/Toast';
+import { LoginPage, SetupPage, UnreachablePage } from './pages/AuthPages';
+import { DetailPage } from './pages/detail/DetailPage';
+import { DownloadsPage } from './pages/DownloadsPage';
+import { HomePage } from './pages/HomePage';
+import { LibraryPage } from './pages/LibraryPage';
+import { PersonPage } from './pages/PersonPage';
+import { SearchPage } from './pages/SearchPage';
+import { installSpatialNav } from './utils/spatialNav';
+
+// Heavier, less frequently used screens are split out (player pulls in hls.js on demand).
+const PlayerRoute = lazy(() => import('./player/PlayerPage').then((m) => ({ default: m.PlayerRoute })));
+const SettingsPage = lazy(() => import('./pages/settings/SettingsPage').then((m) => ({ default: m.SettingsPage })));
+const SubtitleEditorPage = lazy(() => import('./pages/SubtitleEditorPage').then((m) => ({ default: m.SubtitleEditorPage })));
+
+function Gate() {
+  const { status } = useAuth();
+  useEffect(() => installSpatialNav(), []);
+
+  if (status === 'loading') return <PageLoader />;
+  if (status === 'unreachable') return <UnreachablePage />;
+  if (status === 'setup') return <SetupPage />;
+  if (status === 'login') return <LoginPage />;
+
+  return (
+    <Suspense fallback={<PageLoader />}>
+      <Routes>
+        <Route path="/play/:id" element={<PlayerRoute />} />
+        <Route element={<AppShell />}>
+          <Route index element={<HomePage />} />
+          <Route path="movies" element={<LibraryPage key="movie" kind="movie" />} />
+          <Route path="shows" element={<LibraryPage key="show" kind="show" />} />
+          <Route path="search" element={<SearchPage />} />
+          <Route path="downloads" element={<DownloadsPage />} />
+          <Route path="settings" element={<SettingsPage />} />
+          <Route path="item/:id" element={<DetailPage />} />
+          <Route path="person/:id" element={<PersonPage />} />
+          <Route path="subtitles/:id/edit" element={<SubtitleEditorPage />} />
+          <Route
+            path="*"
+            element={
+              <div className="page page--padded-top">
+                <EmptyState icon="info" title="Siden finnes ikke" action={<Link to="/" className="btn btn--primary" data-nav>Til forsiden</Link>} />
+              </div>
+            }
+          />
+        </Route>
+      </Routes>
+    </Suspense>
+  );
+}
+
+export function App() {
+  return (
+    <BrowserRouter>
+      <AuthProvider>
+        <ToastProvider>
+          <Gate />
+        </ToastProvider>
+      </AuthProvider>
+    </BrowserRouter>
+  );
+}

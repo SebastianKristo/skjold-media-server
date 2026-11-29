@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="skjold_download_channel">Nedlastinger</string>
+    <string name="skjold_download_channel_desc">Fremdrift for nedlastinger til offline-bruk</string>
+    <string name="skjold_download_preparing">Forbereder %1$s</string>
+    <string name="skjold_download_downloading">Laster ned %1$s</string>
+    <string name="skjold_download_done">%1$s er lastet ned</string>
+    <string name="skjold_download_failed">Nedlasting av %1$s mislyktes</string>
+</resources>
