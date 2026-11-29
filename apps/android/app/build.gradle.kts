@@ -60,5 +60,11 @@ dependencies {
     // Passkey / Skjold-ID sign-in through Chrome Custom Tabs, QR scanning for «Koble til en enhet».
     implementation(libs.androidx.browser)
     implementation(libs.play.services.code.scanner)
+    // Chromecast: Media3 CastPlayer + Cast framework (Default Media Receiver), MediaRouteButton.
+    // FragmentActivity is needed by MediaRouteButton's device dialog.
+    implementation(libs.media3.cast)
+    implementation(libs.play.services.cast.framework)
+    implementation(libs.androidx.mediarouter)
+    implementation(libs.androidx.fragment.ktx)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }

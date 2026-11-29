@@ -204,10 +204,10 @@ function WebPrefsPage({ page }: { page: 'generelt' | 'kvalitet' | 'spiller' | 'f
         <>
           <PageHeader title="Kvalitet" crumb="Skjold Web" description="Standardkvalitet for avspilling i nettleseren. Du kan alltid endre den i spilleren." />
           <Section>
-            <Row label="Standardkvalitet hjemme" help="Når du er på samme nettverk som serveren. Auto = Original. Et valg lagres også på kontoen (Wi‑Fi i appene).">
+            <Row label="Standardkvalitet hjemme" help="På samme nettverk som serveren. Auto = kvaliteten lagret på kontoen for Wi‑Fi (standard Original). Et fast valg lagres også på kontoen.">
               <Select label="Standardkvalitet hjemme" value={web.qualityHome} onChange={(v) => w('qualityHome', v)} options={QUALITY_OPTIONS} />
             </Row>
-            <Row label="Standardkvalitet utenfra" help={`Via internett eller mobildata. Auto = 4 Mbps (1080p). ${system?.isRemote ? 'Du er utenfra nå.' : 'Du er hjemme nå.'}`}>
+            <Row label="Standardkvalitet utenfra" help={`Via internett eller mobildata. Auto = kontoens kvalitet for mobildata (standard 720p 3 Mbps). ${system?.isRemote ? 'Du er utenfra nå.' : 'Du er hjemme nå.'}`}>
               <Select label="Standardkvalitet utenfra" value={web.qualityAway} onChange={(v) => w('qualityAway', v)} options={QUALITY_OPTIONS} />
             </Row>
             <Row label="Juster automatisk på tregt nett" help="Går ned én kvalitet når avspillingen stopper for å laste flere ganger.">

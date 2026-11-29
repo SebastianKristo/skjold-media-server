@@ -23,6 +23,11 @@
         android:theme="@style/Theme.Skjold"
         android:usesCleartextTraffic="true">
 
+        <!-- Chromecast: Default Media Receiver (no custom receiver registration needed). -->
+        <meta-data
+            android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
+            android:value="no.skjold.app.cast.SkjoldCastOptionsProvider" />
+
         <!-- Google code scanner («Koble til en enhet»): download the scanner module at install time. -->
         <meta-data
             android:name="com.google.mlkit.vision.DEPENDENCIES"

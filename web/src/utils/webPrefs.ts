@@ -59,12 +59,6 @@ export function useWebPrefs(): WebPrefs {
   );
 }
 
-/** «Auto» = Original at home, 4 Mbps 1080p away (and slow-network stepping); explicit choices win. */
-export function resolveWebQuality(q: WebQuality, away: boolean): QualityId {
-  if (q !== 'auto') return q;
-  return away ? '1080p-4' : 'original';
-}
-
 /** Next lower quality for «Juster automatisk på tregt nett». */
 export const STEP_DOWN: Partial<Record<QualityId, QualityId>> = {
   original: '1080p-8',

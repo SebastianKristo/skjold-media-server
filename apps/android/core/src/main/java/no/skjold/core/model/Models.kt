@@ -452,6 +452,25 @@ data class PlaybackInfo(
     /** Human readable (Norwegian), e.g. "lydkodek dts støttes ikke". */
     val transcodeReasons: List<String> = emptyList(),
     val trickplayUrl: String? = null,
+    // Casting (docs/API.md «Casting») – absolute URLs, the receiver fetches them itself.
+    val castTarget: String? = null,
+    /** "hls" = text subtitles inside the HLS stream, otherwise "sidecar". */
+    val subtitleDelivery: String? = null,
+    val castBaseUrl: String? = null,
+    val castUrl: String? = null,
+    /** "ts" | "fmp4". */
+    val hlsSegmentFormat: String? = null,
+    val castSubtitles: List<CastSubtitle> = emptyList(),
+)
+
+/** Sidecar WebVTT for a cast receiver (absolute URL, no auth, CORS). */
+@Serializable
+data class CastSubtitle(
+    val id: String,
+    val language: String? = null,
+    val title: String? = null,
+    val forced: Boolean = false,
+    val url: String,
 )
 
 @Serializable

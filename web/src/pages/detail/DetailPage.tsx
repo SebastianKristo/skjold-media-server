@@ -30,6 +30,7 @@ import { RatingDialog } from './RatingDialog';
 import { SegmentsDialog } from './SegmentsDialog';
 import { SiblingStepper } from './SiblingStepper';
 import { SubtitlesDialog } from './SubtitlesDialog';
+import { admin } from '../../api/admin';
 
 type Dialog = null | 'identify' | 'edit' | 'segments' | 'subtitles' | 'download' | 'rating';
 const BACKDROP_KEY = 'skjold.detailBackdrop';
@@ -115,6 +116,21 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
   const [showBackdrop, setShowBackdrop] = useState<boolean>(() => readLocal(BACKDROP_KEY, false));
   const [myRating, setMyRating] = useState<number | null>(null);
   const isAdmin = !!user?.isAdmin;
+  // Biblioteker › Innstillinger «Tillat sletting av media»
+  const [canDelete, setCanDelete] = useState(false);
+  useEffect(() => {
+    if (isAdmin) admin.settings().then((s) => setCanDelete(!!s.allowMediaDeletion), () => setCanDelete(false));
+  }, [isAdmin]);
+  const deleteMedia = async () => {
+    if (!window.confirm(`Slette «${item.title}» fra disken? Filene slettes for godt og kan ikke gjenopprettes.`)) return;
+    try {
+      const r = await admin.deleteMedia(item.id);
+      notify(`Slettet ${r.deleted} ${r.deleted === 1 ? 'fil' : 'filer'}`, 'success');
+      navigate(item.showId && !isShow ? `/item/${encodeURIComponent(item.showId)}` : '/', { replace: true });
+    } catch (e) {
+      notify(errorMessage(e), 'error');
+    }
+  };
   const isShow = item.type === 'show';
   const isSeason = item.type === 'season';
   const isEpisode = item.type === 'episode';
@@ -243,6 +259,7 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
           { label: 'Rediger metadata', icon: 'edit', onSelect: () => setDialog('edit') },
           { label: 'Oppdater metadata', icon: 'refresh', onSelect: refresh },
           { label: 'Rediger intro/rulletekst', icon: 'scissors', onSelect: () => setDialog('segments'), hidden: !(isMovie || isEpisode) },
+          { label: 'Slett fra disk', icon: 'trash', danger: true, onSelect: () => void deleteMedia(), hidden: !canDelete },
         ] as (MenuItem | 'separator')[])
       : []),
   ];
