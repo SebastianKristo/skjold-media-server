@@ -38,7 +38,11 @@ struct RouteDestination: View {
     var body: some View {
         switch route {
         case .item(let id):
+            #if os(tvOS)
+            TVDetailView(itemId: id)
+            #else
             DetailView(itemId: id)
+            #endif
         case .person(let id):
             PersonView(personId: id)
         case .library(let kind, let genre):
@@ -222,28 +226,50 @@ private struct RegularTabs: View {
 #endif
 
 #if os(tvOS)
+/// Apple TV: floating top bar (Skjold mark + wordmark, centered glass tab capsule, search + avatar) over one
+/// NavigationStack per tab. The bar hides while a page is pushed; Menu on a tab root moves focus to the bar.
 private struct TVMainView: View {
     @Environment(AppModel.self) private var model
+    @State private var paths: [AppTab: NavigationPath] = [:]
+    @State private var showSearch = false
+    @FocusState private var barFocus: TVBarItem?
+
+    private var tab: AppTab {
+        TVTopBar.tabs.contains(model.selectedTab) ? model.selectedTab : .home
+    }
 
     var body: some View {
-        @Bindable var model = model
-        TabView(selection: $model.selectedTab) {
-            TabRoot { HomeView() }
-                .tabItem { Label(AppTab.home.title, systemImage: AppTab.home.symbol) }
-                .tag(AppTab.home)
-            TabRoot { LibraryView(kind: .movies) }
-                .tabItem { Label(AppTab.movies.title, systemImage: AppTab.movies.symbol) }
-                .tag(AppTab.movies)
-            TabRoot { LibraryView(kind: .shows) }
-                .tabItem { Label(AppTab.shows.title, systemImage: AppTab.shows.symbol) }
-                .tag(AppTab.shows)
-            TabRoot { SearchView() }
-                .tabItem { Label(AppTab.search.title, systemImage: AppTab.search.symbol) }
-                .tag(AppTab.search)
-            TabRoot { SettingsView() }
-                .tabItem { Label(AppTab.settings.title, systemImage: AppTab.settings.symbol) }
-                .tag(AppTab.settings)
+        let tab = self.tab
+        let isPushed = !(paths[tab]?.isEmpty ?? true)
+        ZStack(alignment: .top) {
+            TVTabStack(path: pathBinding(tab)) {
+                TVRootContent(tab: tab)
+            }
+            .id(tab)
+            if !isPushed {
+                TVTopBar(selected: tab, focus: $barFocus,
+                         onSearch: { showSearch = true },
+                         onAvatar: { model.showProfilePicker = true })
+                    .transition(.opacity)
+            }
         }
+        .ignoresSafeArea(edges: .horizontal)
+        .background(Brand.background.ignoresSafeArea())
+        .animation(.easeInOut(duration: 0.25), value: isPushed)
+        .onExitCommand(perform: isPushed || barFocus != nil ? nil : { barFocus = .tab(tab) })
+        .onChange(of: barFocus) { _, item in
+            // Like the system tab bar: moving focus across the tabs switches the content.
+            if case .tab(let next)? = item, next != model.selectedTab { model.selectedTab = next }
+        }
+        .fullScreenCover(isPresented: $showSearch) {
+            TabRoot { SearchView() }
+                .background(Brand.background.ignoresSafeArea())
+                .environment(model)
+        }
+    }
+
+    private func pathBinding(_ tab: AppTab) -> Binding<NavigationPath> {
+        Binding(get: { paths[tab] ?? NavigationPath() }, set: { paths[tab] = $0 })
     }
 }
 #endif
