@@ -250,10 +250,7 @@ private fun DetailContent(detail: ItemDetail, state: DetailUiState, vm: DetailVi
                         )
                         if (detail.type == ItemType.MOVIE || detail.type == ItemType.EPISODE) {
                             DownloadButton(offline) {
-                                when {
-                                    offline == null || offline.status == "failed" -> dialog = DetailDialog.Quality
-                                    else -> dialog = DetailDialog.DeleteDownload
-                                }
+                                dialog = if (offline == null || offline.status == "failed") DetailDialog.Quality else DetailDialog.DeleteDownload
                             }
                         }
                         detail.trailerUrl?.let { url ->

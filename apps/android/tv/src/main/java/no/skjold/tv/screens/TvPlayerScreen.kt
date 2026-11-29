@@ -109,10 +109,12 @@ fun TvPlayerScreen(itemId: String, startPosition: Double?, navigator: TvNavigato
     KeepScreenOn()
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { controller.pause() }
     BackHandler {
-        when {
-            panel != TvPanel.None -> panel = TvPanel.None
-            controlsVisible -> controlsVisible = false
-            else -> navigator.back()
+        if (panel != TvPanel.None) {
+            panel = TvPanel.None
+        } else if (controlsVisible) {
+            controlsVisible = false
+        } else {
+            navigator.back()
         }
     }
 
