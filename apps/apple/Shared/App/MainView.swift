@@ -83,15 +83,68 @@ struct MainView: View {
 
 #if os(iOS)
 private struct PhoneMainView: View {
+    @Environment(\.horizontalSizeClass) private var sizeClass
+
+    var body: some View {
+        if sizeClass == .compact {
+            CompactTabs()
+        } else {
+            RegularTabs()
+        }
+    }
+}
+
+/// iPhone: Plex-structure + Silo-style – Hjem / Biblioteker / For deg / Kalender in the floating glass tab bar.
+/// Search, AirPlay and the profile (downloads, settings) live in each screen's header.
+private struct CompactTabs: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        @Bindable var model = model
+        Group {
+            if #available(iOS 18, *) {
+                TabView(selection: $model.selectedTab) {
+                    Tab(AppTab.home.title, systemImage: AppTab.home.symbol, value: AppTab.home) {
+                        TabRoot { PhoneHomeView() }
+                    }
+                    Tab(AppTab.libraries.title, systemImage: AppTab.libraries.symbol, value: AppTab.libraries) {
+                        TabRoot { LibrariesView() }
+                    }
+                    Tab(AppTab.discover.title, systemImage: AppTab.discover.symbol, value: AppTab.discover) {
+                        TabRoot { DiscoverView() }
+                    }
+                    Tab(AppTab.calendar.title, systemImage: AppTab.calendar.symbol, value: AppTab.calendar) {
+                        TabRoot { CalendarView() }
+                    }
+                }
+            } else {
+                TabView(selection: $model.selectedTab) {
+                    legacyTab(.home) { PhoneHomeView() }
+                    legacyTab(.libraries) { LibrariesView() }
+                    legacyTab(.discover) { DiscoverView() }
+                    legacyTab(.calendar) { CalendarView() }
+                }
+            }
+        }
+        .onAppear {
+            if ![AppTab.home, .libraries, .discover, .calendar].contains(model.selectedTab) { model.selectedTab = .home }
+        }
+    }
+
+    private func legacyTab<Content: View>(_ tab: AppTab, @ViewBuilder content: () -> Content) -> some View {
+        TabRoot { content() }
+            .tabItem { Label(tab.title, systemImage: tab.symbol) }
+            .tag(tab)
+    }
+}
+
+/// iPad: the same tabs become a floating glass sidebar with sections; artwork extends underneath it.
+private struct RegularTabs: View {
     @Environment(AppModel.self) private var model
 
     var body: some View {
         @Bindable var model = model
         if #available(iOS 18, *) {
-            // iPhone: floating Liquid Glass tab bar with a separate glass search button (role: .search)
-            //         that shrinks while scrolling.
-            // iPad:   the same tabs become a floating glass sidebar with sections; artwork extends
-            //         underneath it (see `skjoldBackgroundExtension`).
             TabView(selection: $model.selectedTab) {
                 Tab(AppTab.home.title, systemImage: AppTab.home.symbol, value: AppTab.home) {
                     TabRoot { HomeView() }
@@ -104,10 +157,17 @@ private struct PhoneMainView: View {
                         TabRoot { LibraryView(kind: .shows) }
                     }
                 }
+                TabSection("Oppdag") {
+                    Tab(AppTab.discover.title, systemImage: AppTab.discover.symbol, value: AppTab.discover) {
+                        TabRoot { DiscoverView() }
+                    }
+                    Tab(AppTab.calendar.title, systemImage: AppTab.calendar.symbol, value: AppTab.calendar) {
+                        TabRoot { CalendarView() }
+                    }
+                }
                 Tab(AppTab.downloads.title, systemImage: AppTab.downloads.symbol, value: AppTab.downloads) {
                     TabRoot { DownloadsView() }
                 }
-                // Only in the iPad sidebar – on iPhone settings open from the profile button on Home.
                 Tab(AppTab.settings.title, systemImage: AppTab.settings.symbol, value: AppTab.settings) {
                     TabRoot { SettingsView() }
                 }
@@ -183,6 +243,10 @@ private struct MacMainView: View {
                     row(.movies)
                     row(.shows)
                 }
+                Section("Oppdag") {
+                    row(.discover)
+                    row(.calendar)
+                }
                 Section("Mer") {
                     row(.search)
                     row(.downloads)
@@ -219,6 +283,9 @@ private struct MacMainView: View {
         case .search: SearchView()
         case .downloads: DownloadsView()
         case .settings: SettingsView()
+        case .libraries: LibrariesView()
+        case .discover: DiscoverView()
+        case .calendar: CalendarView()
         }
     }
 }
@@ -232,13 +299,11 @@ struct SidebarHeader: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            Image(systemName: "shield.lefthalf.filled")
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.black)
-                .frame(width: 32, height: 32)
-                .skjoldGlass(in: Circle(), tint: Theme.accent)
+            BrandMark(height: 18)
+                .frame(width: 36, height: 36)
+                .background(Circle().fill(Brand.card))
             VStack(alignment: .leading, spacing: 1) {
-                Text("Skjold").font(.headline)
+                Text("Skjold Media").font(.sora(16, .semibold, relativeTo: .headline))
                 Text(model.serverInfo?.name ?? "Medieserver")
                     .font(.caption)
                     .foregroundStyle(.secondary)

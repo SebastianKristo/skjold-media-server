@@ -221,6 +221,8 @@ struct ItemSummary: Codable, Hashable, Sendable, Identifiable {
     var addedAt: String?
     /// Episodes (lists) and full details.
     var overview: String?
+    /// Quality pills from the server («4K», «1080P», «DOLBY VISION», «ATMOS», «EAC3» …).
+    var badges: [String]
     var userData: UserData
 
     init(from decoder: Decoder) throws {
@@ -248,6 +250,7 @@ struct ItemSummary: Codable, Hashable, Sendable, Identifiable {
         premiereDate = c.optional(.premiereDate)
         addedAt = c.optional(.addedAt)
         overview = c.optional(.overview)
+        badges = c.value(.badges, [])
         userData = c.value(.userData, UserData())
     }
 }
@@ -575,6 +578,17 @@ struct HomeResponse: Codable, Hashable, Sendable {
         featured = c.value(.featured, [])
         rows = c.value(.rows, [])
     }
+}
+
+/// `/api/calendar` – episodes grouped by air date.
+struct CalendarDay: Codable, Hashable, Sendable, Identifiable {
+    var date: String
+    var items: [ItemSummary]
+    var id: String { date }
+}
+
+struct CalendarResponse: Codable, Sendable {
+    var days: [CalendarDay]
 }
 
 struct Library: Codable, Hashable, Sendable, Identifiable {

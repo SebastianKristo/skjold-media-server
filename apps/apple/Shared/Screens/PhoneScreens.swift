@@ -1,0 +1,1126 @@
+#if !os(tvOS)
+import SwiftUI
+
+// iPhone-oppsettet: Plex-mobil-struktur (Hjem / Biblioteker / For deg / Kalender, rader med ›) med Silo-stil
+// (svart flate, store avrundede plakater med kvalitetspiller, flytende glasskapsel over fanelinjen) i Skjold-merkevaren.
+
+enum PhoneMetrics {
+    static let gutter: CGFloat = 20
+    static let spacing: CGFloat = 14
+    static let posterWidth: CGFloat = 150
+    static let continueWidth: CGFloat = 290
+    static let posterRadius: CGFloat = 14
+}
+
+enum PhoneFormat {
+    /// «S2 · E7»
+    static func code(_ item: ItemSummary) -> String? {
+        guard let season = item.seasonNumber, let episode = item.episodeNumber else { return nil }
+        return "S\(season) · E\(episode)"
+    }
+
+    /// «S2 · E7 · Episodetittel»
+    static func episodeLine(_ item: ItemSummary) -> String {
+        [code(item), item.title.isEmpty ? nil : item.title].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    static func dedupe(_ items: [ItemSummary]) -> [ItemSummary] {
+        var seen = Set<String>()
+        return items.filter { seen.insert($0.id).inserted }
+    }
+}
+
+// MARK: - Building blocks
+
+/// Stacked quality pills in the top-left corner of artwork («1080P», «ATMOS» …).
+struct QualityPills: View {
+    let badges: [String]
+    var leading: String?
+    var size: CGFloat = 10
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let leading { pill(leading, prominent: true) }
+            ForEach(Array(badges.prefix(3).enumerated()), id: \.offset) { _, badge in
+                pill(badge, prominent: false)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(([leading].compactMap { $0 } + badges).joined(separator: ", "))
+    }
+
+    private func pill(_ text: String, prominent: Bool) -> some View {
+        Text(text.uppercased())
+            .font(.plexMono(size, medium: true))
+            .tracking(0.6)
+            .lineLimit(1)
+            .foregroundStyle(prominent ? Color.black : Color.white)
+            .padding(.horizontal, 7)
+            .padding(.vertical, 2.5)
+            .background(prominent ? AnyShapeStyle(Color.white.opacity(0.92)) : AnyShapeStyle(Color.black.opacity(0.62)), in: Capsule())
+            .overlay(Capsule().strokeBorder(Color.white.opacity(prominent ? 0 : 0.14), lineWidth: 0.5))
+    }
+}
+
+/// Large rounded poster with quality pills, bold title (2 lines) and a muted line below.
+struct SiloPosterCard: View {
+    @Environment(AppModel.self) private var model
+    let item: ItemSummary
+    var width: CGFloat? = PhoneMetrics.posterWidth
+    var subtitle: String?
+    var leadingPill: String?
+
+    var body: some View {
+        NavigationLink(value: Route.item(item.id)) {
+            VStack(alignment: .leading, spacing: 8) {
+                ArtworkView(url: model.api.imageURL(item.posterUrl, width: ImageWidth.poster), aspectRatio: 2.0 / 3.0,
+                            cornerRadius: PhoneMetrics.posterRadius, placeholderSymbol: item.type == .movie ? "film" : "tv")
+                    .overlay(alignment: .topLeading) {
+                        QualityPills(badges: item.badges, leading: leadingPill).padding(8)
+                    }
+                    .overlay(alignment: .topTrailing) {
+                        PlayedBadge(item: item).padding(6)
+                    }
+                    .overlay(alignment: .bottom) {
+                        if item.userData.isResumable {
+                            ProgressBar(value: item.userData.progress).padding(8)
+                        }
+                    }
+                    .overlay {
+                        RoundedRectangle(cornerRadius: PhoneMetrics.posterRadius, style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
+                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.cardTitle)
+                        .font(.sora(16, .semibold, relativeTo: .headline))
+                        .foregroundStyle(.primary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                    if let line = subtitle ?? defaultSubtitle {
+                        Text(line)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .frame(width: width, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .itemContextMenu(item)
+        .accessibilityLabel([item.cardTitle, subtitle ?? defaultSubtitle].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private var defaultSubtitle: String? {
+        item.type == .episode ? PhoneFormat.episodeLine(item) : item.year.map(String.init)
+    }
+}
+
+/// «Fortsett å se»: wide 16:9 card with pills, a glass play button and progress. Tapping plays.
+struct SiloContinueCard: View {
+    @Environment(AppModel.self) private var model
+    let item: ItemSummary
+    var width: CGFloat = PhoneMetrics.continueWidth
+
+    var body: some View {
+        Button { model.play(item.id) } label: {
+            VStack(alignment: .leading, spacing: 8) {
+                ArtworkView(url: model.api.imageURL(item.landscapeImagePath, width: ImageWidth.thumb), aspectRatio: 16.0 / 9.0,
+                            cornerRadius: 18, placeholderSymbol: "play.rectangle")
+                    .overlay(alignment: .topLeading) {
+                        QualityPills(badges: item.badges, size: 11).padding(10)
+                    }
+                    .overlay {
+                        Image(systemName: "play.fill")
+                            .font(.system(size: 22, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 54, height: 54)
+                            .skjoldGlass(.clear, in: Circle())
+                    }
+                    .overlay(alignment: .bottom) {
+                        if item.userData.isResumable {
+                            ProgressBar(value: item.userData.progress)
+                                .padding(.horizontal, 14)
+                                .padding(.bottom, 12)
+                        }
+                    }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(item.cardTitle)
+                        .font(.sora(17, .semibold, relativeTo: .headline))
+                        .lineLimit(1)
+                    if let line {
+                        Text(line)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .frame(width: width, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .itemContextMenu(item)
+        .accessibilityLabel("Spill av \(item.cardTitle)")
+    }
+
+    private var line: String? {
+        if item.type == .episode { return PhoneFormat.episodeLine(item) }
+        return Format.remaining(position: item.userData.position, runtime: item.runtime) ?? item.year.map(String.init)
+    }
+}
+
+/// Section title in Sora, optional leading symbol and a › that opens the full list.
+struct PhoneSectionHeader: View {
+    let title: String
+    var symbol: String?
+    var route: Route?
+
+    var body: some View {
+        Group {
+            if let route {
+                NavigationLink(value: route) { label }
+                    .buttonStyle(.plain)
+            } else {
+                label
+            }
+        }
+        .padding(.horizontal, PhoneMetrics.gutter)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var label: some View {
+        HStack(spacing: 8) {
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            Text(title)
+                .font(.sora(22, .semibold, relativeTo: .title2))
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+            if route != nil {
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// Header + horizontal row of cards.
+struct PhoneRow<Content: View>: View {
+    let title: String
+    let symbol: String?
+    let route: Route?
+    let content: Content
+
+    init(_ title: String, symbol: String? = nil, route: Route? = nil, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.symbol = symbol
+        self.route = route
+        self.content = content()
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            PhoneSectionHeader(title: title, symbol: symbol, route: route)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: PhoneMetrics.spacing) {
+                    content
+                }
+                .padding(.horizontal, PhoneMetrics.gutter)
+            }
+            .scrollClipDisabled()
+        }
+    }
+}
+
+/// White-capsule segmented picker on glass (Silo «Recommended / Browse / Collections»).
+struct PillPicker<Option: Hashable>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    let title: (Option) -> String
+    @Namespace private var namespace
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(options, id: \.self) { option in
+                let isOn = option == selection
+                Button {
+                    withAnimation(.spring(duration: 0.32)) { selection = option }
+                } label: {
+                    Text(title(option))
+                        .font(.system(size: 15, weight: .semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .foregroundStyle(isOn ? Color.black : Color.white.opacity(0.85))
+                        .padding(.horizontal, 15)
+                        .frame(height: 38)
+                        .background {
+                            if isOn {
+                                Capsule().fill(Color.white).matchedGeometryEffect(id: "pill", in: namespace)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isOn ? .isSelected : [])
+            }
+        }
+    }
+}
+
+/// Floating glass capsule above the tab bar: a leading control | divider | pill picker.
+struct FloatingSegmentBar<Option: Hashable, Leading: View>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    let title: (Option) -> String
+    let leading: Leading
+
+    init(options: [Option], selection: Binding<Option>, title: @escaping (Option) -> String, @ViewBuilder leading: () -> Leading) {
+        self.options = options
+        self._selection = selection
+        self.title = title
+        self.leading = leading()
+    }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            leading
+                .frame(width: 50, height: 38)
+            Rectangle()
+                .fill(Color.white.opacity(0.18))
+                .frame(width: 1, height: 24)
+            PillPicker(options: options, selection: $selection, title: title)
+        }
+        .padding(5)
+        .skjoldGlass(in: Capsule(), interactive: true)
+        .frame(maxWidth: .infinity)
+        .padding(.horizontal, PhoneMetrics.gutter)
+        .padding(.bottom, 6)
+    }
+}
+
+// MARK: - Header + sheets
+
+enum PhoneSheet: String, Identifiable {
+    case search, downloads, settings
+    var id: String { rawValue }
+}
+
+/// Title (or the Skjold wordmark) on the left; search, AirPlay and the profile avatar on the right.
+struct PhoneHeader<Leading: View>: View {
+    @Environment(AppModel.self) private var model
+    @Binding var sheet: PhoneSheet?
+    let leading: Leading
+
+    init(sheet: Binding<PhoneSheet?>, @ViewBuilder leading: () -> Leading) {
+        self._sheet = sheet
+        self.leading = leading()
+    }
+
+    var body: some View {
+        HStack(alignment: .center, spacing: 16) {
+            leading
+            Spacer(minLength: 8)
+            Button { sheet = .search } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 21, weight: .semibold))
+                    .frame(width: 36, height: 36)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Søk")
+            #if os(iOS)
+            AirPlayButton()
+                .frame(width: 30, height: 30)
+                .accessibilityLabel("AirPlay")
+            #endif
+            avatar
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, PhoneMetrics.gutter)
+        .padding(.top, 6)
+    }
+
+    private var avatar: some View {
+        Menu {
+            if let name = model.user?.username {
+                Text(name)
+            }
+            Button { sheet = .downloads } label: { Label("Nedlastinger", systemImage: "arrow.down.circle") }
+            Button { sheet = .settings } label: { Label("Innstillinger", systemImage: "gearshape") }
+        } label: {
+            Text(initial)
+                .font(.sora(15, .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 40, height: 40)
+                .background(Circle().fill(Brand.card))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
+                .overlay(alignment: .topTrailing) {
+                    if !model.network.isConnected {
+                        Circle().fill(Theme.accent).frame(width: 9, height: 9)
+                    }
+                }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Profil")
+    }
+
+    private var initial: String {
+        (model.user?.username.first).map { String($0).uppercased() } ?? "S"
+    }
+}
+
+/// Large Sora title with an optional count below («Serier / 339 serier»).
+struct PhoneTitle: View {
+    let title: String
+    var subtitle: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Text(title)
+                .font(.sora(30, .semibold, relativeTo: .largeTitle))
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+private struct PhoneSheetHost: ViewModifier {
+    @Binding var sheet: PhoneSheet?
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $sheet) { which in
+            TabRoot {
+                Group {
+                    switch which {
+                    case .search: SearchView()
+                    case .downloads: DownloadsView()
+                    case .settings: SettingsView()
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) {
+                        Button("Ferdig") { sheet = nil }
+                    }
+                }
+            }
+        }
+    }
+}
+
+extension View {
+    /// Black Skjold background, no navigation bar (the header is part of the content), sheets for the header buttons.
+    fileprivate func phoneRoot(sheet: Binding<PhoneSheet?>) -> some View {
+        self
+            .background(Theme.background.ignoresSafeArea())
+            #if os(iOS)
+            .toolbar(.hidden, for: .navigationBar)
+            #endif
+            .modifier(PhoneSheetHost(sheet: sheet))
+    }
+}
+
+// MARK: - Hjem
+
+struct PhoneHomeView: View {
+    @Environment(AppModel.self) private var model
+    @State private var home: HomeResponse?
+    @State private var errorMessage: String?
+    @State private var sheet: PhoneSheet?
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 30) {
+                PhoneHeader(sheet: $sheet) {
+                    BrandWordmark(height: 22)
+                }
+                if let home {
+                    sections(home)
+                } else if let errorMessage {
+                    ErrorStateView(message: errorMessage) { Task { await load() } }
+                } else {
+                    LoadingView().frame(height: 320)
+                }
+            }
+            .padding(.bottom, 24)
+        }
+        .phoneRoot(sheet: $sheet)
+        .task(id: model.libraryVersion) { await load() }
+        .skjoldRefreshable { await load() }
+    }
+
+    @ViewBuilder
+    private func sections(_ home: HomeResponse) -> some View {
+        let resume = PhoneFormat.dedupe(home.continueWatching + home.nextUp)
+        if !resume.isEmpty {
+            PhoneRow("Fortsett å se", symbol: "play.circle.fill") {
+                ForEach(resume) { SiloContinueCard(item: $0) }
+            }
+        }
+        if !home.recentShows.isEmpty {
+            PhoneRow("Nylig lagt til – serier", route: .library(.shows, genre: nil)) {
+                ForEach(home.recentShows) { SiloPosterCard(item: $0) }
+            }
+        }
+        if !home.recentMovies.isEmpty {
+            PhoneRow("Nylig lagt til – filmer", route: .library(.movies, genre: nil)) {
+                ForEach(home.recentMovies) { SiloPosterCard(item: $0) }
+            }
+        }
+        ForEach(home.rows, id: \.title) { row in
+            if !row.items.isEmpty {
+                PhoneRow(row.title) {
+                    ForEach(row.items) { SiloPosterCard(item: $0) }
+                }
+            }
+        }
+        if resume.isEmpty && home.recentShows.isEmpty && home.recentMovies.isEmpty && home.rows.isEmpty {
+            ContentUnavailableView("Ingenting her ennå", systemImage: "film.stack",
+                                   description: Text("Legg til et bibliotek på serveren, så dukker filmer og serier opp her."))
+                .padding(.top, 60)
+        }
+    }
+
+    private func load() async {
+        do {
+            home = try await model.api.home()
+            errorMessage = nil
+        } catch is CancellationError {
+        } catch {
+            if home == nil { errorMessage = error.localizedDescription }
+        }
+    }
+}
+
+// MARK: - Biblioteker
+
+struct LibrariesView: View {
+    enum Mode: String, CaseIterable {
+        case recommended, browse, categories
+
+        var title: String {
+            switch self {
+            case .recommended: "Anbefalt"
+            case .browse: "Bla gjennom"
+            case .categories: "Kategorier"
+            }
+        }
+    }
+
+    @Environment(AppModel.self) private var model
+    @AppStorage("phone.libraryKind") private var kindRaw = LibraryKind.shows.rawValue
+    @State private var mode: Mode = .recommended
+    @State private var sheet: PhoneSheet?
+    @State private var total: Int?
+
+    private var kind: LibraryKind { LibraryKind(rawValue: kindRaw) ?? .shows }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 28) {
+                PhoneHeader(sheet: $sheet) {
+                    PhoneTitle(title: kind.title, subtitle: total.map { "\($0) \(kind == .movies ? "filmer" : "serier")" })
+                }
+                switch mode {
+                case .recommended: LibraryRecommendedSection(kind: kind).id(kind)
+                case .browse: LibraryBrowseSection(kind: kind).id(kind)
+                case .categories: LibraryCategoriesSection(kind: kind).id(kind)
+                }
+            }
+            .padding(.bottom, 24)
+        }
+        .phoneRoot(sheet: $sheet)
+        .safeAreaInset(edge: .bottom) {
+            FloatingSegmentBar(options: Mode.allCases, selection: $mode, title: \.title) {
+                libraryMenu
+            }
+        }
+        .task(id: "\(kindRaw)-\(model.libraryVersion)") {
+            var query = ItemQuery()
+            query.types = [kind.itemType]
+            query.limit = 1
+            total = try? await model.api.items(query).total
+        }
+    }
+
+    private var libraryMenu: some View {
+        Menu {
+            Picker("Bibliotek", selection: $kindRaw) {
+                Label("Filmer", systemImage: "film").tag(LibraryKind.movies.rawValue)
+                Label("Serier", systemImage: "tv").tag(LibraryKind.shows.rawValue)
+            }
+        } label: {
+            Image(systemName: kind == .movies ? "film" : "tv")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 50, height: 38)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Bytt bibliotek, nå \(kind.title)")
+    }
+}
+
+private struct GenreRow: Identifiable {
+    let name: String
+    let items: [ItemSummary]
+    var id: String { name }
+}
+
+private func itemQuery(_ kind: LibraryKind, sort: ItemSort, ascending: Bool = false, unplayed: Bool = false,
+                       favorites: Bool = false, genre: String? = nil, limit: Int = 20) -> ItemQuery {
+    var query = ItemQuery()
+    query.types = [kind.itemType]
+    query.sort = sort
+    query.ascending = ascending
+    query.unplayedOnly = unplayed
+    query.favoritesOnly = favorites
+    query.genre = genre
+    query.limit = limit
+    return query
+}
+
+private func isoDay(_ date: Date) -> String {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = .current
+    let c = calendar.dateComponents([.year, .month, .day], from: date)
+    return String(format: "%04d-%02d-%02d", c.year ?? 2000, c.month ?? 1, c.day ?? 1)
+}
+
+/// «Anbefalt»: fortsett å se, nylig lagt til, nylig sendte episoder, høyest vurdert, usett og sjangerrader.
+private struct LibraryRecommendedSection: View {
+    let kind: LibraryKind
+    @Environment(AppModel.self) private var model
+    @State private var resume: [ItemSummary] = []
+    @State private var recent: [ItemSummary] = []
+    @State private var episodes: [ItemSummary] = []
+    @State private var topRated: [ItemSummary] = []
+    @State private var unwatched: [ItemSummary] = []
+    @State private var genreRows: [GenreRow] = []
+    @State private var loaded = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 30) {
+            if !resume.isEmpty {
+                PhoneRow("Fortsett å se", symbol: "play.circle.fill") {
+                    ForEach(resume) { SiloContinueCard(item: $0) }
+                }
+            }
+            if !recent.isEmpty {
+                PhoneRow("Nylig lagt til", route: .library(kind, genre: nil)) {
+                    ForEach(recent) { SiloPosterCard(item: $0) }
+                }
+            }
+            if !episodes.isEmpty {
+                PhoneRow("Nylig sendte episoder") {
+                    ForEach(episodes) { SiloPosterCard(item: $0) }
+                }
+            }
+            if !topRated.isEmpty {
+                PhoneRow("Høyest vurdert") {
+                    ForEach(topRated) { SiloPosterCard(item: $0) }
+                }
+            }
+            if !unwatched.isEmpty {
+                PhoneRow("Ikke sett ennå") {
+                    ForEach(unwatched) { SiloPosterCard(item: $0) }
+                }
+            }
+            ForEach(genreRows) { row in
+                PhoneRow(row.name, route: .library(kind, genre: row.name)) {
+                    ForEach(row.items) { SiloPosterCard(item: $0) }
+                }
+            }
+            if !loaded {
+                LoadingView().frame(height: 300)
+            }
+        }
+        .task(id: model.libraryVersion) { await load() }
+    }
+
+    private static func recentlyAired(api: APIClient, enabled: Bool, today: Date) async -> CalendarResponse? {
+        guard enabled else { return nil }
+        return try? await api.calendar(from: isoDay(today.addingTimeInterval(-45 * 86_400)), to: isoDay(today), mine: false)
+    }
+
+    private func load() async {
+        let api = model.api
+        let kind = kind
+        let today = Date()
+        async let homeResponse = try? api.home()
+        async let recentPage = try? api.items(itemQuery(kind, sort: .added))
+        async let ratedPage = try? api.items(itemQuery(kind, sort: .rating))
+        async let unwatchedPage = try? api.items(itemQuery(kind, sort: .random, unplayed: true))
+        async let genreList = try? api.genres(type: kind.itemType)
+        async let calendar = Self.recentlyAired(api: api, enabled: kind == .shows, today: today)
+
+        let home = await homeResponse
+        let resumeType: ItemType = kind == .movies ? .movie : .episode
+        resume = PhoneFormat.dedupe((home?.continueWatching ?? []) + (home?.nextUp ?? [])).filter { $0.type == resumeType }
+        recent = await recentPage?.items ?? []
+        topRated = await ratedPage?.items ?? []
+        unwatched = await unwatchedPage?.items ?? []
+        episodes = Array(((await calendar)?.days ?? []).reversed().flatMap(\.items).prefix(30))
+        loaded = true
+
+        let genres = ((await genreList) ?? []).sorted { ($0.count ?? 0) > ($1.count ?? 0) }.prefix(4)
+        var rows: [GenreRow] = []
+        for genre in genres {
+            if let page = try? await api.items(itemQuery(kind, sort: .rating, genre: genre.name)), !page.items.isEmpty {
+                rows.append(GenreRow(name: genre.name, items: page.items))
+            }
+        }
+        genreRows = rows
+    }
+}
+
+/// «Bla gjennom»: everything in a three-column grid with sorting and an «Usett» filter.
+private struct LibraryBrowseSection: View {
+    let kind: LibraryKind
+    @Environment(AppModel.self) private var model
+    @State private var items: [ItemSummary] = []
+    @State private var total = 0
+    @State private var sort: ItemSort = .title
+    @State private var ascending = true
+    @State private var unplayedOnly = false
+    @State private var isLoading = false
+
+    private let columns = [GridItem(.flexible(), spacing: 12, alignment: .top),
+                           GridItem(.flexible(), spacing: 12, alignment: .top),
+                           GridItem(.flexible(), spacing: 12, alignment: .top)]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 10) {
+                Menu {
+                    Picker("Sorter etter", selection: $sort) {
+                        ForEach(ItemSort.allCases) { Text($0.label).tag($0) }
+                    }
+                    Picker("Rekkefølge", selection: $ascending) {
+                        Text("Stigende").tag(true)
+                        Text("Synkende").tag(false)
+                    }
+                } label: {
+                    chip(sort.label, systemImage: "arrow.up.arrow.down", isOn: false)
+                }
+                .buttonStyle(.plain)
+                Button { unplayedOnly.toggle() } label: {
+                    chip("Usett", systemImage: "eye.slash", isOn: unplayedOnly)
+                }
+                .buttonStyle(.plain)
+                Spacer()
+            }
+            .padding(.horizontal, PhoneMetrics.gutter)
+
+            LazyVGrid(columns: columns, spacing: 22) {
+                ForEach(items) { item in
+                    SiloPosterCard(item: item, width: nil)
+                        .onAppear {
+                            if item.id == items.last?.id { Task { await loadMore() } }
+                        }
+                }
+            }
+            .padding(.horizontal, PhoneMetrics.gutter)
+
+            if isLoading && items.isEmpty {
+                LoadingView().frame(height: 300)
+            }
+        }
+        .onChange(of: sort) { _, value in ascending = value.defaultAscending }
+        .task(id: "\(sort.rawValue)-\(ascending)-\(unplayedOnly)-\(model.libraryVersion)") { await reload() }
+    }
+
+    private func chip(_ title: String, systemImage: String, isOn: Bool) -> some View {
+        Label(title, systemImage: systemImage)
+            .font(.subheadline.weight(.semibold))
+            .foregroundStyle(isOn ? Color.black : Color.white)
+            .padding(.horizontal, 14)
+            .frame(height: 36)
+            .background(isOn ? AnyShapeStyle(Color.white) : AnyShapeStyle(Color.white.opacity(0.1)), in: Capsule())
+    }
+
+    private func query(offset: Int) -> ItemQuery {
+        var q = itemQuery(kind, sort: sort, ascending: ascending, unplayed: unplayedOnly, limit: 60)
+        q.offset = offset
+        return q
+    }
+
+    private func reload() async {
+        isLoading = true
+        defer { isLoading = false }
+        if let page = try? await model.api.items(query(offset: 0)) {
+            items = page.items
+            total = page.total
+        }
+    }
+
+    private func loadMore() async {
+        guard !isLoading, items.count < total else { return }
+        isLoading = true
+        defer { isLoading = false }
+        if let page = try? await model.api.items(query(offset: items.count)) {
+            let known = Set(items.map(\.id))
+            items.append(contentsOf: page.items.filter { !known.contains($0.id) })
+            total = page.total
+        }
+    }
+}
+
+/// «Kategorier»: genre tiles with artwork.
+private struct LibraryCategoriesSection: View {
+    let kind: LibraryKind
+    @Environment(AppModel.self) private var model
+    @State private var genres: [Genre] = []
+
+    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+
+    var body: some View {
+        LazyVGrid(columns: columns, spacing: 12) {
+            ForEach(genres) { genre in
+                NavigationLink(value: Route.library(kind, genre: genre.name)) {
+                    ArtworkView(url: model.api.imageURL(genre.backdropUrl, width: ImageWidth.thumb), aspectRatio: 16.0 / 10.0,
+                                cornerRadius: 16, placeholderSymbol: "square.grid.2x2")
+                        .overlay {
+                            LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
+                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        }
+                        .overlay(alignment: .bottomLeading) {
+                            VStack(alignment: .leading, spacing: 0) {
+                                Text(genre.name)
+                                    .font(.sora(17, .semibold, relativeTo: .headline))
+                                    .foregroundStyle(.white)
+                                    .lineLimit(1)
+                                if let count = genre.count {
+                                    Text("\(count)")
+                                        .font(.plexMono(11))
+                                        .foregroundStyle(.white.opacity(0.7))
+                                }
+                            }
+                            .padding(12)
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal, PhoneMetrics.gutter)
+        .task(id: model.libraryVersion) {
+            genres = ((try? await model.api.genres(type: kind.itemType)) ?? [])
+                .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+        }
+    }
+}
+
+// MARK: - For deg
+
+struct DiscoverView: View {
+    enum Mode: String, CaseIterable {
+        case forYou, favorites, unwatched
+
+        var title: String {
+            switch self {
+            case .forYou: "For deg"
+            case .favorites: "Favoritter"
+            case .unwatched: "Usett"
+            }
+        }
+    }
+
+    @Environment(AppModel.self) private var model
+    @State private var mode: Mode = .forYou
+    @State private var sheet: PhoneSheet?
+    @State private var home: HomeResponse?
+    @State private var topRated: [ItemSummary] = []
+    @State private var recent: [ItemSummary] = []
+    @State private var grid: [ItemSummary] = []
+    @State private var loading = true
+
+    private let columns = [GridItem(.flexible(), spacing: 12, alignment: .top),
+                           GridItem(.flexible(), spacing: 12, alignment: .top),
+                           GridItem(.flexible(), spacing: 12, alignment: .top)]
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 30) {
+                PhoneHeader(sheet: $sheet) {
+                    PhoneTitle(title: mode == .forYou ? "Anbefalinger" : mode.title)
+                }
+                switch mode {
+                case .forYou: forYou
+                case .favorites, .unwatched: gridContent
+                }
+                if loading {
+                    LoadingView().frame(height: 300)
+                }
+            }
+            .padding(.bottom, 24)
+        }
+        .phoneRoot(sheet: $sheet)
+        .safeAreaInset(edge: .bottom) {
+            FloatingSegmentBar(options: Mode.allCases, selection: $mode, title: \.title) {
+                Image(systemName: "square.3.layers.3d")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .accessibilityHidden(true)
+            }
+        }
+        .task(id: "\(mode.rawValue)-\(model.libraryVersion)") { await load() }
+    }
+
+    @ViewBuilder
+    private var forYou: some View {
+        if !topRated.isEmpty {
+            PhoneRow("Høyt vurdert i biblioteket ditt") {
+                ForEach(topRated) { SiloPosterCard(item: $0) }
+            }
+        }
+        if !recent.isEmpty {
+            PhoneRow("Nylig lagt til") {
+                ForEach(recent) { SiloPosterCard(item: $0) }
+            }
+        }
+        ForEach(home?.rows ?? [], id: \.title) { row in
+            if !row.items.isEmpty {
+                PhoneRow(row.title) {
+                    ForEach(row.items) { SiloPosterCard(item: $0) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var gridContent: some View {
+        if grid.isEmpty && !loading {
+            ContentUnavailableView(mode == .favorites ? "Ingen favoritter" : "Alt er sett",
+                                   systemImage: mode == .favorites ? "heart" : "checkmark.circle",
+                                   description: Text(mode == .favorites
+                                                     ? "Trykk på hjertet på en film eller serie for å legge den her."
+                                                     : "Du har sett alt i biblioteket."))
+                .padding(.top, 40)
+        } else {
+            LazyVGrid(columns: columns, spacing: 22) {
+                ForEach(grid) { SiloPosterCard(item: $0, width: nil) }
+            }
+            .padding(.horizontal, PhoneMetrics.gutter)
+        }
+    }
+
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        let api = model.api
+        var both = ItemQuery()
+        both.types = ["movie", "show"]
+        both.limit = 20
+        switch mode {
+        case .forYou:
+            var rated = both
+            rated.sort = .rating
+            rated.ascending = false
+            var added = both
+            added.sort = .added
+            added.ascending = false
+            async let homeResponse = try? api.home()
+            async let ratedPage = try? api.items(rated)
+            async let addedPage = try? api.items(added)
+            home = await homeResponse
+            topRated = await ratedPage?.items ?? []
+            recent = await addedPage?.items ?? []
+        case .favorites, .unwatched:
+            var query = both
+            query.limit = 120
+            query.sort = mode == .favorites ? .title : .random
+            query.favoritesOnly = mode == .favorites
+            query.unplayedOnly = mode == .unwatched
+            grid = (try? await api.items(query))?.items ?? []
+        }
+    }
+}
+
+// MARK: - Kalender
+
+struct CalendarView: View {
+    enum Scope: String, CaseIterable {
+        case mine, all
+        var title: String { self == .mine ? "Følger" : "Alle" }
+    }
+
+    @Environment(AppModel.self) private var model
+    @State private var weekStart = CalendarView.monday(of: Date())
+    @State private var selected = Calendar.current.startOfDay(for: Date())
+    @State private var scope: Scope = .all
+    @State private var days: [CalendarDay] = []
+    @State private var loading = true
+    @State private var sheet: PhoneSheet?
+
+    private static var calendar: Calendar {
+        var c = Calendar(identifier: .iso8601)
+        c.timeZone = .current
+        c.locale = Locale(identifier: "nb_NO")
+        return c
+    }
+
+    static func monday(of date: Date) -> Date {
+        let c = calendar
+        return c.date(from: c.dateComponents([.yearForWeekOfYear, .weekOfYear], from: date)) ?? c.startOfDay(for: date)
+    }
+
+    private var weekDates: [Date] {
+        (0..<7).compactMap { Self.calendar.date(byAdding: .day, value: $0, to: weekStart) }
+    }
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 26) {
+                    weekCard(proxy)
+                    PillPicker(options: Scope.allCases, selection: $scope, title: \.title)
+                        .padding(4)
+                        .skjoldGlass(in: Capsule(), interactive: true)
+                        .padding(.horizontal, PhoneMetrics.gutter)
+                    ForEach(weekDates, id: \.self) { date in
+                        daySection(date).id(isoDay(date))
+                    }
+                    if loading {
+                        LoadingView().frame(height: 200)
+                    }
+                }
+                .padding(.bottom, 24)
+            }
+        }
+        .phoneRoot(sheet: $sheet)
+        .task(id: "\(isoDay(weekStart))-\(scope.rawValue)-\(model.libraryVersion)") { await load() }
+    }
+
+    // MARK: Week card
+
+    private func weekCard(_ proxy: ScrollViewProxy) -> some View {
+        VStack(alignment: .leading, spacing: 16) {
+            PhoneHeader(sheet: $sheet) {
+                Text(monthTitle)
+                    .font(.sora(22, .semibold, relativeTo: .title2))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            HStack(spacing: 4) {
+                arrow("chevron.left", label: "Forrige uke") { shiftWeek(-1) }
+                ForEach(weekDates, id: \.self) { date in
+                    dayButton(date, proxy: proxy)
+                }
+                arrow("chevron.right", label: "Neste uke") { shiftWeek(1) }
+            }
+        }
+        .padding(.vertical, 16)
+        .padding(.horizontal, 10)
+        .skjoldGlass(cornerRadius: 30)
+        .padding(.horizontal, 12)
+    }
+
+    private func arrow(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(Color.white.opacity(0.1)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+
+    private func dayButton(_ date: Date, proxy: ScrollViewProxy) -> some View {
+        let isSelected = Self.calendar.isDate(date, inSameDayAs: selected)
+        let count = days.first { $0.date == isoDay(date) }?.items.count ?? 0
+        let weekday = Self.calendar.component(.weekday, from: date)
+        return Button {
+            selected = date
+            withAnimation(.spring(duration: 0.4)) { proxy.scrollTo(isoDay(date), anchor: .top) }
+        } label: {
+            VStack(spacing: 6) {
+                Text(Self.weekdaySymbols[(weekday + 5) % 7])
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Text("\(Self.calendar.component(.day, from: date))")
+                    .font(.sora(18, .semibold, relativeTo: .headline))
+                    .foregroundStyle(isSelected ? Color.black : Color.white)
+                    .frame(width: 40, height: 40)
+                    .background {
+                        if isSelected { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white) }
+                    }
+                Text(count > 0 ? "\(count)" : " ")
+                    .font(.plexMono(10, medium: true))
+                    .foregroundStyle(.white.opacity(0.85))
+                    .frame(minWidth: 22, minHeight: 18)
+                    .background(count > 0 ? AnyShapeStyle(Color.white.opacity(0.12)) : AnyShapeStyle(Color.clear), in: Capsule())
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(Self.longDay(date)), \(count) episoder")
+    }
+
+    // MARK: Day sections
+
+    @ViewBuilder
+    private func daySection(_ date: Date) -> some View {
+        let items = days.first { $0.date == isoDay(date) }?.items ?? []
+        if !items.isEmpty {
+            PhoneRow(Self.longDay(date).capitalized(with: Locale(identifier: "nb_NO"))) {
+                ForEach(items) { item in
+                    SiloPosterCard(item: item, leadingPill: item.episodeNumber == 1 ? "Premiere" : nil)
+                }
+            }
+        } else if !loading && Self.calendar.isDate(date, inSameDayAs: selected) {
+            VStack(alignment: .leading, spacing: 6) {
+                PhoneSectionHeader(title: Self.longDay(date).capitalized(with: Locale(identifier: "nb_NO")))
+                Text(scope == .mine ? "Ingen nye episoder fra seriene du følger denne dagen." : "Ingen episoder denne dagen.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, PhoneMetrics.gutter)
+            }
+        }
+    }
+
+    // MARK: Helpers
+
+    private static let weekdaySymbols = ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"]
+
+    private static func longDay(_ date: Date) -> String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "nb_NO")
+        formatter.setLocalizedDateFormatFromTemplate("EEEEdMMMM")
+        return formatter.string(from: date)
+    }
+
+    private var monthTitle: String {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "nb_NO")
+        formatter.setLocalizedDateFormatFromTemplate("MMMMyyyy")
+        return formatter.string(from: selected).capitalized(with: Locale(identifier: "nb_NO"))
+    }
+
+    private func shiftWeek(_ delta: Int) {
+        guard let next = Self.calendar.date(byAdding: .weekOfYear, value: delta, to: weekStart) else { return }
+        weekStart = next
+        selected = next
+    }
+
+    private func load() async {
+        loading = true
+        defer { loading = false }
+        let end = Self.calendar.date(byAdding: .day, value: 6, to: weekStart) ?? weekStart
+        days = (try? await model.api.calendar(from: isoDay(weekStart), to: isoDay(end), mine: scope == .mine))?.days ?? []
+    }
+}
+#endif

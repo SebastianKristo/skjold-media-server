@@ -8,8 +8,9 @@ import UIKit
 // MARK: - Colours (DESIGN.md tokens)
 
 enum Theme {
-    static let accent = Color.dynamic(light: 0xE08A00, dark: 0xFFB340)
-    static let background = Color.dynamic(light: 0xF5F5F7, dark: 0x0B0B0F)
+    // Skjold-merkevaren (brand/README.md): gull og nesten svart bakgrunn.
+    static let accent = Color.dynamic(light: 0xB8852A, dark: 0xF0C46A)
+    static let background = Color.dynamic(light: 0xF2F2EE, dark: 0x0B0B0C)
     static let label = Color.dynamic(light: 0x1D1D1F, dark: 0xFFFFFF)
     static let secondaryLabel = Color.dynamic(light: 0x3C3C43, dark: 0xEBEBF5, lightAlpha: 0.62, darkAlpha: 0.62)
     static let separator = Color.dynamic(light: 0x000000, dark: 0xFFFFFF, lightAlpha: 0.10, darkAlpha: 0.10)

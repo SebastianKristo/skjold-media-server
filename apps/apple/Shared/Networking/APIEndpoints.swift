@@ -160,6 +160,15 @@ extension APIClient {
         try await get("/api/home")
     }
 
+    /// `from`/`to` as yyyy-MM-dd; `mine` keeps shows the user watches or has favourited.
+    func calendar(from: String, to: String, mine: Bool) async throws -> CalendarResponse {
+        try await get("/api/calendar", query: [
+            URLQueryItem(name: "from", value: from),
+            URLQueryItem(name: "to", value: to),
+            URLQueryItem(name: "scope", value: mine ? "mine" : "all"),
+        ])
+    }
+
     func libraries() async throws -> [Library] {
         try await get("/api/libraries")
     }

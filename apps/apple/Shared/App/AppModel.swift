@@ -7,7 +7,7 @@ import UIKit
 #endif
 
 enum AppTab: String, Hashable, CaseIterable, Identifiable {
-    case home, movies, shows, search, downloads, settings
+    case home, movies, shows, search, downloads, settings, libraries, discover, calendar
 
     var id: String { rawValue }
 
@@ -19,6 +19,9 @@ enum AppTab: String, Hashable, CaseIterable, Identifiable {
         case .search: "Søk"
         case .downloads: "Nedlastinger"
         case .settings: "Innstillinger"
+        case .libraries: "Biblioteker"
+        case .discover: "For deg"
+        case .calendar: "Kalender"
         }
     }
 
@@ -30,6 +33,9 @@ enum AppTab: String, Hashable, CaseIterable, Identifiable {
         case .search: "magnifyingglass"
         case .downloads: "arrow.down.circle"
         case .settings: "gearshape"
+        case .libraries: "books.vertical"
+        case .discover: "sparkles"
+        case .calendar: "calendar"
         }
     }
 }
