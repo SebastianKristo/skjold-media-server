@@ -57,7 +57,7 @@ export interface CloudMember {
   sub: string;
   name: string | null;
   email: string | null;
-  role: 'owner' | 'member';
+  role: 'owner' | 'admin' | 'member';
   addedAt: string | null;
   userId: string | null;
   username: string | null;

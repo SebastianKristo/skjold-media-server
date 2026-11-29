@@ -3,12 +3,13 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api } from '../api/endpoints';
 import type { ItemSummary, UserData } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
-import { formatRemaining, itemHref } from '../utils/format';
+import { episodeCode, formatRemaining, formatRuntime, itemHref } from '../utils/format';
 import { errorMessage } from '../utils/hooks';
-import { ProgressBar } from './Feedback';
 import { Icon } from './Icon';
 import { Img } from './Img';
 import { Menu, type MenuItem } from './Menu';
+import { usePlay } from './PlayContext';
+import { useSelection } from './Selection';
 import { useToast } from './Toast';
 
 type Variant = 'poster' | 'thumb';
@@ -16,67 +17,66 @@ type Variant = 'poster' | 'thumb';
 interface Props {
   item: ItemSummary;
   variant?: Variant;
-  /** Override link target (e.g. straight to the player for "Fortsett å se"). */
+  /** Override the link target. */
   to?: string;
-  /** Replaces the first subtitle line (null hides it). */
+  /** Replaces the caption lines under the title (null hides them). */
   subtitle?: string | null;
-  /** Extra muted line, e.g. «Neste episode» (landscape cards). Defaults to time left when in progress. */
+  /** Extra muted line under the caption. */
   note?: string | null;
   showProgress?: boolean;
+  /** Thumb cards inside a season: title = episode title, «Episode 3 · 39 min». */
+  inSeason?: boolean;
 }
 
-function seasonsLabel(n: number): string {
-  return `${n} ${n === 1 ? 'sesong' : 'sesonger'}`;
-}
-
-/** Title + muted lines under the artwork (Plex/Silo style). */
-function cardText(item: ItemSummary, variant: Variant): { title: string; lines: string[] } {
+/** Caption under the artwork (Plex): title, then muted lines. */
+function caption(item: ItemSummary, variant: Variant, inSeason?: boolean): { title: string; lines: string[] } {
+  const code = episodeCode(item);
   if (item.type === 'episode') {
-    const title = item.showTitle || item.title;
     if (variant === 'thumb') {
-      const se = [item.seasonNumber != null ? `Sesong ${item.seasonNumber}` : null, item.episodeNumber != null ? `Episode ${item.episodeNumber}` : null]
-        .filter(Boolean)
-        .join(' ');
-      return { title, lines: [[se, item.showTitle ? item.title : null].filter(Boolean).join(' • ')] };
+      if (inSeason) {
+        const n = item.episodeNumber != null ? `Episode ${item.episodeNumber}${item.episodeEnd && item.episodeEnd !== item.episodeNumber ? `–${item.episodeEnd}` : ''}` : null;
+        return { title: item.title, lines: [[n, formatRuntime(item.runtime)].filter(Boolean).join(' · ')] };
+      }
+      return { title: item.title, lines: [[item.showTitle, code].filter(Boolean).join(' · ')] };
     }
-    const code = [item.seasonNumber != null ? `S${item.seasonNumber}` : null, item.episodeNumber != null ? `E${item.episodeNumber}` : null]
-      .filter(Boolean)
-      .join(' · ');
-    return { title, lines: [item.showTitle ? item.title : null, code].filter(Boolean) as string[] };
+    return { title: item.showTitle || item.title, lines: [item.showTitle ? item.title : null, code].filter(Boolean) as string[] };
   }
   if (item.type === 'season') {
-    return { title: item.showTitle || item.title, lines: [item.showTitle ? item.title : item.seasonNumber != null ? `Sesong ${item.seasonNumber}` : ''].filter(Boolean) };
+    const name = item.title || (item.seasonNumber != null ? `Sesong ${item.seasonNumber}` : 'Sesong');
+    const count = item.childCount ?? null;
+    return { title: name, lines: count ? [`${count} ${count === 1 ? 'episode' : 'episoder'}`] : [] };
   }
   if (item.type === 'show') {
-    return { title: item.title, lines: item.childCount ? [seasonsLabel(item.childCount)] : item.year ? [String(item.year)] : [] };
+    return { title: item.title, lines: item.year ? [String(item.year)] : item.childCount ? [`${item.childCount} ${item.childCount === 1 ? 'sesong' : 'sesonger'}`] : [] };
   }
   return { title: item.title, lines: item.year ? [String(item.year)] : [] };
 }
 
-export const MediaCard = memo(function MediaCard({ item, variant = 'poster', to, subtitle, note, showProgress = true }: Props) {
+export const MediaCard = memo(function MediaCard({ item, variant = 'poster', to, subtitle, note, showProgress = true, inSeason }: Props) {
   const { user } = useAuth();
   const notify = useToast();
   const navigate = useNavigate();
+  const { play } = usePlay();
+  const sel = useSelection();
   const [ud, setUd] = useState<UserData>(item.userData);
   useEffect(() => setUd(item.userData), [item.userData]);
 
-  const text = cardText(item, variant);
-  const lines = subtitle !== undefined ? [subtitle, ...text.lines.slice(1)].filter(Boolean) as string[] : text.lines;
+  const text = caption(item, variant, inSeason);
+  const lines = subtitle !== undefined ? ([subtitle].filter(Boolean) as string[]) : text.lines;
   const progress = ud?.progress ?? 0;
   const inProgress = showProgress && (item.type === 'movie' || item.type === 'episode') && progress > 0.005 && !ud.played;
-  const remaining = inProgress ? formatRemaining({ ...item, userData: ud }) : null;
-  const noteLine = note !== undefined ? note : variant === 'thumb' ? remaining : null;
   const img = variant === 'poster' ? item.posterUrl ?? item.thumbUrl : item.thumbUrl ?? item.backdropUrl ?? item.posterUrl;
   const href = to ?? itemHref(item);
   const detailHref = itemHref(item);
   const badges = (item.badges ?? []).slice(0, 2);
   const isAdmin = !!user?.isAdmin;
   const unplayed = !ud.played && (item.type === 'show' || item.type === 'season') ? item.unplayedCount ?? 0 : 0;
+  const selected = sel.selected.has(item.id);
 
   const togglePlayed = async () => {
     try {
       setUd(await api.setPlayed(item.id, !ud.played));
-      notify(ud.played ? 'Markert som usett' : 'Markert som sett', 'success');
+      notify(ud.played ? 'Merket som usett' : 'Merket som sett', 'success');
     } catch (e) {
       notify(errorMessage(e), 'error');
     }
@@ -89,21 +89,43 @@ export const MediaCard = memo(function MediaCard({ item, variant = 'poster', to,
       notify(errorMessage(e), 'error');
     }
   };
-  const withAction = (action: string) => `${detailHref}?action=${action}`;
+  const withAction = (action: string) => `${detailHref}${detailHref.includes('?') ? '&' : '?'}action=${action}`;
+  const playable = { ...item, userData: ud };
 
-  const menu: MenuItem[] = [
-    { label: ud.played ? 'Marker som usett' : 'Marker som sett', icon: 'checkCircle', onSelect: togglePlayed },
-    { label: ud.favorite ? 'Fjern fra favoritter' : 'Legg til i favoritter', icon: 'heart', onSelect: toggleFav },
-    { label: 'Fiks treff', icon: 'link', onSelect: () => navigate(withAction('identify')), hidden: !isAdmin || item.type === 'episode' || item.type === 'season' },
+  const menu: (MenuItem | 'separator')[] = [
+    { label: 'Spill av', icon: 'play', onSelect: () => play(playable) },
+    { label: ud.played ? 'Merk som usett' : 'Merk som sett', icon: 'checkCircle', onSelect: togglePlayed },
+    { label: ud.favorite ? 'Fjern fra favoritter' : 'Legg til i favoritter', icon: 'bookmark', onSelect: toggleFav },
     { label: 'Last ned', icon: 'download', onSelect: () => navigate(withAction('download')) },
+    { label: 'Gå til serie', icon: 'tv', onSelect: () => item.showId && navigate(`/item/${encodeURIComponent(item.showId)}`), hidden: !item.showId },
+    { label: 'Gå til sesong', icon: 'list', onSelect: () => item.seasonId && navigate(`/item/${encodeURIComponent(item.seasonId)}`), hidden: !item.seasonId || item.type !== 'episode' },
+    ...(isAdmin
+      ? ([
+          'separator',
+          { label: 'Fiks treff', icon: 'link', onSelect: () => navigate(withAction('identify')), hidden: item.type === 'episode' || item.type === 'season' },
+          { label: 'Rediger', icon: 'pencil', onSelect: () => navigate(withAction('edit')) },
+        ] as (MenuItem | 'separator')[])
+      : []),
   ];
 
   const label = [text.title, ...lines].filter(Boolean).join(', ');
+  const remaining = inProgress ? formatRemaining({ ...item, userData: ud }) : null;
 
   return (
-    <div className={`card card--${variant}`}>
+    <div className={`card card--${variant} ${selected ? 'is-selected' : ''} ${sel.active ? 'is-selecting' : ''}`}>
       <div className="card__art">
-        <Link to={href} className="card__link" data-nav aria-label={label}>
+        <Link
+          to={href}
+          className="card__link"
+          data-nav
+          aria-label={label}
+          onClick={(e) => {
+            if (sel.active) {
+              e.preventDefault();
+              sel.toggle(item);
+            }
+          }}
+        >
           <Img src={img} title={text.title} width={variant === 'poster' ? 342 : 560} />
           {badges.length > 0 && (
             <div className="card__quality" aria-hidden>
@@ -116,48 +138,41 @@ export const MediaCard = memo(function MediaCard({ item, variant = 'poster', to,
           )}
           {ud.played ? (
             <span className="card__corner" title="Sett">
-              <Icon name="check" size={14} strokeWidth={3} />
+              <Icon name="check" size={15} strokeWidth={3} />
             </span>
           ) : unplayed > 0 ? (
             <span className="card__corner" title={`${unplayed} usette`}>
               {unplayed}
             </span>
           ) : null}
-          {inProgress && <ProgressBar value={progress} className="card__progress" />}
+          {inProgress && (
+            <span className="card__progress" aria-hidden>
+              <span style={{ width: `${Math.min(100, Math.max(2, progress * 100))}%` }} />
+            </span>
+          )}
         </Link>
         <div className="card__hover">
+          <button type="button" className="card__play" tabIndex={-1} aria-label={`Spill av ${text.title}`} title="Spill av" onClick={() => play(playable)}>
+            <Icon name="play" size={variant === 'poster' ? 24 : 28} />
+          </button>
           <button
             type="button"
-            className="card__play"
+            className={`card__select ${selected ? 'is-on' : ''}`}
             tabIndex={-1}
-            aria-label={`Spill av ${text.title}`}
-            title="Spill av"
-            onClick={() => navigate(`/play/${encodeURIComponent(item.id)}`)}
+            aria-pressed={selected}
+            aria-label={selected ? `Fjern ${text.title} fra valget` : `Velg ${text.title}`}
+            title={selected ? 'Fjern fra valget' : 'Velg'}
+            onClick={() => sel.toggle(item)}
           >
-            <Icon name="play" size={variant === 'poster' ? 22 : 26} />
+            {selected && <Icon name="check" size={14} strokeWidth={3.2} />}
           </button>
           {isAdmin && (
-            <button
-              type="button"
-              className="card__tool card__tool--edit"
-              tabIndex={-1}
-              aria-label="Rediger metadata"
-              title="Rediger metadata"
-              onClick={() => navigate(withAction('edit'))}
-            >
-              <Icon name="pencil" size={16} />
+            <button type="button" className="card__tool card__tool--edit" tabIndex={-1} aria-label="Rediger" title="Rediger" onClick={() => navigate(withAction('edit'))}>
+              <Icon name="pencil" size={17} />
             </button>
           )}
           <div className="card__tool card__tool--more">
-            <Menu
-              label={`Flere valg for ${text.title}`}
-              tooltip={false}
-              portal
-              dataNav={false}
-              buttonClassName="card__tool-btn"
-              trigger={<Icon name="moreVertical" size={18} strokeWidth={3.2} />}
-              items={menu}
-            />
+            <Menu label={`Flere valg for ${text.title}`} tooltip={false} portal dataNav={false} buttonClassName="card__tool-btn" trigger={<Icon name="moreVertical" size={19} />} items={menu} />
           </div>
         </div>
       </div>
@@ -170,23 +185,13 @@ export const MediaCard = memo(function MediaCard({ item, variant = 'poster', to,
             {l}
           </div>
         ))}
-        {noteLine && <div className="card__sub card__note">{noteLine}</div>}
+        {(note !== undefined ? note : variant === 'thumb' ? remaining : null) && <div className="card__sub card__note">{note !== undefined ? note : remaining}</div>}
       </Link>
     </div>
   );
 });
 
-export function PersonCard({
-  id,
-  name,
-  role,
-  profileUrl,
-}: {
-  id: string;
-  name: string;
-  role?: string | null;
-  profileUrl: string | null;
-}) {
+export function PersonCard({ id, name, role, profileUrl }: { id: string; name: string; role?: string | null; profileUrl: string | null }) {
   return (
     <Link to={`/person/${encodeURIComponent(id)}`} className="pcard" data-nav aria-label={[name, role].filter(Boolean).join(', ')}>
       <div className="pcard__art">

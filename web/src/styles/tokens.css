@@ -80,7 +80,7 @@
   --s7: 32px;
   --s8: 48px;
 
-  --gutter: 48px;
+  --gutter: 40px;
   --nav-h: 64px;
   --tabbar-h: 0px;
   --sidebar-w: 260px;
@@ -109,8 +109,7 @@
 @media (max-width: 640px) {
   :root {
     --gutter: 16px;
-    --nav-h: 52px;
-    --tabbar-h: calc(56px + env(safe-area-inset-bottom, 0px));
+    --nav-h: 60px;
     --poster-w: 118px;
     --thumb-w: 248px;
     --person-w: 120px;

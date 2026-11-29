@@ -339,8 +339,8 @@ function CloudMembers() {
           </div>
           <div className="list__main">
             <div className="list__title">
-              {label(m)} <span className={`pill ${m.role === 'owner' ? 'pill--accent' : ''}`}>{m.role === 'owner' ? 'Eier' : 'Medlem'}</span>
-              {m.isAdmin && <span className="pill">Admin</span>}
+              {label(m)} <span className={`pill ${m.role === 'owner' ? 'pill--accent' : ''}`}>{m.role === 'owner' ? 'Eier' : m.role === 'admin' ? 'Administrator' : 'Medlem'}</span>
+              {m.isAdmin && m.role === 'member' && <span className="pill">Admin her</span>}
               {!m.active && <span className="pill">Deaktivert</span>}
             </div>
             <div className="list__sub">

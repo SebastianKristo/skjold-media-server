@@ -62,9 +62,11 @@ async function getFingerprint(ep: Ep, region: 'start' | 'end'): Promise<{ data: 
   return { data, start };
 }
 
-function saveDetected(itemId: string, segs: { type: SegType; start: number; end: number; source: string }[]) {
+function saveDetected(itemId: string, segs: { type: SegType; start: number; end: number; source: string }[], kinds = { intro: true, credits: true }) {
   tx(() => {
-    run("DELETE FROM segments WHERE item_id = ? AND source IN ('detected','chapter')", itemId);
+    // Only replace the kinds that were analysed (intro-only detection keeps existing credits markers)
+    const types = ['recap', 'preview', ...(kinds.intro ? ['intro'] : []), ...(kinds.credits ? ['credits'] : [])];
+    run(`DELETE FROM segments WHERE item_id = ? AND source IN ('detected','chapter') AND type IN (${types.map(() => '?').join(',')})`, itemId, ...types);
     const manualTypes = new Set(all<{ type: string }>("SELECT type FROM segments WHERE item_id = ? AND source = 'manual'", itemId).map((r) => r.type));
     const seen = new Set<string>();
     for (const s of segs) {
@@ -85,7 +87,7 @@ function episodesOfSeason(seasonId: string): Ep[] {
   ).map((r) => ({ id: r.id, sourceId: r.sid, path: r.path, duration: r.duration, chapters: json<Chapter[]>(r.chapters, []) }));
 }
 
-export async function detectSeason(seasonId: string, progress: (p: number) => void = () => {}) {
+export async function detectSeason(seasonId: string, progress: (p: number) => void = () => {}, kinds: { intro: boolean; credits: boolean } = { intro: true, credits: true }) {
   const eps = episodesOfSeason(seasonId).filter((e) => e.duration > 120);
   const results = new Map<string, { type: SegType; start: number; end: number; source: string }[]>();
   for (const e of eps) results.set(e.id, chapterSegments(e.chapters, e.duration).map((s) => ({ ...s, source: 'chapter' })));
@@ -109,6 +111,7 @@ export async function detectSeason(seasonId: string, progress: (p: number) => vo
     let step = 0;
     const total = eps.length * 2;
     for (const region of ['start', 'end'] as const) {
+      if (region === 'start' ? !kinds.intro : !kinds.credits) continue;
       for (let i = 0; i < eps.length; i++) {
         const ep = eps[i]!;
         const existing = results.get(ep.id)!;
@@ -139,7 +142,7 @@ export async function detectSeason(seasonId: string, progress: (p: number) => vo
       }
     }
   }
-  for (const [id, segs] of results) saveDetected(id, segs);
+  for (const [id, segs] of results) saveDetected(id, segs.filter((x) => (x.type !== 'intro' || kinds.intro) && (x.type !== 'credits' || kinds.credits)), kinds);
 }
 
 export async function detectMovieChapters(itemId: string) {
@@ -148,12 +151,12 @@ export async function detectMovieChapters(itemId: string) {
   saveDetected(itemId, chapterSegments(json<Chapter[]>(src.chapters, []), src.duration).map((s) => ({ ...s, source: 'chapter' })));
 }
 
-export function queueSeasonDetection(seasonId: string) {
+export function queueSeasonDetection(seasonId: string, kinds: { intro: boolean; credits: boolean } = { intro: true, credits: true }) {
   const s = get<{ title: string; show: string }>(
     'SELECT se.title, sh.title AS show FROM items se JOIN items sh ON sh.id = se.show_id WHERE se.id = ?',
     seasonId,
   );
-  return enqueue('segments', 'segments', `Finner intro/rulletekst: ${s?.show ?? ''} ${s?.title ?? ''}`, (p) => detectSeason(seasonId, p), `seg:${seasonId}`);
+  return enqueue('segments', 'segments', `Finner intro/rulletekst: ${s?.show ?? ''} ${s?.title ?? ''}`, (p) => detectSeason(seasonId, p, kinds), `seg:${seasonId}`);
 }
 
 export function queueDetectionForItem(itemId: string) {
@@ -169,8 +172,15 @@ export function queueDetectionForItem(itemId: string) {
   return seasons.map((s) => queueSeasonDetection(s.id))[0] ?? null;
 }
 
+/** Marker kinds to detect automatically for new media («… og når media legges til»). */
+export function addedKinds() {
+  const s = getSettings();
+  return { intro: s.introMarkersMode === 'scheduledAndAdded', credits: s.creditsMarkersMode === 'scheduledAndAdded' };
+}
+
 export function queueSegmentDetectionForLibrary(libraryId: string, changedItemIds: string[]) {
-  if (!getSettings().segmentDetection || !changedItemIds.length) return;
+  const kinds = addedKinds();
+  if (!getSettings().segmentDetection || (!kinds.intro && !kinds.credits) || !changedItemIds.length) return;
   const seasons = new Set<string>();
   for (const id of changedItemIds) {
     const it = get<{ type: string; season_id: string | null }>('SELECT type, season_id FROM items WHERE id = ? AND library_id = ?', id, libraryId);
@@ -178,5 +188,5 @@ export function queueSegmentDetectionForLibrary(libraryId: string, changedItemId
     if (it.type === 'episode' && it.season_id) seasons.add(it.season_id);
     else if (it.type === 'movie') enqueue('segments', 'segments', 'Leser kapitler', () => detectMovieChapters(id), `seg:${id}`);
   }
-  for (const s of seasons) queueSeasonDetection(s);
+  for (const s of seasons) queueSeasonDetection(s, kinds);
 }

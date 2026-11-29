@@ -13,10 +13,16 @@ import type { AudioInfo, VideoInfo } from '../library/probe.js';
 import { notFound, badRequest, newId, now } from '../util/misc.js';
 import { queueDetectionForItem } from '../segments/detect.js';
 import { trickplayInfo, trickplaySheet, queueTrickplay } from '../trickplay.js';
+import { getSettings } from '../settings.js';
+import { activeTranscodes } from '../playback/hls.js';
+import { HttpError } from '../util/misc.js';
+import { castRequest, castDevice, castPlan, castResponse } from '../playback/cast.js';
+import { markCastSession, castMaster, castHlsFile, noteCastSegment, noteCastProgress } from '../playback/castHls.js';
 
 function trickplayFor(itemId: string) {
   const info = trickplayInfo(itemId);
-  if (!info) queueTrickplay([itemId]);
+  // Generated on demand only with «planlagt oppgave og når media legges til» (Biblioteker › Innstillinger)
+  if (!info && getSettings().trickplayMode === 'scheduledAndAdded') queueTrickplay([itemId]);
   return info;
 }
 
@@ -110,7 +116,9 @@ export default async function playbackRoutes(app: FastifyInstance) {
 
   app.post<{
     Params: { id: string };
-    Body: { mediaSourceId?: string; quality?: string; startPosition?: number; audioIndex?: number; subtitleId?: string | null; burnSubtitles?: boolean; device?: DeviceProfile };
+    Body: { mediaSourceId?: string; quality?: string; startPosition?: number; audioIndex?: number; subtitleId?: string | null; burnSubtitles?: boolean; device?: DeviceProfile;
+      // Casting (docs/API.md «Casting»): receiver hint, subtitles inside HLS, phone on the server's LAN, queued cast item
+      castTarget?: 'chromecast' | 'airplay'; subtitleDelivery?: 'sidecar' | 'hls'; sameNetwork?: boolean; castQueued?: boolean };
   }>('/api/items/:id/playback', async (req) => {
     const item = getItem(req.params.id);
     if (!item || (item.type !== 'movie' && item.type !== 'episode')) throw notFound();
@@ -119,7 +127,8 @@ export default async function playbackRoutes(app: FastifyInstance) {
     const src: MediaSourceRow | undefined = b.mediaSourceId ? srcs.find((s) => s.id === b.mediaSourceId) : srcs[0];
     if (!src) throw notFound('Ingen mediefil');
     if (!fs.existsSync(src.path)) throw notFound('Mediefilen er ikke tilgjengelig (frakoblet disk?)');
-    const device: DeviceProfile = { ...DEFAULT_PROFILE, ...(b.device ?? {}) };
+    const cast = castRequest(b);
+    const device: DeviceProfile = castDevice(b.device, cast, DEFAULT_PROFILE);
     const quality = qualityById(b.quality);
     const audio = json<AudioInfo[]>(src.audio, []);
     const video = json<VideoInfo | null>(src.video, null);
@@ -133,7 +142,16 @@ export default async function playbackRoutes(app: FastifyInstance) {
       ? selectedSub.stream_index
       : null;
 
-    const p = plan({ container: src.container, bitrate: src.bitrate, video, audio, device, quality, audioIndex, burnSubStream: burn });
+    const p0 = plan({ container: src.container, bitrate: src.bitrate, video, audio, device, quality, audioIndex, burnSubStream: burn });
+    const p = castPlan(p0, cast, video?.codec ?? null, audio[p0.audioIndex]?.codec ?? null);
+    // Avspilling › Innstillinger: «Slå av videotranskoding» and «Maks samtidige transkodinger»
+    const st = getSettings();
+    if (p.method === 'transcode' && st.disableVideoTranscoding) {
+      throw new HttpError(409, `Videoen må transkodes for denne enheten (${p.reason.join(', ') || 'ikke støttet'}), men videotranskoding er slått av på serveren`);
+    }
+    if (p.method === 'transcode' && !b.castQueued && st.maxTranscodes > 0 && activeTranscodes() >= st.maxTranscodes) {
+      throw new HttpError(503, `Serveren transkoder allerede ${st.maxTranscodes} ${st.maxTranscodes === 1 ? 'strøm' : 'strømmer'} – prøv igjen senere eller velg Original kvalitet`);
+    }
     const startPosition = Math.max(0, Math.min(Number(b.startPosition) || 0, Math.max(0, src.duration - 5)));
     let sessionId: string;
     let url: string;
@@ -147,6 +165,9 @@ export default async function playbackRoutes(app: FastifyInstance) {
         audioCodec: audio[p.audioIndex]?.codec ?? null,
       });
       s.position = startPosition;
+      markCastSession(s, cast, subRows, selectedSub?.id ?? null);
+      // A queued cast episode isn't playing yet – don't count it as an active transcode
+      if (b.castQueued) s.lastAccess = Date.now() - 61_000;
       sessionId = s.id;
       url = `/api/hls/${s.id}/master.m3u8`;
     }
@@ -171,6 +192,12 @@ export default async function playbackRoutes(app: FastifyInstance) {
       transcodeReasons: p.reason,
       trickplayUrl: null,
       trickplay: trickplayFor(item.id),
+      ...castResponse(req, cast, {
+        url,
+        isHls: p.method !== 'direct',
+        subtitles: subRows.filter((x) => isTextSub(x.format))
+          .map((x) => ({ id: x.id, language: x.language, title: x.title, forced: !!x.forced, path: `/api/hls/${sessionId}/sub-${x.id}.vtt` })),
+      }),
     };
   });
 
@@ -187,16 +214,19 @@ export default async function playbackRoutes(app: FastifyInstance) {
     if (!s) throw notFound('Avspillingsøkten er utløpt');
     const f = req.params.file;
     reply.header('Cache-Control', 'private, no-cache');
-    if (f === 'master.m3u8') return reply.type('application/vnd.apple.mpegurl').send(masterPlaylist(s));
+    if (f === 'master.m3u8') return reply.type('application/vnd.apple.mpegurl').send(castMaster(s, masterPlaylist(s)));
     if (f === 'index.m3u8') return reply.type('application/vnd.apple.mpegurl').send(mediaPlaylist(s));
     if (f === 'init.mp4') {
       const file = await ensureInit(s);
       if (!file) throw notFound();
       return reply.type('video/mp4').send(fs.readFileSync(file));
     }
+    const subFile = await castHlsFile(s, f, reply);
+    if (subFile) return subFile;
     const m = f.match(/^seg-(\d+)\.(ts|m4s)$/);
     if (!m) throw notFound();
     const n = Number(m[1]);
+    noteCastSegment(s, n);
     const file = await ensureSegment(s, n);
     if (!file) throw notFound('Segment ikke tilgjengelig');
     return reply.type(m[2] === 'ts' ? 'video/mp2t' : 'video/iso.segment').send(fs.readFileSync(file));
@@ -219,6 +249,8 @@ export default async function playbackRoutes(app: FastifyInstance) {
       if (b.sessionId) {
         const s = getSession(b.sessionId);
         if (s) s.position = position;
+        // Cast: the phone reports for the receiver, whose segment requests come from another IP – keyed by session only
+        noteCastProgress(s);
         const d = directSessions.get(b.sessionId);
         if (d) {
           d.position = position;

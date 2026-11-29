@@ -39,6 +39,8 @@ export interface HlsSession {
   logPath: string | null;
   throttledMs: number;
   pausedAt: number;
+  /** Delete after this long without requests (default 30 min). Cast queue items get hours – the TV fetches them later. */
+  idleTtlMs?: number;
 }
 
 const sessions = new Map<string, HlsSession>();
@@ -334,7 +336,7 @@ export function startReaper() {
       throttle(s);
       if (tick % 5) continue;
       if (s.proc && t - s.lastAccess > 60_000) stopProc(s);
-      if (t - s.lastAccess > 30 * 60_000) destroySession(s.id);
+      if (t - s.lastAccess > (s.idleTtlMs ?? 30 * 60_000)) destroySession(s.id);
     }
   }, 2_000).unref();
 }

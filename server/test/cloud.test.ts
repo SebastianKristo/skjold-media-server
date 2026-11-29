@@ -500,6 +500,18 @@ test('members (F): create, update, disable on removal, re-enable; avatars cached
   assert.equal(k2.displayName, 'Kari N.');
   assert.ok(picHits.includes('/ok-kari2.png'));
 
+  // roles follow Skjold Cloud for Skjold users; the owner who paired is never demoted
+  hjem.members = [{ ...owner, role: 'member' }, { ...kari, role: 'admin', picture: null }, ola];
+  await req('POST', '/api/cloud/members/sync');
+  let list = (await req('GET', '/api/users')).body;
+  assert.equal(list.find((u: any) => u.id === k.id).isAdmin, true);
+  assert.equal(list.find((u: any) => u.id === k.id).avatarUrl, null, 'picture null → initials');
+  assert.equal(list.find((u: any) => u.username === 'sebastian').isAdmin, true);
+  hjem.members = [owner, { ...kari, role: 'member' }, ola];
+  await req('POST', '/api/cloud/members/sync');
+  list = (await req('GET', '/api/users')).body;
+  assert.equal(list.find((u: any) => u.id === k.id).isAdmin, false);
+
   // removal → disabled (not deleted), tokens revoked, sign-in refused
   const { issueToken } = await import('../src/auth.js');
   const olaId = byName.usr_ola.userId;

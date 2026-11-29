@@ -8,6 +8,7 @@ import path from 'node:path';
 import { db, all, get, run } from '../db.js';
 import { newId } from '../util/misc.js';
 import { engineActive } from '../engine/state.js';
+import { FFMPEG_LOG_DIR } from '../playback/hls.js';
 
 db.exec(`CREATE TABLE IF NOT EXISTS playback_history (
   id TEXT PRIMARY KEY, session_id TEXT NOT NULL, user_id TEXT, username TEXT, device TEXT, item_id TEXT NOT NULL, title TEXT,
@@ -39,6 +40,7 @@ export interface LiveSession {
   bitrate: number | null; // bits/s of the outgoing stream when known
   reasons: string[];
   logPath: string | null;
+  mediaSourceId: string | null;
   stoppedByAdmin: boolean;
 }
 
@@ -50,7 +52,9 @@ export function startSession(s: Omit<LiveSession, 'position' | 'watchSec' | 'pau
   // Changing quality / audio restarts playback with a new session id – end the previous one of the same user+item+device.
   for (const o of live.values()) if (o.userId === s.userId && o.itemId === s.itemId && o.device === s.device) endSession(o.sessionId, 'restart');
   const t = Date.now();
-  live.set(s.sessionId, { ...s, position: s.startPosition, watchSec: 0, paused: false, played: false, startedAt: t, lastAt: t, stoppedByAdmin: false });
+  // Builtin HLS sessions write their ffmpeg output to logs/ffmpeg/<session id>.log (playback/hls.ts)
+  const logPath = s.logPath ?? (!engineActive() && s.method !== 'direct' ? path.join(FFMPEG_LOG_DIR, `${s.sessionId}.log`) : null);
+  live.set(s.sessionId, { ...s, logPath, position: s.startPosition, watchSec: 0, paused: false, played: false, startedAt: t, lastAt: t, stoppedByAdmin: false });
 }
 
 export function reportProgress(sessionId: string, position: number, paused: boolean, played: boolean) {

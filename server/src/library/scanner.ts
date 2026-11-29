@@ -9,6 +9,8 @@ import {
 import { probe } from './probe.js';
 import { normalizeLang } from '../util/lang.js';
 import { paths } from '../config.js';
+import { getSettings } from '../settings.js';
+import { decideMissing, markTrashed, removeEmptyItems, rootReadable, unTrash } from '../admin/libraryAuto.js';
 
 export interface LibraryRow {
   id: string;
@@ -98,25 +100,15 @@ export async function scanLibrary(lib: LibraryRow, full: boolean, progress: Prog
     }
   });
 
-  // Removed files
+  // Removed files: deleted right away («Tøm papirkurven automatisk») or kept in the trash; never when the folder is offline
+  const missing = [...existing].filter(([p]) => !seen.has(p)).map(([p, s]) => ({ id: s.id, path: p }));
+  const decision = decideMissing(missing, roots, getSettings().libraryEmptyTrash !== false, rootReadable);
   tx(() => {
-    for (const [p, s] of existing) {
-      if (!seen.has(p)) run('DELETE FROM media_sources WHERE id = ?', s.id);
-    }
+    for (const id of decision.remove) run('DELETE FROM media_sources WHERE id = ?', id);
+    markTrashed(lib.id, decision.trash);
+    unTrash([...existing].filter(([p]) => seen.has(p)).map(([, s]) => s.id));
     // Remove playable items without sources, then empty seasons/shows
-    run(
-      `DELETE FROM items WHERE library_id = ? AND type IN ('movie','episode')
-       AND NOT EXISTS (SELECT 1 FROM media_sources ms WHERE ms.item_id = items.id)`,
-      lib.id,
-    );
-    run(
-      `DELETE FROM items WHERE library_id = ? AND type = 'season' AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_id = items.id)`,
-      lib.id,
-    );
-    run(
-      `DELETE FROM items WHERE library_id = ? AND type = 'show' AND NOT EXISTS (SELECT 1 FROM items c WHERE c.parent_id = items.id)`,
-      lib.id,
-    );
+    removeEmptyItems(lib.id);
   });
 
   scanExternalSubtitles(lib, subFiles);
@@ -130,9 +122,12 @@ export async function scanLibrary(lib: LibraryRow, full: boolean, progress: Prog
 
   // Segment detection for seasons that changed
   const { queueSegmentDetectionForLibrary } = await import('../segments/detect.js');
+  // «… og når media legges til» (Biblioteker › Innstillinger); «som planlagt oppgave» runs in the maintenance window
   queueSegmentDetectionForLibrary(lib.id, [...changedItems]);
-  const { queueTrickplay } = await import('../trickplay.js');
-  queueTrickplay([...changedItems]);
+  if (getSettings().trickplayMode === 'scheduledAndAdded') {
+    const { queueTrickplay } = await import('../trickplay.js');
+    queueTrickplay([...changedItems]);
+  }
 }
 
 function upsertMovie(lib: LibraryRow, root: string, file: string): string {

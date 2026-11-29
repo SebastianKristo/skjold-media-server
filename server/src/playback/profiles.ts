@@ -33,6 +33,8 @@ export interface DeviceProfile {
   audioCodecs: string[];
   maxHeight?: number;
   supportsHdr?: boolean;
+  /** Highest H.264 level (ffprobe units, 41 = 4.1) the device decodes – e.g. Chromecast (`cast` profile). */
+  maxH264Level?: number;
 }
 
 export const DEFAULT_PROFILE: DeviceProfile = {
@@ -83,12 +85,14 @@ export function plan(opts: {
   const bitrateLimit = quality.videoBitrate ? (quality.videoBitrate + (quality.audioBitrate ?? 0)) * 1000 : Infinity;
   const tooFat = opts.bitrate > bitrateLimit * 1.15;
   const hdrProblem = !!video && video.hdr !== 'SDR' && !device.supportsHdr;
-  const videoOk = !!video && vCodecs.includes(video.codec) && !tooTall && !tooFat && !hdrProblem && opts.burnSubStream === null
+  const levelTooHigh = !!video && video.codec === 'h264' && !!device.maxH264Level && (video.level ?? 0) > device.maxH264Level;
+  const videoOk = !!video && vCodecs.includes(video.codec) && !tooTall && !tooFat && !hdrProblem && opts.burnSubStream === null && !levelTooHigh
     && !(video.codec === 'h264' && video.bitDepth > 8 && device.name !== 'android' && device.name !== 'androidtv');
   if (video && !vCodecs.includes(video.codec)) reason.push(`videokodek ${video.codec} støttes ikke`);
   if (tooTall) reason.push(`oppløsning over ${maxH}p`);
   if (tooFat) reason.push('bitrate over valgt kvalitet');
   if (hdrProblem) reason.push('HDR → SDR');
+  if (levelTooHigh) reason.push(`H.264-nivå ${(video!.level! / 10).toFixed(1)} støttes ikke`);
   if (opts.burnSubStream !== null) reason.push('brenner inn undertekst');
 
   const audioOk = !a || aCodecs.includes(a.codec);

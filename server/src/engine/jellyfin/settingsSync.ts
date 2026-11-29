@@ -1,0 +1,221 @@
+/**
+ * Jellyfin mode: maps the Skjold admin settings (Biblioteker › Innstillinger, Avspilling › Innstillinger, Planlagte
+ * oppgaver) onto Jellyfin's configuration. Runs after settings are saved (onSettingsChange, debounced) and once when the
+ * engine becomes ready. Uses only the shared client (client.ts); the other engine files are not touched.
+ *
+ *  /System/Configuration           MaxResumePct ← playedThresholdPct, LibraryMonitorDelay ← libraryMonitorDelaySec,
+ *                                  PreferredMetadataLanguage / MetadataCountryCode ← metadataLanguage
+ *  /System/Configuration/encoding  HardwareAccelerationType, VaapiDevice, QsvDevice, EnableHardwareEncoding, EnableTonemapping,
+ *                                  TonemappingAlgorithm, EncodingThreadCount, EncoderPreset, H264Crf/H265Crf, TranscodingTempPath
+ *                                  (bundled Jellyfin only – same file system), EnableThrottling / ThrottleDelaySeconds
+ *  LibraryOptions (per library)    EnableRealtimeMonitor ← libraryAutoScan, EnableTrickplayImageExtraction /
+ *                                  ExtractTrickplayImagesDuringLibraryScan ← trickplayMode, AutomaticallyAddToCollection ← autoCollections
+ *  User policy (Skjold users)      EnableVideoPlaybackTranscoding ← !disableVideoTranscoding
+ *  ScheduledTasks triggers         RefreshLibrary ← libraryScanIntervalHours; trickplay / chapter images / media segments /
+ *                                  cache + transcode cleanup / database optimisation run inside the maintenance window
+ */
+import path from 'node:path';
+import { getSettings, onSettingsChange, type Settings } from '../../settings.js';
+import { engineActive, engineState } from '../state.js';
+import { jf } from './client.js';
+import { recordAlert } from '../../admin/alerts.js';
+import { x264For } from '../../admin/mediaSettings.js';
+
+type Dto = Record<string, any>;
+
+const HOUR_TICKS = 36_000_000_000;
+
+export const SYNC_KEYS: (keyof Settings)[] = [
+  'playedThresholdPct', 'libraryMonitorDelaySec', 'metadataLanguage', 'hwAccel', 'vaapiDevice', 'hwEncoding', 'hdrToneMapping', 'toneMapAlgorithm',
+  'transcodeThreads', 'transcodeQuality', 'transcodeTempDir', 'throttleBufferSec', 'libraryAutoScan', 'trickplayMode', 'autoCollections',
+  'disableVideoTranscoding', 'libraryScanIntervalHours', 'maintenanceStartHour', 'maintenanceEndHour', 'cleanCacheWeekly', 'optimizeDbWeekly', 'engineMode',
+];
+
+export interface SyncResult {
+  at: string | null;
+  ok: boolean;
+  error: string | null;
+  applied: string[];
+}
+export const lastSync: SyncResult = { at: null, ok: false, error: null, applied: [] };
+
+/** System configuration fields derived from the settings (pure – tested). */
+export function systemConfigPatch(s: Settings): Dto {
+  const [lang, country] = (s.metadataLanguage || 'nb-NO').split('-');
+  return {
+    MaxResumePct: s.playedThresholdPct,
+    LibraryMonitorDelay: s.libraryMonitorDelaySec,
+    PreferredMetadataLanguage: (lang || 'nb').toLowerCase(),
+    MetadataCountryCode: (country || 'NO').toUpperCase(),
+  };
+}
+
+/** Encoding options derived from the settings (pure – tested). */
+export function encodingPatch(s: Settings, managed: boolean): Dto {
+  const x = x264For(s.transcodeQuality);
+  const patch: Dto = {
+    HardwareAccelerationType: s.hwAccel,
+    VaapiDevice: s.vaapiDevice,
+    QsvDevice: s.hwAccel === 'qsv' ? s.vaapiDevice : '',
+    EnableHardwareEncoding: s.hwAccel !== 'none' && s.hwEncoding,
+    EnableTonemapping: s.hdrToneMapping,
+    TonemappingAlgorithm: s.toneMapAlgorithm,
+    EncodingThreadCount: s.transcodeThreads > 0 ? s.transcodeThreads : -1,
+    EncoderPreset: s.transcodeQuality === 'auto' ? 'auto' : x.preset,
+    H264Crf: x.crf + 2, // Jellyfin's default 23 ≈ Skjold's 21 with veryfast
+    H265Crf: x.crf + 7,
+    EnableThrottling: s.throttleBufferSec > 0,
+    ThrottleDelaySeconds: Math.max(s.throttleBufferSec, 1),
+  };
+  if (managed) patch.TranscodingTempPath = path.join(s.transcodeTempDir, 'jellyfin');
+  return patch;
+}
+
+const daily = (start: number, end: number) => ({
+  Type: 'DailyTrigger',
+  TimeOfDayTicks: start * HOUR_TICKS,
+  MaxRuntimeTicks: (((end - start + 24) % 24) || 24) * HOUR_TICKS,
+});
+const weekly = (start: number, end: number) => ({ ...daily(start, end), Type: 'WeeklyTrigger', DayOfWeek: 'Sunday' });
+
+/** Triggers for Jellyfin's scheduled tasks (by Key, falling back to the name). null = leave the task alone. */
+export function triggersFor(task: { Key?: string; Name?: string }, s: Settings): Dto[] | null {
+  const k = `${task.Key ?? ''} ${task.Name ?? ''}`.toLowerCase();
+  const w = (fn: typeof daily) => fn(s.maintenanceStartHour, s.maintenanceEndHour);
+  if (/refreshlibrary|scan media library/.test(k)) return s.libraryScanIntervalHours > 0 ? [{ Type: 'IntervalTrigger', IntervalTicks: s.libraryScanIntervalHours * HOUR_TICKS }] : [];
+  if (/trickplay/.test(k)) return s.trickplayMode === 'never' ? [] : [w(daily)];
+  if (/chapter/.test(k)) return [w(daily)];
+  if (/segment/.test(k)) return [w(daily)];
+  if (/deletecachefiles|clean cache|cache file/.test(k)) return s.cleanCacheWeekly ? [w(weekly)] : [];
+  if (/transcod/.test(k)) return [w(daily)];
+  if (/optimi[sz]e/.test(k)) return s.optimizeDbWeekly ? [w(weekly)] : [];
+  return null;
+}
+
+async function syncNow(): Promise<SyncResult> {
+  const s = getSettings();
+  const applied: string[] = [];
+  try {
+    const sys = await jf<Dto>('GET', '/System/Configuration');
+    await jf('POST', '/System/Configuration', { body: { ...sys, ...systemConfigPatch(s) } });
+    applied.push('System/Configuration');
+
+    const enc = await jf<Dto>('GET', '/System/Configuration/encoding');
+    await jf('POST', '/System/Configuration/encoding', { body: { ...enc, ...encodingPatch(s, engineState.managed) } });
+    applied.push('System/Configuration/encoding');
+
+    const vfs = await jf<Dto[]>('GET', '/Library/VirtualFolders');
+    for (const v of vfs) {
+      const o = v.LibraryOptions ?? {};
+      const next = {
+        ...o,
+        EnableRealtimeMonitor: s.libraryAutoScan,
+        EnableTrickplayImageExtraction: s.trickplayMode !== 'never',
+        ExtractTrickplayImagesDuringLibraryScan: s.trickplayMode === 'scheduledAndAdded',
+        AutomaticallyAddToCollection: s.autoCollections,
+      };
+      if (JSON.stringify(next) !== JSON.stringify(o)) await jf('POST', '/Library/VirtualFolders/LibraryOptions', { body: { Id: v.ItemId, LibraryOptions: next } });
+    }
+    applied.push(`LibraryOptions (${vfs.length})`);
+
+    const { mappedUsers } = await import('./users.js');
+    const ids = new Set(mappedUsers().map((m: Dto) => m.jf_user_id));
+    const users = await jf<Dto[]>('GET', '/Users');
+    let n = 0;
+    for (const u of users) {
+      if (!ids.has(u.Id) || !u.Policy) continue;
+      const want = !s.disableVideoTranscoding;
+      if (u.Policy.EnableVideoPlaybackTranscoding === want) continue;
+      await jf('POST', `/Users/${u.Id}/Policy`, { body: { ...u.Policy, EnableVideoPlaybackTranscoding: want } });
+      n++;
+    }
+    applied.push(`brukerpolicy (${n})`);
+
+    const tasks = await jf<Dto[]>('GET', '/ScheduledTasks', { query: { isHidden: false } });
+    let t = 0;
+    for (const task of tasks) {
+      const triggers = triggersFor(task, s);
+      if (!triggers) continue;
+      const cur = (task.Triggers ?? []).map((x: Dto) => ({ Type: x.Type, TimeOfDayTicks: x.TimeOfDayTicks, IntervalTicks: x.IntervalTicks, DayOfWeek: x.DayOfWeek, MaxRuntimeTicks: x.MaxRuntimeTicks }));
+      const norm = (a: Dto[]) => JSON.stringify(a.map((x) => Object.fromEntries(Object.entries(x).filter(([, v]) => v !== undefined && v !== null))));
+      if (norm(cur) === norm(triggers)) continue;
+      await jf('POST', `/ScheduledTasks/${task.Id}/Triggers`, { body: triggers });
+      t++;
+    }
+    applied.push(`planlagte oppgaver (${t})`);
+    Object.assign(lastSync, { at: new Date().toISOString(), ok: true, error: null, applied });
+  } catch (e: any) {
+    const msg = String(e?.message ?? e);
+    Object.assign(lastSync, { at: new Date().toISOString(), ok: false, error: msg, applied });
+    recordAlert('error', 'jellyfin', `Kunne ikke overføre innstillinger til Jellyfin: ${msg}`);
+  }
+  return { ...lastSync };
+}
+
+let timer: NodeJS.Timeout | null = null;
+let chain: Promise<unknown> = Promise.resolve();
+
+/** Debounced sync (no-op unless the Jellyfin engine is active and ready). */
+export function scheduleJellyfinSync(delayMs = 1000): void {
+  if (timer) clearTimeout(timer);
+  timer = setTimeout(() => {
+    timer = null;
+    if (!engineActive() || !engineState.ready) return;
+    chain = chain.then(syncNow, syncNow);
+  }, delayMs);
+}
+
+export async function syncJellyfinSettingsNow() {
+  if (!engineActive() || !engineState.ready) return { ...lastSync, ok: false, error: 'Medie-motoren (Jellyfin) er ikke aktiv' };
+  chain = chain.then(syncNow, syncNow);
+  await chain;
+  return { ...lastSync };
+}
+
+let started = false;
+export function startJellyfinSettingsSync() {
+  if (started) return;
+  started = true;
+  onSettingsChange((changed) => {
+    if (changed.some((k) => SYNC_KEYS.includes(k))) scheduleJellyfinSync();
+  });
+  // Once each time the engine (re)becomes ready
+  let wasReady = false;
+  setInterval(() => {
+    const ready = engineActive() && engineState.ready;
+    if (ready && !wasReady) scheduleJellyfinSync(3000);
+    wasReady = ready;
+  }, 10_000).unref();
+}
+
+async function tasksMatching(re: RegExp) {
+  const tasks = await jf<Dto[]>('GET', '/ScheduledTasks', { query: { isHidden: false } });
+  return tasks.filter((t) => re.test(`${t.Key ?? ''} ${t.Name ?? ''}`));
+}
+
+/** Planlagte oppgaver › Oppdater metadata in Jellyfin mode. */
+export async function jellyfinRefreshLibraries() {
+  await jf('POST', '/Library/Refresh');
+}
+
+/** Planlagte oppgaver › Analyser media in Jellyfin mode: start trickplay / segment / keyframe tasks. */
+export async function jellyfinAnalyze(): Promise<string[]> {
+  const s = getSettings();
+  const re = s.trickplayMode === 'never' ? /segment|keyframe/i : /trickplay|segment|keyframe/i;
+  const started: string[] = [];
+  for (const t of await tasksMatching(re)) {
+    if (t.State === 'Running') continue;
+    await jf('POST', `/ScheduledTasks/Running/${t.Id}`).catch(() => undefined);
+    started.push(t.Name ?? t.Key);
+  }
+  return started;
+}
+
+/** Library monitor status per Jellyfin library (Biblioteker table). */
+export async function jellyfinLibraryStatus(): Promise<{ id: string; name: string; monitor: boolean; trickplay: boolean; collections: boolean; refreshStatus: string | null; locations: string[] }[]> {
+  const vfs = await jf<Dto[]>('GET', '/Library/VirtualFolders');
+  return vfs.map((v) => ({
+    id: v.ItemId, name: v.Name, monitor: !!v.LibraryOptions?.EnableRealtimeMonitor, trickplay: !!v.LibraryOptions?.EnableTrickplayImageExtraction,
+    collections: !!v.LibraryOptions?.AutomaticallyAddToCollection, refreshStatus: v.RefreshStatus ?? null, locations: v.Locations ?? [],
+  }));
+}

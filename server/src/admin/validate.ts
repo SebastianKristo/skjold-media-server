@@ -57,6 +57,7 @@ const RULES: { [K in keyof MediaSettings]?: (v: unknown) => MediaSettings[K] } =
     if (!Array.isArray(v) || v.some((x) => typeof x !== 'string')) throw badRequest('libraryOrder må være en liste med id-er');
     return [...new Set(v as string[])].slice(0, 500);
   },
+  autoCollections: (v) => bool('autoCollections', v),
   homeSections: (v) => {
     if (!Array.isArray(v)) throw badRequest('homeSections må være en liste');
     const seen = new Set<string>();

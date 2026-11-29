@@ -4,7 +4,7 @@
 import crypto from 'node:crypto';
 import { all, get, run } from '../db.js';
 import { NO_PASSWORD, createUser } from '../auth.js';
-import { avatarUrlFor, updateProfile, refreshAvatar } from '../avatars.js';
+import { avatarUrlFor, updateProfile, refreshAvatar, removeAvatar } from '../avatars.js';
 import { getSettings, updateSettings, type CloudMember } from '../settings.js';
 import { now } from '../util/misc.js';
 import { issuerSetting, skjoldLoginHooks, uniqueUsername } from '../passwordless/skjoldId.js';
@@ -25,7 +25,7 @@ function parseMembers(data: unknown): CloudMember[] | null {
       name: clip(m.name),
       email: clip(m.email, 320),
       picture: picture && /^https:\/\//i.test(picture) ? picture : null,
-      role: m.role === 'owner' ? 'owner' : 'member',
+      role: m.role === 'owner' ? 'owner' : m.role === 'admin' ? 'admin' : 'member',
       addedAt: clip(m.added_at, 40),
     });
   }
@@ -72,6 +72,8 @@ async function doSync(log?: (e: unknown) => void): Promise<MemberSyncResult> {
   }
 
   const issuer = issuerSetting();
+  // The admin who paired the server (linked to the pairing account) is never demoted or disabled.
+  const ownerSub = s.cloudAccount?.sub ?? null;
   const seen = new Set<string>();
   for (const m of members) {
     seen.add(m.sub);
@@ -79,15 +81,21 @@ async function doSync(log?: (e: unknown) => void): Promise<MemberSyncResult> {
     let userId = link?.user_id;
     if (!userId) {
       // The owner is normally the admin who paired (linked then); anyone else gets a new user without a password.
-      userId = createUser(uniqueUsername({ email: m.email, name: m.name }), crypto.randomBytes(32).toString('base64url'), m.role === 'owner');
+      userId = createUser(uniqueUsername({ email: m.email, name: m.name }), crypto.randomBytes(32).toString('base64url'), m.role !== 'member');
       run("UPDATE users SET password_hash = ?, source = 'skjold', display_name = ? WHERE id = ?", NO_PASSWORD, m.name, userId);
       run('INSERT INTO skjold_id_links (issuer, sub, user_id, email, name, picture, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', issuer, m.sub, userId, m.email, m.name, m.picture, now());
       result.created.push(userId);
     } else {
-      const u = get<{ active: number; source: string | null; display_name: string | null }>('SELECT active, source, display_name FROM users WHERE id = ?', userId);
+      const u = get<{ active: number; source: string | null; display_name: string | null; is_admin: number }>('SELECT active, source, display_name, is_admin FROM users WHERE id = ?', userId);
       if (u && u.active === 0 && u.source === 'skjold') {
         run('UPDATE users SET active = 1 WHERE id = ?', userId);
         result.reactivated.push(userId);
+      }
+      // Roles follow Skjold Cloud (owner/admin → administrator, member → normal user) – only for users that came from Skjold.
+      const wantAdmin = m.role !== 'member' ? 1 : 0;
+      if (u && u.source === 'skjold' && u.is_admin !== wantAdmin && !(m.sub === ownerSub && !wantAdmin)) {
+        run('UPDATE users SET is_admin = ? WHERE id = ?', wantAdmin, userId);
+        result.updated.push(userId);
       }
       if (m.name && u?.display_name !== m.name) {
         run('UPDATE users SET display_name = ? WHERE id = ?', m.name, userId);
@@ -95,7 +103,11 @@ async function doSync(log?: (e: unknown) => void): Promise<MemberSyncResult> {
       }
       run('UPDATE skjold_id_links SET email = COALESCE(?, email), name = COALESCE(?, name), picture = COALESCE(?, picture) WHERE issuer = ? AND sub = ?', m.email, m.name, m.picture, issuer, m.sub);
     }
-    if (m.picture) {
+    if (!m.picture) {
+      // no picture in Skjold → initials (an uploaded avatar stays)
+      const a = get<{ avatar_src: string | null }>('SELECT avatar_src FROM users WHERE id = ?', userId);
+      if (a?.avatar_src && a.avatar_src !== 'upload') removeAvatar(userId);
+    } else {
       try {
         await refreshAvatar(userId, m.picture);
       } catch (e) {
@@ -105,13 +117,13 @@ async function doSync(log?: (e: unknown) => void): Promise<MemberSyncResult> {
     }
   }
 
-  // Removed in Skjold Cloud → disable (keep history). Only users that came from Skjold, never admins.
+  // Removed in Skjold Cloud → disable (keep history). Only users that came from Skjold, never the owner who paired.
   const linked = all<{ id: string; sub: string; active: number }>(
-    "SELECT u.id, l.sub, u.active FROM users u JOIN skjold_id_links l ON l.user_id = u.id WHERE l.issuer = ? AND u.source = 'skjold' AND u.is_admin = 0",
+    "SELECT u.id, l.sub, u.active FROM users u JOIN skjold_id_links l ON l.user_id = u.id WHERE l.issuer = ? AND u.source = 'skjold'",
     issuer,
   );
   for (const u of linked) {
-    if (seen.has(u.sub) || u.active === 0) continue;
+    if (seen.has(u.sub) || u.active === 0 || u.sub === ownerSub) continue;
     run('UPDATE users SET active = 0 WHERE id = ?', u.id);
     run('DELETE FROM tokens WHERE user_id = ?', u.id);
     result.disabled.push(u.id);
@@ -156,6 +168,10 @@ export function membersView() {
 /** Owner's own profile from the pairing `account` (works even before hjem has the members endpoint). */
 export function applyAccountProfile(userId: string, account: { name: string | null; picture: string | null }, log?: (e: unknown) => void) {
   updateProfile(userId, account, log);
+  if (!account.picture) {
+    const a = get<{ avatar_src: string | null }>('SELECT avatar_src FROM users WHERE id = ?', userId);
+    if (a?.avatar_src && a.avatar_src !== 'upload') removeAvatar(userId);
+  }
 }
 
 // Every Skjold login: name + picture from the id_token / userinfo, then a background member sync.

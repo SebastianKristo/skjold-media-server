@@ -241,7 +241,8 @@ with `/api/playback/progress` when back online (queue offline progress events).
 `GET /api/system/info` gets `auth: { passkeys: boolean, deviceLogin: boolean, skjoldId: { enabled: boolean, label: string } }`
 and `engine: { mode: "builtin" | "jellyfin", version: string | null }`. `skjoldId.enabled` is true only when the admin has set
 client ID and secret (the issuer defaults to Skjold-hjem) – clients hide «Logg inn med Skjold» otherwise.
-Public (no token): `device/start`, `device/poll`, `device/qr.svg`, `passkey/login/*`, `skjold/start`, `skjold/callback`, `exchange`.
+Public (no token): `device/start`, `device/poll`, `device/qr.svg`, `passkey/login/*`, `skjold/start`, `skjold/callback`, `exchange`,
+`skjold/token-exchange` (see «Skjold Cloud»).
 Abuse limits (in memory, per IP unless noted): 20 code starts / 10 min and max 5 pending codes per IP; 20 wrong codes / 10 min per
 approving user; 10 failed passkey verifications / 5 min; 20 failed exchanges / 5 min. Over the limit → `429 { error }`.
 
@@ -336,6 +337,99 @@ paths (or absolute URLs on the request origin / `remoteUrl`). The web's own Skjo
 
 ### Tables (created at startup by `server/src/passwordless/core.ts`)
 `device_logins`, `exchange_codes` (sha256 of the code), `passkeys`, `webauthn_challenges`, `oidc_states`, `skjold_id_links`.
+
+## Skjold Cloud (kobling, fjerntilgang, brukere)
+
+Pairs the server with Skjold-hjem (`https://hjem.skjold-lab.com`) without copying client IDs, secrets or addresses – contract
+with hjem in `docs/SKJOLD-CLOUD.md` (A, B3, D, F). Code: `server/src/cloud/` (`pairing.ts`, `tunnel.ts`, `members.ts`,
+`tokenExchange.ts`), routes in `server/src/routes/cloud.ts` and `server/src/routes/avatars.ts`.
+Env: `SKJOLD_CLOUD_URL` (default `https://hjem.skjold-lab.com`), `SKJOLD_LOCAL_URLS` (comma list of LAN addresses sent to hjem,
+overrides interface detection – useful in Docker), `CLOUDFLARED_PATH`.
+`GET /api/system/info` → `auth.skjoldId.appClientId: "skjold-media-app"` and `auth.cloud: { paired: boolean }`.
+
+### Pairing (QR + code)
+`PairStart = { pairingId, userCode: "WDJB-MJHT", verificationUri, verificationUriComplete, qrSvg: "<svg…>" /* QR of verificationUriComplete */, expiresAt, interval }`
+`PairStatus = { status: "pending" | "approved" | "denied" | "expired" | "error", message?, account?: { sub, email, name, picture }, expiresAt, token?, user? }`
+
+| Method | Path | Auth | |
+|---|---|---|---|
+| POST | `/api/cloud/pair/start` | admin | → `PairStart`. The server calls hjem A1 (name, version, port, `urls.remote` = remoteUrl, `urls.local` = LAN addresses + the address the admin used, `redirect_uris` = `<url>/api/auth/skjold/callback` for each allowed URL) and polls A3 in the background (interval, `slow_down` +5 s, `expired_token`, `access_denied`) |
+| GET | `/api/cloud/pair/:pairingId` | admin | → `PairStatus` |
+| DELETE | `/api/cloud/pair/:pairingId` | admin | stop polling |
+| POST | `/api/setup/cloud/start` | public, only while no users exist (409 after) | `{ serverName? }` → `PairStart` (10 / 10 min per IP) |
+| GET | `/api/setup/cloud/:pairingId` | public (the pairing id is 256 random bits) | → `PairStatus`; `approved` carries `token` + `user` (the new admin) **once** |
+| DELETE | `/api/setup/cloud/:pairingId` | public | stop polling |
+
+On approval the server stores `cloudServerId`, `cloudServerSecret` (**never returned** by any GET, not settable through
+`PATCH /api/settings`), `cloudAccount`, `cloudPairedAt`, fills `skjoldIdIssuer` / `skjoldIdClientId` / `skjoldIdClientSecret`
+(unless hjem sent `oidc: null`) and links the admin who paired to the Skjold account (`skjold_id_links`, issuer + sub).
+Setup mode creates the first admin from the Skjold account (username from e-mail/name, unique; no password – `hasPassword: false`,
+password sign-in off until one is chosen under Konto, where no current password is needed), sets `serverName` if given.
+Re-pairing always creates a new server at hjem: everything is replaced and the old entry is deleted (best effort).
+Several codes may be open at once (max 5 per mode); when one is approved the others expire.
+
+### Status, sync, unpair
+`CloudStatus = { paired, account, serverId, pairedAt, lastSyncAt, lastError, cloudUrl, remote: CloudRemote }`
+
+| Method | Path | Auth | |
+|---|---|---|---|
+| GET | `/api/cloud/status` | admin | → `CloudStatus` |
+| POST | `/api/cloud/sync` | admin | heartbeat now (A4 PUT) + member sync → `CloudStatus`; hjem 401 → `lastError` «Koblingen er ugyldig – koble til på nytt» |
+| DELETE | `/api/cloud` | admin | A4 DELETE, then clears `cloud*`, the auto-filled `skjoldId*`, the Skjold-domain `remoteUrl`, stops cloudflared → `{ ok, warning? }` (warning when hjem couldn't be reached) |
+
+Heartbeat: ~10 s after start, when `remoteUrl` or `serverName` changes, and every 6 h.
+
+### Fjerntilgang via Skjold-domene (D)
+`CloudRemote = { available: boolean /* hjem has sent a remote object */, enabled, url, hostname, status: "disabled" | "connecting" | "connected" | "error", lastError }`
+
+| Method | Path | Auth | |
+|---|---|---|---|
+| PUT | `/api/cloud/remote` | admin | `{ enabled: boolean, name?: string }` → hjem `PUT /api/cloud/servers/{id}/remote` → `CloudStatus`. `name`: 3–30 of a–z 0–9 -, not first/last, no `--` (else 400). hjem 403 → 403 «Bare administratorer kan slå på fjerntilgang», 503 → 503 «Fjerntilgang er ikke satt opp i Skjold Cloud ennå», 400 `remote_failed` → 400 with hjem's message, 404 → 501 «Fjerntilgang er ikke tilgjengelig ennå i Skjold Cloud» |
+
+While remote access is on, the server runs `cloudflared tunnel --no-autoupdate run` with `TUNNEL_TOKEN` in the environment
+(never in argv; `cloudTunnelToken` is never returned), restarts it with backoff (2 s → 5 min) and reports `connected` after
+«Registered tunnel connection». `remoteUrl` follows `remote.url` unless the admin typed another address (`remoteUrlManual`);
+clearing «Ekstern adresse» hands it back to the Skjold domain. `{ enabled: false, error }` from hjem →
+`lastError: "Fjerntilgang ble ikke slått på: <error>"`.
+
+### Brukere fra Skjold Cloud (F)
+`CloudMember = { sub, name, email, role: "owner" | "admin" | "member", addedAt, userId, username, avatarUrl, isAdmin, active }`
+
+| Method | Path | Auth | |
+|---|---|---|---|
+| GET | `/api/cloud/members` | admin | → `{ syncedAt, error, members: CloudMember[] }` (last list from hjem + disabled Skjold users) |
+| POST | `/api/cloud/members/sync` | admin | sync now → same + `result: { created, updated, disabled, reactivated, avatarErrors, skipped? }` (`skipped: "unsupported"` when hjem answers 404) |
+
+Each member gets a local user linked to its `sub` (`source: "skjold"`, no password); owner/admin → administrator, member →
+normal user (only for Skjold users; the admin who paired is never demoted). Removed members are disabled (`active: false`,
+tokens revoked, history kept) and re-enabled when added again. Runs after pairing, with every heartbeat, on «Synkroniser nå»
+and on Skjold sign-ins.
+
+### Users: profile fields and avatars
+`User` (`/api/me`, `AuthResponse.user`, `/api/users`) also has `hasPassword`, `displayName` (from Skjold, else null),
+`avatarUrl` (`/api/users/:id/avatar?v=<etag>` or null), `source` (`"skjold"` or null) and `active`. `GET /api/users` (admin) adds
+`skjoldLinked: boolean` («Skjold» badge). Disabled users can't sign in (`403`) and their tokens stop working.
+
+| Method | Path | Auth | |
+|---|---|---|---|
+| GET | `/api/users/:id/avatar` | public (like `/api/images`) | 256×256 JPEG, `ETag` + `If-None-Match` → 304, `Cache-Control: public, max-age=86400` |
+| PUT | `/api/me/avatar` | user | raw `image/*` body or `multipart/form-data` (first file) → `{ avatarUrl }`; max 2 MB (413), not an image → 415. An uploaded avatar is not overwritten by Skjold |
+| DELETE | `/api/me/avatar` | user | remove |
+
+Pictures from Skjold (member list, id_token/userinfo on every Skjold sign-in, pairing `account`) are fetched only over https,
+only `image/*`, max 2 MB, resized with ffmpeg and cached in `<dataDir>/avatars/<userId>.jpg`; re-fetched when the URL changes
+(hjem's `?v=` changes with the picture) or after 24 h; `picture: null` removes the cached avatar.
+
+### App sign-in without a server address (B3)
+| Method | Path | Auth | |
+|---|---|---|---|
+| POST | `/api/auth/skjold/token-exchange` | public | `{ id_token, deviceName, deviceType }` → `AuthResponse` |
+
+The id_token (from Skjold-hjem for the public app client `skjold-media-app`) is verified against the issuer's JWKS: `alg` ES256
+only, signature, `iss` = discovered issuer, `aud` ∋ `skjold-media-app` or the server's own `skjoldIdClientId`, `exp` (60 s skew),
+`iat` not older than 10 min. The user is found by the linked `sub`; unknown `sub` → (after one member sync when paired)
+`403 { error: "not_linked", message }`, or a new user when `skjoldIdAutoCreateUsers` is on. Invalid token → `401 { error }`;
+neither Skjold-ID nor Skjold Cloud set up → `400`. 20 failures / 5 min per IP.
 
 ## Medie-motor og plugins (admin)
 

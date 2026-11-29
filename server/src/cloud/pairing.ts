@@ -170,8 +170,9 @@ export async function startPairing(opts: { mode: 'admin' | 'setup'; userId?: str
   const expiresIn = Number.isFinite(d.expires_in) && d.expires_in > 0 ? Math.min(d.expires_in, 3600) : 600;
   const interval = Number.isFinite(d.interval) && d.interval >= 0 ? d.interval : 5;
 
-  // Only one pairing per mode at a time – a new code replaces the old one.
-  for (const p of pairings.values()) if (p.mode === opts.mode && p.status === 'pending') finish(p, 'expired', 'Erstattet av en ny kode');
+  // A few codes may be open at once (several tabs); the oldest goes when there are too many, the rest when one is approved.
+  const open = [...pairings.values()].filter((x) => x.mode === opts.mode && x.status === 'pending');
+  for (const x of open.slice(0, Math.max(0, open.length - 4))) finish(x, 'expired', 'Erstattet av en ny kode');
   const p: Pairing = {
     id: crypto.randomBytes(32).toString('base64url'),
     mode: opts.mode,
@@ -317,6 +318,7 @@ async function complete(p: Pairing, d: any) {
     p.auth = { token: issueToken(userId, 'Oppsett', 'web'), user: publicUser(row) };
   }
   finish(p, 'approved');
+  for (const x of pairings.values()) if (x !== p && x.mode === p.mode && x.status === 'pending') finish(x, 'expired', 'En annen kode ble godkjent');
 }
 
 /** Link `userId` to the Skjold account (issuer + sub). false when the account already belongs to another user. */

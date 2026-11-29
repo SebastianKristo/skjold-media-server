@@ -17,7 +17,7 @@ må slippes gjennom Cloudflare Access (som `/oauth/token`).
 
 ### A1. `POST /api/cloud/pair/start` (ingen autentisering)
 ```json
-{ "kind": "skjold-media", "name": "Hjemme", "version": "0.3.0",
+{ "kind": "skjold-media", "name": "Hjemme", "version": "0.3.0", "port": 7979,
   "urls": { "remote": "https://media.eksempel.no", "local": ["http://192.168.1.50:7979"] },
   "redirect_uris": ["https://media.eksempel.no/api/auth/skjold/callback", "http://192.168.1.50:7979/api/auth/skjold/callback"],
   "server_id": null }
@@ -29,9 +29,15 @@ Svar `200`:
   "verification_uri_complete": "https://hjem.skjold-lab.com/koble?kode=WDJB-MJHT",
   "expires_in": 600, "interval": 3 }
 ```
-* `user_code`: 8 tegn uten forvekslbare tegn (ingen 0/O/1/I), vises som `XXXX-XXXX`.
-* `server_id` settes ved ny kobling av en server som allerede er kjent (beholder samme oppføring).
-* Rate limit per IP.
+* `user_code`: 8 tegn uten forvekslbare tegn (ingen 0/O/1/I), vises som `XXXX-XXXX`. /koble godtar koden med eller
+  uten bindestrek og med små bokstaver.
+* `port` (1–65535, standard 7979) brukes av D2 som tunnelens origin-port.
+* `server_id` **ignoreres** av Skjold-hjem (implementert i pult-forsterker #564): ny kobling lager alltid en ny server.
+  Medieserveren sender den likevel, erstatter alle `cloud*`-verdier ved ny kobling og sletter den gamle oppføringen
+  (A4 DELETE med den gamle nøkkelen, best effort).
+* Rate limit: maks 20/time per IP → `429 { "error": "slow_down" }`.
+* Til eieren har lagt `api/cloud/` i Access-bypass kan start/poll svare med Access-HTML-siden – medieserveren viser
+  «Skjold-hjem svarte ikke med JSON på … – Cloudflare Access må slippe gjennom /api/cloud/».
 
 ### A2. Godkjenning hos Skjold-hjem
 * `https://hjem.skjold-lab.com/koble?kode=…` – krever innlogging (passkey). Viser servernavn, type, versjon,
@@ -50,22 +56,27 @@ Svar `200`:
 ### A3. `POST /api/cloud/pair/poll`
 Body `{ "device_code": "…" }`. Svar:
 * `428 { "error": "authorization_pending" }` – vent `interval` sekunder
-* `429 { "error": "slow_down" }` – øk intervallet med 5 s
+* `429 { "error": "slow_down" }` – øk intervallet med 5 s (gis også hvis det er under ~2,5 s siden forrige kall)
 * `400 { "error": "expired_token" | "access_denied" }`
 * `200` (én gang – deretter `expired_token`):
 ```json
 { "server_id": "srv_…", "server_secret": "sks_…",
   "oidc": { "issuer": "https://hjem.skjold-lab.com", "client_id": "skjold_…", "client_secret": "skh_…" },
-  "account": { "sub": "…", "email": "…", "name": "…", "picture": "…" } }
+  "account": { "sub": "…", "email": "…", "name": "…", "picture": "…" | null },
+  "remote": { … } }
 ```
+* `oidc` er `null` når start-kallet ikke hadde noen `redirect_uris`. Koblingen lykkes likevel; medieserveren fyller da
+  ikke inn Skjold-ID og ber eieren velge et passord. OIDC-klienten er forhåndssamtykket (ingen samtykkeside første gang).
+* `remote` – se D2 (alltid med fra #565; mangler den, viser serveren «Ikke tilgjengelig ennå i Skjold Cloud»).
 
 ### A4. Oppdatering og frakobling (server → Skjold-hjem)
 `Authorization: Basic base64(server_id:server_secret)`
-* `PUT /api/cloud/servers/{server_id}` – samme body som A1 (uten `server_id`). Oppdaterer navn, versjon,
-  adresser og OIDC-klientens redirect-URI-er. Sendes ved oppstart, når ekstern adresse endres, og hver 6. time
-  (gir «sist sett» i dashbordet).
-* `DELETE /api/cloud/servers/{server_id}` – fjerner tjenesten og OIDC-klienten.
-* `401` → serveren markerer koblingen som ugyldig og ber admin koble på nytt.
+* `PUT /api/cloud/servers/{server_id}` – samme body som A1 (uten `server_id`) → `{ ok, server_id }`. Oppdaterer navn,
+  versjon, adresser og OIDC-klientens redirect-URI-er. Sendes ~10 s etter oppstart, når ekstern adresse eller
+  servernavn endres, ved «Synkroniser nå» og hver 6. time (gir «sist sett» i dashbordet).
+* `DELETE /api/cloud/servers/{server_id}` – fjerner tjenesten, OIDC-klienten, flisen og (D) tunnel + DNS.
+* `401 { "error": "invalid_client" }` → serveren markerer koblingen som ugyldig («Koblingen er ugyldig – koble til på
+  nytt») og admin kobler på nytt.
 
 ## B. Apper: «Logg inn med Skjold» uten serveradresse
 
@@ -102,10 +113,12 @@ Appen prøver lokal adresse først (rask hjemme), så ekstern.
   OIDC-oppsett og **administratorkontoen opprettes fra Skjold-kontoen** (brukernavn fra navn/e-post, koblet
   `sub`, ingen passord nødvendig). Vanlig oppsett med brukernavn/passord finnes fortsatt.
 * **Innstillinger → Server → Skjold Cloud:** «Koble til Skjold Cloud» (QR + kode + nedtelling), status
-  «Koblet til <e-post>», «Sist synkronisert», «Koble fra». Manuell klient-ID/hemmelighet ligger under
-  «Avansert».
-* Lagrer `cloudServerId`, `cloudServerSecret` (aldri returnert), og fyller `skjoldId*` automatisk.
-* Heartbeat (A4) ved oppstart, ved endret ekstern adresse og hver 6. time.
+  «Koblet til <e-post>», «Sist synkronisert», «Synkroniser nå», «Koble fra». Manuell klient-ID/hemmelighet ligger under
+  «Avansert (manuelt oppsett)».
+* Lagrer `cloudServerId`, `cloudServerSecret` (aldri returnert), og fyller `skjoldId*` automatisk. Admin som koblet til
+  kobles til Skjold-kontoen (`skjold_id_links` på issuer + sub).
+* Heartbeat (A4) ved oppstart, ved endret ekstern adresse/servernavn og hver 6. time.
+* Implementert i `server/src/cloud/` – endepunktene står i docs/API.md «Skjold Cloud».
 
 ## D. Automatisk fjerntilgang via Skjold-domene (bestemt 29.11.2026)
 
@@ -146,7 +159,18 @@ Poll-svaret (A3) får i tillegg:
 * Når `remote.tunnel_token` finnes og fjerntilgang er på: serveren starter `cloudflared tunnel --no-autoupdate
   run --token …` som barneprosess (token via miljøvariabelen `TUNNEL_TOKEN`, ikke på kommandolinjen), restarter
   med backoff, og leser loggen for «Registered tunnel connection» → status «Tilkoblet».
-* `remoteUrl` settes automatisk til `remote.url` (med mindre admin har satt en egen adresse).
+* `remoteUrl` settes automatisk til `remote.url` (med mindre admin har satt en egen adresse – flagget
+  `remoteUrlManual`; tømmer admin feltet, tar Skjold-domenet over igjen).
+* Poll-svaret (A3) har alltid `remote`: `{ enabled: true, hostname, url, tunnel_id, tunnel_token }` eller
+  `{ enabled: false, error? }` (f.eks. godkjent av en ikke-admin, eller CF-nøkkel mangler). Feilen vises som
+  «Fjerntilgang ble ikke slått på: <error>».
+* `PUT …/remote` gir `tunnel_token` når `enabled`; nytt navn = ny tunnel (gammel slettes), samme navn = samme tunnel
+  med nytt token → serveren restarter cloudflared når tokenet endres. Feil: `403` «Bare administratorer kan slå på
+  fjerntilgang», `503` «Fjerntilgang er ikke satt opp i Skjold Cloud ennå», `400 { error: "remote_failed", message }`.
+* Navn valideres likt på begge sider: 3–30 tegn a–z 0–9 og bindestrek, ikke først/sist, ikke `--`.
+* Binær: `CLOUDFLARED_PATH`, ellers `cloudflared` i PATH, ellers `/usr/local/bin/cloudflared`; mangler den →
+  status «Feil – cloudflared finnes ikke i imaget». Backoff 2 s → maks 5 min. Stoppes ved avslutning, når
+  fjerntilgang slås av og ved frakobling.
 * Innstillinger → Server → Skjold Cloud: «Fjerntilgang» av/på, adresse med kopiknapp, status (Tilkoblet /
   Kobler til / Feil), «Bytt adresse».
 * Egen Cloudflare-tunnel (docs/CLOUDFLARE.md) virker fortsatt for de som vil bruke eget domene.
@@ -157,4 +181,34 @@ Skjold-hjem, bør `MEDIA_TUNNEL_ZONE` på sikt være et eget domene (f.eks. et r
 eventuelt problem ikke rammer resten av Skjold Lab.
 
 ## E. Senere
-* Deling av servere med familie via Skjold-konto.
+* Deling av servere med familie via Skjold-konto – se F.
+
+## F. Brukere og profilbilder fra Skjold Cloud (bestemt 29.11.2026, hjem: pult-forsterker #566)
+
+### F1. Skjold-hjem
+`GET /api/cloud/servers/{id}/members` (Basic `server_id:server_secret`) →
+```json
+[{ "sub": "…", "name": "Kari", "email": "kari@eksempel.no",
+   "picture": "https://hjem.skjold-lab.com/oauth/bilde/<sub>?v=<12 hex>" | null,
+   "role": "owner" | "admin" | "member", "added_at": "2026-11-29T10:00:00Z" }]
+```
+* Personene eieren har delt serveren med i /cloud; eieren er alltid med (først).
+* `?since=` ignoreres – alltid hele listen; fjernede er utelatt, så medieserveren finner dem ved å sammenligne.
+* `sub` er den samme som i id_token. `name` faller tilbake til e-postens del før @.
+* `picture` er offentlig; `v` endres når bildet endres. `null` = ingen bilde. id_token/userinfo bruker samme format.
+* Medlemmer logger inn med «Logg inn med Skjold» (samtykkeside første gang).
+* Eldre hjem-versjoner svarer `404` – medieserveren hopper da stille over synkroniseringen.
+
+### F2. Medieserveren
+* Synk etter kobling, ved hver heartbeat (6 t), «Synkroniser nå»/«Oppdater», og ved Skjold-innlogging (maks 1/min;
+  token-exchange med ukjent `sub` synker én gang før `not_linked`).
+* Hvert medlem får en lokal bruker (brukernavn fra e-post/navn, unikt), koblet på `sub`, `source = 'skjold'`, uten
+  brukbart passord. Eieren er admin som koblet til. `owner`/`admin` → administrator, `member` → vanlig bruker – bare for
+  brukere med `source = 'skjold'`, og admin som koblet til degraderes aldri.
+* Navn (`display_name`) og bilde oppdateres ved hver synk og ved hver Skjold-innlogging (id_token/userinfo).
+* Fjernet i Skjold Cloud → brukeren **deaktiveres** (`active = 0`, tokens slettes, historikk beholdes); legges den til
+  igjen, aktiveres den igjen.
+* Profilbilder: bare https, bare `image/*`, maks 2 MB; skaleres til 256×256 JPEG med ffmpeg og lagres i
+  `<dataDir>/avatars/<userId>.jpg`. Hentes på nytt når URL-en endres (ellers etter 24 t). `picture: null` → bildet
+  fjernes (initialer). Et opplastet bilde (`PUT /api/me/avatar`) overskrives ikke av Skjold.
+* Web: «Brukere fra Skjold Cloud» i Skjold Cloud-panelet; avatar i kontomenyen.

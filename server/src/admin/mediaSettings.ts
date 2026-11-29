@@ -35,6 +35,7 @@ export interface MediaSettings {
   creditsMarkersMode: MarkerMode;
   dbCacheSizeMB: number;
   libraryOrder: string[]; // library ids in display order (drag handles)
+  autoCollections: boolean; // Jellyfin: AutomaticallyAddToCollection (Biblioteker › Samlinger)
   homeSections: { id: HomeSection; enabled: boolean }[];
   // ── Planlagte oppgaver
   maintenanceStartHour: number; // 0-23
@@ -83,6 +84,7 @@ export const mediaDefaults: MediaSettings = {
   creditsMarkersMode: 'scheduledAndAdded',
   dbCacheSizeMB: 16,
   libraryOrder: [],
+  autoCollections: false,
   homeSections: HOME_SECTIONS.map((id) => ({ id, enabled: true })),
   maintenanceStartHour: 2,
   maintenanceEndHour: 5,
