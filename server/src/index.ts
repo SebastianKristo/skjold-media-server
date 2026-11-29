@@ -12,6 +12,7 @@ import playbackRoutes from './routes/playback.js';
 import subtitleRoutes from './routes/subtitles.js';
 import downloadRoutes from './routes/downloads.js';
 import adminRoutes from './routes/admin.js';
+import calendarRoutes from './routes/calendar.js';
 import passwordlessRoutes, { PASSWORDLESS_PUBLIC } from './routes/passwordless.js';
 import { startReaper } from './playback/hls.js';
 import { resumeDownloads } from './downloads.js';
@@ -67,6 +68,7 @@ await app.register(playbackRoutes);
 await app.register(subtitleRoutes);
 await app.register(downloadRoutes);
 await app.register(adminRoutes);
+await app.register(calendarRoutes);
 await app.register(passwordlessRoutes);
 
 app.get('/api/health', async () => ({ ok: true }));
