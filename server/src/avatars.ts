@@ -106,10 +106,9 @@ export async function downloadPicture(url: string): Promise<Buffer> {
   } catch {
     throw new HttpError(400, 'Ugyldig bildeadresse');
   }
-  const https = (p: string) => p === 'https:' || (avatarPolicy.allowHttp && p === 'http:');
-  if (!https(u.protocol)) throw new HttpError(400, 'Profilbilder hentes bare over https');
+  if (u.protocol !== 'https:') throw new HttpError(400, 'Profilbilder hentes bare over https');
   const res = await fetch(u, { headers: { accept: 'image/*' }, redirect: 'follow', signal: AbortSignal.timeout(15_000) });
-  if (!https(new URL(res.url).protocol)) throw new HttpError(400, 'Profilbilder hentes bare over https');
+  if (new URL(res.url).protocol !== 'https:') throw new HttpError(400, 'Profilbilder hentes bare over https');
   if (!res.ok) throw new HttpError(502, `Profilbildet svarte HTTP ${res.status}`);
   const type = res.headers.get('content-type') ?? '';
   if (!/^image\//i.test(type)) throw new HttpError(415, 'Profilbildet er ikke et bilde');
@@ -125,8 +124,6 @@ export async function downloadPicture(url: string): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
-/** Tests only: lets a local http server stand in for an https picture host. */
-export const avatarPolicy = { allowHttp: false };
 
 /** Fetch `picture` as the avatar when it changed or is older than 24 h. Uploaded avatars are left alone. */
 export async function refreshAvatar(userId: string, picture: string | null | undefined, force = false) {

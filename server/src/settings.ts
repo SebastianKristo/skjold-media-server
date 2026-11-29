@@ -1,7 +1,9 @@
 import { all, run } from './db.js';
 import { config } from './config.js';
+import { mediaDefaults, type MediaSettings } from './admin/mediaSettings.js';
 
-export interface Settings {
+// MediaSettings: library / maintenance / transcoder / network options of the admin pages (admin/mediaSettings.ts)
+export interface Settings extends MediaSettings {
   serverName: string;
   tmdbApiKey: string;
   openSubtitlesApiKey: string;
@@ -73,6 +75,7 @@ export interface CloudAccount {
 }
 
 const defaults: Settings = {
+  ...mediaDefaults,
   serverName: 'Skjold',
   tmdbApiKey: config.tmdbApiKey,
   openSubtitlesApiKey: process.env.OPENSUBTITLES_API_KEY ?? '',

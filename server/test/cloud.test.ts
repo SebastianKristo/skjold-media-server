@@ -3,7 +3,9 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import type { FastifyInstance } from 'fastify';
@@ -27,6 +29,27 @@ setInterval(() => {}, 1000);
   { mode: 0o755 },
 );
 process.env.CLOUDFLARED_PATH = fakeBin;
+
+// Picture host over https (self-signed, trusted for this test process only).
+execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:P-256', '-nodes', '-keyout', path.join(tmp, 'k.pem'), '-out', path.join(tmp, 'c.pem'), '-days', '1', '-subj', '/CN=127.0.0.1'], { stdio: 'ignore' });
+process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0';
+process.removeAllListeners('warning');
+const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
+let pics = '';
+const picHits: string[] = [];
+const picServer = https.createServer({ key: fs.readFileSync(path.join(tmp, 'k.pem')), cert: fs.readFileSync(path.join(tmp, 'c.pem')) }, (rq, rs) => {
+  picHits.push(rq.url ?? '');
+  if (rq.url?.startsWith('/ok')) return rs.writeHead(200, { 'content-type': 'image/png' }).end(PNG);
+  if (rq.url === '/big-declared.png') return rs.writeHead(200, { 'content-type': 'image/png', 'content-length': String(3 * 1024 * 1024) }).end();
+  if (rq.url === '/big.png') {
+    rs.writeHead(200, { 'content-type': 'image/png' }); // chunked, no Content-Length
+    for (let i = 0; i < 3; i++) rs.write(Buffer.alloc(1024 * 1024));
+    return rs.end();
+  }
+  if (rq.url === '/page.html') return rs.writeHead(200, { 'content-type': 'text/html' }).end('<h1>nei</h1>');
+  if (rq.url === '/to-http') return rs.writeHead(302, { location: 'http://127.0.0.1:9/x.png' }).end();
+  rs.writeHead(404).end();
+});
 
 let hjem: MockHjem;
 let app: FastifyInstance;
@@ -58,7 +81,10 @@ const waitStatus = (url: string, token: string | null = adminToken) =>
   });
 
 before(async () => {
+  await new Promise<void>((r) => picServer.listen(0, '127.0.0.1', r));
+  pics = `https://127.0.0.1:${(picServer.address() as import('node:net').AddressInfo).port}`;
   hjem = await startMockHjem();
+  hjem.account = { ...hjem.account, picture: `${pics}/ok-owner.png` };
   process.env.SKJOLD_CLOUD_URL = hjem.url;
   settings = await import('../src/settings.js');
   db = await import('../src/db.js');
@@ -75,7 +101,8 @@ before(async () => {
   const { default: passwordlessRoutes, PASSWORDLESS_PUBLIC } = await import('../src/routes/passwordless.js');
   const { default: cloudRoutes, CLOUD_PUBLIC } = await import('../src/routes/cloud.js');
   const { default: adminRoutes } = await import('../src/routes/admin.js');
-  const PUBLIC = [/^\/api\/system\/info$/, /^\/api\/setup$/, /^\/api\/auth\/login$/, PASSWORDLESS_PUBLIC, CLOUD_PUBLIC];
+  const { default: avatarRoutes, AVATARS_PUBLIC } = await import('../src/routes/avatars.js');
+  const PUBLIC = [/^\/api\/system\/info$/, /^\/api\/setup$/, /^\/api\/auth\/login$/, PASSWORDLESS_PUBLIC, CLOUD_PUBLIC, AVATARS_PUBLIC];
   app = Fastify();
   app.decorateRequest('user', null as any);
   app.addHook('onRequest', async (r) => {
@@ -91,6 +118,7 @@ before(async () => {
   await app.register(adminRoutes);
   await app.register(passwordlessRoutes);
   await app.register(cloudRoutes);
+  await app.register(avatarRoutes);
   await app.ready();
 });
 
@@ -99,6 +127,7 @@ after(async () => {
   tunnel.stopTunnel();
   await app.close();
   await hjem.close();
+  picServer.close();
 });
 
 test('setup with Skjold: QR + code, approval creates the admin from the Skjold account and signs in once', async () => {
@@ -187,7 +216,7 @@ test('remote access: poll result starts cloudflared with TUNNEL_TOKEN in env (no
     const r = await req('GET', '/api/cloud/status');
     return r.body.remote.status === 'connected' && r.body;
   });
-  assert.deepEqual(st.remote, { enabled: true, url: 'https://media-hjemme.skjold-lab.com', hostname: 'media-hjemme.skjold-lab.com', status: 'connected', lastError: null });
+  assert.deepEqual(st.remote, { available: true, enabled: true, url: 'https://media-hjemme.skjold-lab.com', hostname: 'media-hjemme.skjold-lab.com', status: 'connected', lastError: null });
   const rec = JSON.parse(fs.readFileSync(fakeLog, 'utf8'));
   assert.deepEqual(rec.argv, ['tunnel', '--no-autoupdate', 'run']);
   assert.equal(rec.token, s.cloudTunnelToken);
@@ -258,10 +287,11 @@ test('heartbeat: PUT with Basic auth and the A1 body; 401 marks the link invalid
   assert.equal((await req('POST', '/api/cloud/sync')).body.lastError, null);
 });
 
-test('pairing from settings: happy path re-uses server_id and links the admin', async () => {
+test('pairing from settings: happy path replaces the credentials (new server at hjem) and links the admin', async () => {
   const before = settings.getSettings().cloudServerId;
   hjem.scenario = 'approve';
   hjem.pendingPolls = 1;
+  const savedAccount = hjem.account;
   hjem.account = { sub: 'usr_sebastian', email: 'sebastian@example.no', name: 'Sebastian Kristo', picture: 'http://insecure.example/a.png' };
   const start = await req('POST', '/api/cloud/pair/start');
   assert.equal(start.status, 200, start.raw);
@@ -274,6 +304,11 @@ test('pairing from settings: happy path re-uses server_id and links the admin', 
   assert.equal(st.paired, true);
   assert.equal(st.account.email, 'sebastian@example.no');
   assert.ok(st.pairedAt && st.serverId);
+  hjem.account = savedAccount;
+  // re-pairing creates a new server at hjem: the old entry is retired
+  assert.notEqual(st.serverId, before);
+  await waitFor(() => hjem.deletes.includes(before));
+  hjem.deletes.length = 0;
   // the setup pairing id is not valid on the admin endpoint and vice versa
   assert.equal((await req('GET', `/api/setup/cloud/${start.body.pairingId}`, undefined, null)).status, 404);
 });
@@ -304,6 +339,30 @@ test('pairing: denied, expired and slow_down', async () => {
   assert.equal(pairing._pairingInterval(start.body.pairingId), 150, 'interval grows by slowDownMs');
   r = await waitStatus(`/api/cloud/pair/${start.body.pairingId}`);
   assert.equal(r.body.status, 'approved');
+});
+
+test('hjem without D (no remote) and with oidc: null degrades gracefully', async () => {
+  hjem.scenario = 'approve';
+  hjem.remoteOnPoll = false;
+  hjem.oidcNull = true;
+  let start = await req('POST', '/api/cloud/pair/start');
+  let r = await waitStatus(`/api/cloud/pair/${start.body.pairingId}`);
+  assert.equal(r.body.status, 'approved');
+  assert.match(r.body.message, /ingen innloggingsklient/);
+  let st = (await req('GET', '/api/cloud/status')).body;
+  assert.equal(st.paired, true);
+  assert.deepEqual(st.remote, { available: false, enabled: false, url: null, hostname: null, status: 'disabled', lastError: null });
+  assert.equal(settings.getSettings().skjoldIdClientId, '', 'the old auto-filled client belonged to the old server');
+  assert.equal(tunnel.tunnelStatus().status, 'disabled');
+  // back to a full pairing for the following tests
+  hjem.remoteOnPoll = true;
+  hjem.oidcNull = false;
+  start = await req('POST', '/api/cloud/pair/start');
+  r = await waitStatus(`/api/cloud/pair/${start.body.pairingId}`);
+  assert.equal(r.body.status, 'approved');
+  st = (await req('GET', '/api/cloud/status')).body;
+  assert.equal(st.remote.available, true);
+  assert.match(settings.getSettings().skjoldIdClientId, /^skjold_/);
 });
 
 test('pairing: non-admins are refused, cancel stops polling', async () => {
@@ -361,13 +420,137 @@ test('token exchange (B3): ok / wrong aud / old iat / bad signature / not linked
   settings.updateSettings({ skjoldIdAutoCreateUsers: false });
 });
 
+test('owner profile from the pairing account; member sync is skipped silently while hjem has no /members (404)', async () => {
+  const me = await waitFor(async () => {
+    const r = await req('GET', '/api/me');
+    return r.body.avatarUrl && r.body;
+  });
+  assert.equal(me.displayName, 'Sebastian Kristo');
+  assert.match(me.avatarUrl, /^\/api\/users\/[^/]+\/avatar\?v=/);
+  hjem.members = null;
+  const calls = hjem.memberCalls;
+  const r = await req('POST', '/api/cloud/members/sync');
+  assert.equal(r.status, 200, r.raw);
+  assert.equal(r.body.result.skipped, 'unsupported');
+  assert.equal(r.body.error, null);
+  assert.equal(hjem.memberCalls, calls + 1);
+});
+
+test('members (F): create, update, disable on removal, re-enable; avatars cached and served with ETag', async () => {
+  const owner = { sub: 'usr_sebastian', name: 'Sebastian Kristo', email: 'sebastian@example.no', picture: `${pics}/ok-owner.png`, role: 'owner', added_at: '2026-11-29T10:00:00Z' };
+  const kari = { sub: 'usr_kari', name: 'Kari Nordmann', email: 'kari.n@example.no', picture: `${pics}/ok-kari.png`, role: 'member', added_at: '2026-11-29T11:00:00Z' };
+  const ola = { sub: 'usr_ola', name: 'Ola', email: 'ola@example.no', picture: `${pics}/big.png`, role: 'member', added_at: '2026-11-29T12:00:00Z' };
+  hjem.members = [owner, kari, ola];
+  let r = await req('POST', '/api/cloud/members/sync');
+  assert.equal(r.status, 200, r.raw);
+  assert.equal(r.body.result.created.length, 2);
+  assert.match(r.body.error, /2 MB/, 'a too large picture is reported, not fatal');
+  const view = (await req('GET', '/api/cloud/members')).body;
+  assert.ok(view.syncedAt);
+  const byName = Object.fromEntries(view.members.map((m: any) => [m.sub, m]));
+  assert.equal(byName.usr_sebastian.role, 'owner');
+  assert.equal(byName.usr_sebastian.isAdmin, true);
+  assert.equal(byName.usr_kari.username, 'kari.n');
+  assert.ok(byName.usr_kari.avatarUrl);
+  assert.equal(byName.usr_ola.avatarUrl, null);
+  assert.equal(byName.usr_ola.active, true);
+
+  const users = (await req('GET', '/api/users')).body;
+  const k = users.find((u: any) => u.username === 'kari.n');
+  assert.equal(k.source, 'skjold');
+  assert.equal(k.hasPassword, false);
+  assert.equal(k.displayName, 'Kari Nordmann');
+  assert.equal(k.skjoldLinked, true);
+  assert.equal(users.find((u: any) => u.username === 'vanlig').skjoldLinked, false);
+  // the user auto-created by token exchange earlier is not shared with this server → disabled
+  assert.equal(users.find((u: any) => u.username === 'kari').active, false);
+
+  // avatar: public, JPEG 256 px, ETag / 304, not re-fetched within 24 h
+  const av = await app.inject({ method: 'GET', url: k.avatarUrl });
+  assert.equal(av.statusCode, 200);
+  assert.equal(av.headers['content-type'], 'image/jpeg');
+  assert.ok(av.headers.etag);
+  assert.equal((await app.inject({ method: 'GET', url: k.avatarUrl, headers: { 'if-none-match': String(av.headers.etag) } })).statusCode, 304);
+  const hits = picHits.filter((h) => h === '/ok-kari.png').length;
+  await req('POST', '/api/cloud/members/sync');
+  assert.equal(picHits.filter((h) => h === '/ok-kari.png').length, hits);
+
+  // update name + picture URL
+  hjem.members = [owner, { ...kari, name: 'Kari N.', picture: `${pics}/ok-kari2.png` }, ola];
+  r = await req('POST', '/api/cloud/members/sync');
+  assert.ok(r.body.result.updated.includes(k.id));
+  const k2 = (await req('GET', '/api/users')).body.find((u: any) => u.id === k.id);
+  assert.equal(k2.displayName, 'Kari N.');
+  assert.ok(picHits.includes('/ok-kari2.png'));
+
+  // removal → disabled (not deleted), tokens revoked, sign-in refused
+  const { issueToken } = await import('../src/auth.js');
+  const olaId = byName.usr_ola.userId;
+  const olaToken = issueToken(olaId, 'TV', 'tvos');
+  hjem.members = [owner, kari];
+  r = await req('POST', '/api/cloud/members/sync');
+  assert.deepEqual(r.body.result.disabled, [olaId]);
+  assert.equal((await req('GET', '/api/me', undefined, olaToken)).status, 401);
+  assert.ok(db.get('SELECT id FROM users WHERE id = ?', olaId), 'user is kept');
+  const olaView = (await req('GET', '/api/cloud/members')).body.members.find((m: any) => m.sub === 'usr_ola');
+  assert.equal(olaView.active, false);
+  const denied = await req('POST', '/api/auth/skjold/token-exchange', { id_token: hjem.sign({ sub: 'usr_ola' }) }, null);
+  assert.equal(denied.status, 403);
+  assert.match(denied.body.error, /deaktivert/);
+
+  // added again → re-enabled
+  hjem.members = [owner, kari, ola];
+  r = await req('POST', '/api/cloud/members/sync');
+  assert.deepEqual(r.body.result.reactivated, [olaId]);
+
+  // shared a moment ago: token exchange syncs members once before answering not_linked
+  hjem.members = [owner, kari, ola, { sub: 'usr_per', name: 'Per', email: 'per@example.no', picture: null, role: 'member' }];
+  const per = await req('POST', '/api/auth/skjold/token-exchange', { id_token: hjem.sign({ sub: 'usr_per', name: 'Per Hansen' }), deviceType: 'ios' }, null);
+  assert.equal(per.status, 200, per.raw);
+  assert.equal(per.body.user.username, 'per');
+  await waitFor(async () => (await req('GET', '/api/users')).body.find((u: any) => u.username === 'per').displayName === 'Per Hansen');
+});
+
+test('avatars: https only, image/* only, max 2 MB; own upload (raw + multipart)', async () => {
+  const { downloadPicture } = await import('../src/avatars.js');
+  await assert.rejects(downloadPicture('http://127.0.0.1:9/x.png'), /https/);
+  await assert.rejects(downloadPicture(`${pics}/to-http`), /https|fetch failed/);
+  await assert.rejects(downloadPicture(`${pics}/big-declared.png`), /2 MB/);
+  await assert.rejects(downloadPicture(`${pics}/big.png`), /2 MB/);
+  await assert.rejects(downloadPicture(`${pics}/page.html`), /ikke et bilde/);
+  assert.ok((await downloadPicture(`${pics}/ok.png`)).equals(PNG));
+
+  const raw = await app.inject({ method: 'PUT', url: '/api/me/avatar', payload: PNG, headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'image/png' } });
+  assert.equal(raw.statusCode, 200, raw.body);
+  const url1 = JSON.parse(raw.body).avatarUrl;
+  assert.ok(url1);
+  const boundary = 'xyzBOUNDARY';
+  const multipart = Buffer.concat([
+    Buffer.from(`--${boundary}\r\nContent-Disposition: form-data; name="avatar"; filename="me.png"\r\nContent-Type: image/png\r\n\r\n`),
+    PNG,
+    Buffer.from(`\r\n--${boundary}--\r\n`),
+  ]);
+  const mp = await app.inject({ method: 'PUT', url: '/api/me/avatar', payload: multipart, headers: { authorization: `Bearer ${adminToken}`, 'content-type': `multipart/form-data; boundary=${boundary}` } });
+  assert.equal(mp.statusCode, 200, mp.body);
+  const bad = await app.inject({ method: 'PUT', url: '/api/me/avatar', payload: Buffer.from('ikke et bilde'), headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'image/png' } });
+  assert.equal(bad.statusCode, 415);
+  const big = await app.inject({ method: 'PUT', url: '/api/me/avatar', payload: Buffer.alloc(3 * 1024 * 1024), headers: { authorization: `Bearer ${adminToken}`, 'content-type': 'image/png' } });
+  assert.equal(big.statusCode, 413);
+  // an uploaded avatar is not overwritten by the Skjold picture
+  const n = picHits.length;
+  await req('POST', '/api/cloud/members/sync');
+  assert.equal(picHits.filter((h, i) => i >= n && h === '/ok-owner.png').length, 0);
+  assert.equal((await req('DELETE', '/api/me/avatar')).status, 200);
+  assert.equal((await req('GET', '/api/me')).body.avatarUrl, null);
+});
+
 test('unpair: A4 DELETE, then credentials, the auto-filled Skjold-ID client and the Skjold domain are cleared', async () => {
   const id = settings.getSettings().cloudServerId;
   const pid = JSON.parse(fs.readFileSync(fakeLog, 'utf8')).pid;
   const r = await req('DELETE', '/api/cloud');
   assert.equal(r.status, 200, r.raw);
   assert.equal(r.body.warning, undefined);
-  assert.deepEqual(hjem.deletes, [id]);
+  assert.ok(hjem.deletes.includes(id));
   const s = settings.getSettings();
   assert.equal(s.cloudServerId, '');
   assert.equal(s.cloudServerSecret, '');
