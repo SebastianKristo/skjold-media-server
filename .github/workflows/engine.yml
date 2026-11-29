@@ -7,9 +7,9 @@ name: Medie-motor (Jellyfin) e2e
 on:
   push:
     branches: [main, 'claude/**']
-    paths: ['server/**', 'Dockerfile', '.github/workflows/engine.yml']
+    paths: ['server/**', 'Dockerfile', '.github/workflows/engine.yml', '.github/workflows/docker.yml']
   pull_request:
-    paths: ['server/**', 'Dockerfile', '.github/workflows/engine.yml']
+    paths: ['server/**', 'Dockerfile', '.github/workflows/engine.yml', '.github/workflows/docker.yml']
   workflow_dispatch:
 
 permissions:
