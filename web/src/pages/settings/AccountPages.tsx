@@ -717,7 +717,10 @@ function ProfileDrawer({ row, onClose, onSaved }: { row: UserRow | null; onClose
 function MyProfile() {
   const { user, refreshUser } = useAuth();
   const notify = useToast();
-  const list = usePoll(() => profilesApi.list(), 0);
+  // The household list is only available on a device shared with the household.
+  const { device } = useProfiles();
+  const shared = !!device?.householdDevice;
+  const list = usePoll(() => (shared ? profilesApi.list() : Promise.resolve([] as Profile[])), 0, [shared]);
   const [pinOpen, setPinOpen] = useState(false);
   const [pin, setPin] = useState('');
   if (!user) return null;

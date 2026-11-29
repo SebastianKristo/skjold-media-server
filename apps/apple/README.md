@@ -5,9 +5,9 @@ Native SwiftUI-klient for Skjold på **iPhone, iPad, Mac og Apple TV**. Én fell
 
 | Target | Plattform | Minimum | Bundle id |
 |---|---|---|---|
-| `SkjoldiOS` | iPhone + iPad | iOS/iPadOS 17 | `no.skjold.app` |
-| `SkjoldTV` | Apple TV | tvOS 17 | `no.skjold.tv` |
-| `SkjoldMac` | Mac (native, ikke Catalyst) | macOS 14 | `no.skjold.mac` |
+| `SkjoldiOS` | iPhone + iPad | iOS/iPadOS 17 | `no.kristo.skjold.media.app` |
+| `SkjoldTV` | Apple TV | tvOS 17 | `no.kristo.skjold.media.app` (samme som iOS – universelt kjøp) |
+| `SkjoldMac` | Mac (native, ikke Catalyst) | macOS 14 | `no.kristo.skjold.media.mac` |
 
 Liquid Glass (`glassEffect`, `GlassEffectContainer`, `.buttonStyle(.glass/.glassProminent)`) brukes på
 iOS/macOS/tvOS 26 når prosjektet bygges med Xcode 26 (`#if compiler(>=6.2)` + `#available`); ellers faller
@@ -47,8 +47,10 @@ open Skjold.xcodeproj
   * iPhone/iPad: velg skjemaet `SkjoldiOS` og en simulator eller enhet.
   * Apple TV: skjemaet `SkjoldTV` og en Apple TV-simulator / enhet.
   * Mac: skjemaet `SkjoldMac` → *My Mac*.
-* **Ikoner:** prosjektet har ingen asset-katalog ennå. Legg til `Shared/Assets.xcassets` med `AppIcon`
-  (og *App Icon & Top Shelf Image* for tvOS) før distribusjon.
+* **Ikoner:** `Resources/Assets.xcassets/AppIcon` (iOS 1024 + macOS-størrelser) og
+  `Resources/TVAssets.xcassets/App Icon & Top Shelf Image` (lagdelt tvOS-ikon med parallakse + Top Shelf, bare i
+  `SkjoldTV`). Alt lages fra Skjold-merket med `python3 tools/make_icons.py` (Pillow + numpy), som også sjekker mål,
+  alfa og `Contents.json`. Endre skriptet, ikke PNG-ene.
 * Serveren nås over `http://` på LAN (`NSAllowsArbitraryLoads` + `NSAllowsLocalNetworking`).
   Første gang ber iOS om tilgang til lokalt nettverk (`NSLocalNetworkUsageDescription`).
   Bonjour-søk etter `_skjold._tcp` er valgfritt – adressen kan alltid skrives inn manuelt
