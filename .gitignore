@@ -1,0 +1,22 @@
+node_modules/
+dist/
+data/
+config/
+media/
+.env
+*.log
+.DS_Store
+
+# Apple
+apps/apple/*.xcodeproj/
+apps/apple/build/
+DerivedData/
+*.xcuserstate
+
+# Android
+apps/android/.gradle/
+apps/android/build/
+apps/android/**/build/
+apps/android/local.properties
+apps/android/.idea/
+*.iml

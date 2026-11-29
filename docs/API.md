@@ -1,0 +1,226 @@
+# Skjold API (v1)
+
+Base URL: `http(s)://<server>:7979` (or the Cloudflare hostname). All endpoints are under `/api`.
+JSON everywhere, camelCase keys. Times in **seconds** (floats) unless the name ends in `Ms`.
+Dates are ISO-8601 strings.
+
+## Auth
+
+Send `Authorization: Bearer <token>` on every request. For URLs consumed by players / `<img>` /
+`<video>` / AVPlayer / ExoPlayer, append `?token=<token>` (or `&token=`) instead – the server accepts both.
+All URLs returned by the server (`posterUrl`, `url`, ...) are **relative** paths (`/api/...`) that do
+NOT contain the token – the client prefixes the base URL and appends `token` (with `&` if the URL already has a `?`).
+Public (no token needed): `/api/system/info`, `/api/setup`, `/api/auth/login`, `/api/images/*`, `/api/hls/*`
+(the HLS session id is an unguessable capability, so AVPlayer/ExoPlayer need no headers).
+
+| Method | Path | Body | Response |
+|---|---|---|---|
+| GET | `/api/system/info` (no auth) | – | `{ name, version, setupRequired: bool, remoteUrl: string\|null, isRemote: bool /* request came via Cloudflare/internet */ }` |
+| POST | `/api/setup` (no auth, only when `setupRequired`) | `{ username, password, serverName?, tmdbApiKey? }` | `AuthResponse` |
+| POST | `/api/auth/login` (no auth) | `{ username, password, deviceName?, deviceType? }` | `AuthResponse` |
+| POST | `/api/auth/logout` | – | `{ ok: true }` |
+| GET | `/api/me` | – | `User` |
+| PATCH | `/api/me/preferences` | partial `Preferences` | `User` |
+| POST | `/api/me/password` | `{ currentPassword, newPassword }` | `{ ok: true }` |
+| GET | `/api/devices` | – | `{ id, name, type, createdAt, lastSeenAt, current }[]` |
+
+```ts
+AuthResponse = { token: string, user: User }
+User = { id: string, username: string, isAdmin: boolean, preferences: Preferences }
+Preferences = {
+  subtitleLanguage: string | null   // ISO 639-2/B e.g. "nor", "eng"; null = none
+  subtitleMode: "off" | "auto" | "always" | "forcedOnly" // auto = only if audio not in preferred audio language
+  audioLanguage: string | null      // e.g. "eng"
+  qualityWifi: QualityId            // default "original"
+  qualityCellular: QualityId        // default "720p-3"
+  autoSkipIntro: boolean            // default false (show button)
+  autoPlayNext: boolean             // default true
+  metadataLanguage: string          // e.g. "nb-NO"
+}
+```
+
+## Quality profiles (`QualityId`)
+
+| id | label | maxHeight | video kbps | audio kbps |
+|---|---|---|---|---|
+| `original` | Original | – | – | – |
+| `1080p-8` | 1080p (8 Mbps) | 1080 | 8000 | 192 |
+| `1080p-4` | 1080p (4 Mbps) | 1080 | 4000 | 160 |
+| `720p-3` | 720p (3 Mbps) | 720 | 3000 | 128 |
+| `720p-1.5` | 720p (1,5 Mbps) | 720 | 1500 | 128 |
+| `480p-1` | 480p (1 Mbps) | 480 | 1000 | 96 |
+| `360p-0.5` | 360p (0,5 Mbps) | 360 | 500 | 64 |
+
+`GET /api/qualities` returns `[{ id, label, maxHeight, videoBitrate, audioBitrate }]`.
+
+## Items
+
+```ts
+ItemType = "movie" | "show" | "season" | "episode"
+ItemSummary = {
+  id: string, type: ItemType, title: string, year: number | null,
+  posterUrl: string | null, backdropUrl: string | null, thumbUrl: string | null, // thumb = 16:9 still for episodes
+  logoUrl: string | null,
+  rating: number | null,            // 0-10 (TMDB vote average)
+  officialRating: string | null,    // "15", "PG-13" ...
+  runtime: number | null,           // seconds
+  genres: string[],
+  // episodes / seasons:
+  showId: string | null, showTitle: string | null, seasonId: string | null,
+  seasonNumber: number | null, episodeNumber: number | null,
+  // shows / seasons:
+  episodeEnd: number | null,          // multi-episode files (S01E01E02)
+  childCount: number | null, unplayedCount: number | null, // show: seasons / unplayed episodes; season: episodes / unplayed
+  premiereDate: string | null, addedAt: string,
+  overview?: string | null,           // episodes only (for episode lists)
+  userData: UserData
+}
+UserData = { played: boolean, position: number, /* seconds */ progress: number /* 0..1 */,
+             lastPlayedAt: string | null, favorite: boolean, playCount: number }
+
+ItemDetail = ItemSummary & {
+  originalTitle: string | null, overview: string | null, tagline: string | null,
+  premiereDate: string | null, studios: string[], status: string | null, // shows: "Ended", "Returning Series"
+  externalIds: { tmdb: number | null, imdb: string | null, tvdb: number | null },
+  cast: Credit[], crew: Credit[],    // crew = directors / writers / creators
+  mediaSources: MediaSource[],       // movies / episodes only
+  seasons: ItemSummary[] | null,     // shows only
+  nextUp: ItemSummary | null,        // shows: episode to play when pressing Play
+  segments: MediaSegment[],          // movies / episodes
+  lockedFields: string[],            // fields the user edited manually; not overwritten by refresh
+  trailerUrl: string | null          // YouTube URL if known
+}
+Credit = { personId: string, name: string, role: string /* character or job */, profileUrl: string | null }
+MediaSource = { id: string, path: string, container: string, size: number, duration: number, bitrate: number,
+  video: { codec: string, width: number, height: number, profile: string | null, hdr: "SDR"|"HDR10"|"HLG"|"DV", bitDepth: number } | null,
+  audioTracks: AudioTrack[], subtitleTracks: SubtitleTrack[] }
+AudioTrack = { index: number, language: string | null, title: string | null, codec: string, channels: number, default: boolean }
+SubtitleTrack = { id: string, language: string | null, title: string | null, format: string /* srt, ass, pgs, vtt ... */,
+  source: "embedded" | "external" | "downloaded" | "uploaded", forced: boolean, default: boolean,
+  textBased: boolean, offsetMs: number, edited: boolean, hearingImpaired: boolean, streamIndex: number | null,
+  url: string | null /* WebVTT url for text subs, null for image subs */ }
+MediaSegment = { id: string, type: "intro" | "recap" | "credits" | "preview", start: number, end: number,
+  source: "detected" | "manual" | "chapter" }
+```
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/home` | `{ continueWatching: ItemSummary[], nextUp: ItemSummary[], recentMovies: ItemSummary[], recentShows: ItemSummary[], featured: ItemDetail[] /* hero carousel, max 5 */, rows: { title: string, reason: "because"\|"genre"\|"favorites"\|"toprated"\|"unwatched", items: ItemSummary[] }[] }` |
+| GET | `/api/libraries` | `Library[]` – `{ id, name, type: "movies"\|"shows", paths: string[], itemCount, lastScanAt }` |
+| GET | `/api/items` | query: `libraryId, type (comma list), genre, search, sort (title\|year\|added\|rating\|played\|random), order (asc\|desc), unplayed=1, favorite=1, limit (default 100), offset` → `{ items: ItemSummary[], total: number }` |
+| GET | `/api/items/:id` | `ItemDetail` |
+| GET | `/api/items/:id/children` | show → seasons, season → episodes: `ItemSummary[]` |
+| GET | `/api/items/:id/similar` | `ItemSummary[]` (in library) |
+| GET | `/api/genres?type=movie` | `{ name: string, count: number, backdropUrl: string\|null }[]` |
+| GET | `/api/search?q=` | `{ movies: ItemSummary[], shows: ItemSummary[], episodes: ItemSummary[], people: Person[] }` |
+| GET | `/api/people/:id` | `Person & { biography, birthday, deathday, placeOfBirth, items: (ItemSummary & { role: string })[] }` |
+| POST | `/api/items/:id/played` | mark played (show/season → all episodes) → `UserData` |
+| DELETE | `/api/items/:id/played` | mark unplayed → `UserData` |
+| POST | `/api/items/:id/favorite` / DELETE | → `UserData` |
+
+`Person = { id: string, name: string, profileUrl: string | null, knownFor: string | null }`
+
+### Fixing wrong matches / editing metadata (admin)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/items/:id/identify?q=&year=` | search TMDB: `{ tmdbId, title, year, overview, posterUrl /* absolute TMDB url */, type }[]` |
+| POST | `/api/items/:id/identify` | `{ tmdbId }` → re-match and refresh, returns `ItemDetail` |
+| POST | `/api/items/:id/refresh` | refetch metadata → `ItemDetail` |
+| PATCH | `/api/items/:id` | `{ title?, sortTitle?, year?, overview?, tagline?, genres?, officialRating? }` – edited fields become locked → `ItemDetail` |
+| POST | `/api/items/:id/unlock` | `{ fields: string[] }` |
+
+## Playback
+
+`POST /api/items/:id/playback` body:
+```ts
+{ mediaSourceId?: string, quality?: QualityId /* default original */, startPosition?: number,
+  audioIndex?: number, subtitleId?: string | null, burnSubtitles?: boolean,
+  device: DeviceProfile }
+DeviceProfile = { name: string, /* "web" | "ios" | "tvos" | "macos" | "android" | "androidtv" */
+  containers: string[],   // direct-play containers e.g. ["mp4","mov","m4v"] (+"mkv","webm" on android)
+  videoCodecs: string[],  // "h264","hevc","av1","vp9"
+  audioCodecs: string[],  // "aac","mp3","ac3","eac3","opus","flac"
+  maxHeight?: number, supportsHdr?: boolean }
+```
+Response:
+```ts
+PlaybackInfo = { sessionId: string, method: "direct" | "remux" | "transcode",
+  url: string,          // direct: /api/stream/:sourceId ; else HLS master /api/hls/:sessionId/master.m3u8
+  isHls: boolean, duration: number, startPosition: number,
+  mediaSourceId: string, quality: QualityId,
+  audioTracks: AudioTrack[], subtitleTracks: SubtitleTrack[],
+  selectedAudioIndex: number | null, selectedSubtitleId: string | null,
+  subtitleBurnedIn: boolean,      // image subtitle burned into the video – don't render it client side
+  segments: MediaSegment[],
+  nextEpisode: ItemSummary | null,
+  transcodeReasons: string[],     // human readable (Norwegian), e.g. "lydkodek dts støttes ikke"
+  trickplayUrl: string | null }  // reserved
+```
+* HLS playlists are VOD with full duration, seeking works anywhere (server restarts the encoder at the requested segment).
+* Changing audio track / quality / burned-in subtitles = call `/playback` again with `startPosition` = current time.
+* Text subtitles are always delivered as side-loaded WebVTT (`SubtitleTrack.url`) – never burned unless image-based.
+* `DELETE /api/hls/:sessionId` when the player closes (server also reaps idle sessions after 60 s).
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/stream/:sourceId` | raw file, supports HTTP Range. `?download=1` sets Content-Disposition |
+| GET | `/api/hls/:sessionId/master.m3u8` / `index.m3u8` / `seg-:n.ts` | |
+| POST | `/api/playback/progress` | `{ itemId, sessionId?, position: number, paused: boolean, event?: "start"\|"progress"\|"stop" }` – every ~10 s and on pause/stop. Position ≥ 90 % (or inside credits segment) marks played. |
+
+## Media segments (intro / credits)
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/items/:id/segments` | `MediaSegment[]` |
+| PUT | `/api/items/:id/segments` | `{ segments: { type, start, end }[] }` replaces manual segments (admin) |
+| POST | `/api/items/:id/detect-segments` | show / season / episode; queues detection → `{ taskId }` |
+
+Detection: audio fingerprints (Chromaprint) of the first 25 % (max 10 min) and last 6 min of every
+episode in a season are compared pairwise; the longest shared region is the intro / credits.
+Chapter names ("Intro", "Opening", "Credits", "End Credits") are also used.
+
+## Subtitles
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/subtitles/:id.vtt` | WebVTT with offset applied. `?offsetMs=` overrides stored offset |
+| GET | `/api/subtitles/:id.srt` | SRT export (for offline use) |
+| GET | `/api/subtitles/:id/cues` | `{ cues: { index, start, end, text }[] }` |
+| PUT | `/api/subtitles/:id/cues` | `{ cues: [...] }` saves an edited copy (original kept) |
+| PATCH | `/api/subtitles/:id` | `{ offsetMs?, language?, title?, forced? }` |
+| DELETE | `/api/subtitles/:id` | only downloaded/uploaded; or `?revert=1` removes edits |
+| GET | `/api/items/:id/subtitles/search?language=nor,eng` | online providers: `{ provider, id, language, release, downloads, rating, hearingImpaired, fileName }[]` |
+| POST | `/api/items/:id/subtitles/download` | `{ provider, id }` → `SubtitleTrack` |
+| POST | `/api/items/:id/subtitles` | upload: `{ fileName, language, content /* srt/vtt/ass text */ }` → `SubtitleTrack` |
+
+## Offline downloads
+
+| Method | Path | Notes |
+|---|---|---|
+| POST | `/api/downloads` | `{ itemId, quality: QualityId, audioIndex? }` → `DownloadJob`. `original` = no conversion. Item may be season/show → one job per episode (`DownloadJob[]`) |
+| GET | `/api/downloads` | jobs of current user |
+| GET | `/api/downloads/:id` | `DownloadJob = { id, itemId, quality, status: "queued"\|"processing"\|"ready"\|"failed", progress: 0..1, size: number\|null, fileUrl: string\|null, item: ItemSummary, subtitles: SubtitleTrack[] }` |
+| GET | `/api/downloads/:id/file` | MP4 (H.264/AAC, faststart), Range supported |
+| DELETE | `/api/downloads/:id` | |
+
+Client stores file + `.srt`/`.vtt` subtitles + item JSON + images locally, and reports progress
+with `/api/playback/progress` when back online (queue offline progress events).
+
+## Images
+
+`GET /api/images/items/:id/:kind?w=` with kind `poster | backdrop | logo | thumb` and
+`GET /api/images/people/:id?w=`. Cached on the server. `w` is a width hint (e.g. 300, 780, 1280).
+
+## Admin
+
+| Method | Path | |
+|---|---|---|
+| POST | `/api/libraries` | `{ name, type, paths }` |
+| PATCH/DELETE | `/api/libraries/:id` | |
+| POST | `/api/libraries/:id/scan` | `?full=1` re-probes everything |
+| GET | `/api/fs?path=` | browse server folders `{ path, parent, dirs: string[] }` |
+| GET/PATCH | `/api/settings` | `{ serverName, tmdbApiKey, openSubtitlesApiKey, openSubtitlesUsername, openSubtitlesPassword, metadataLanguage, remoteUrl, hwAccel: "none"\|"vaapi"\|"qsv"\|"nvenc"\|"videotoolbox", transcodeThreads, segmentDetection: bool }` (secrets returned masked) |
+| GET/POST/DELETE | `/api/users`, `/api/users/:id` | `{ username, password, isAdmin }` |
+| GET | `/api/tasks` | `{ id, type, title, progress, status, startedAt }[]` running/recent background tasks |
+| GET | `/api/sessions` | active playback sessions |

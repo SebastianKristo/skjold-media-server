@@ -1,0 +1,123 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import Fastify from 'fastify';
+import fastifyStatic from '@fastify/static';
+import { config } from './config.js';
+import { all, get, run } from './db.js';
+import { userFromToken, tokenFromRequest } from './auth.js';
+import { HttpError, newId, now } from './util/misc.js';
+import authRoutes from './routes/auth.js';
+import libraryRoutes from './routes/library.js';
+import playbackRoutes from './routes/playback.js';
+import subtitleRoutes from './routes/subtitles.js';
+import downloadRoutes from './routes/downloads.js';
+import adminRoutes from './routes/admin.js';
+import { startReaper } from './playback/hls.js';
+import { resumeDownloads } from './downloads.js';
+import { scanLibraryTask, watchLibraries } from './library/scanner.js';
+
+const PUBLIC = [/^\/api\/system\/info$/, /^\/api\/setup$/, /^\/api\/auth\/login$/, /^\/api\/hls\//, /^\/api\/images\//];
+
+const app = Fastify({
+  logger: { level: process.env.LOG_LEVEL ?? 'info', transport: undefined },
+  trustProxy: true, // behind Cloudflare Tunnel / reverse proxies
+  bodyLimit: 2 * 1024 * 1024,
+  disableRequestLogging: true,
+});
+
+// CORS – bearer tokens (no cookies), so a permissive policy is safe and lets clients on other origins work.
+app.addHook('onRequest', async (req, reply) => {
+  reply.header('Access-Control-Allow-Origin', '*');
+  reply.header('Access-Control-Allow-Headers', 'Authorization, Content-Type, Range, X-Skjold-Token');
+  reply.header('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
+  reply.header('Access-Control-Expose-Headers', 'Content-Range, Content-Length, Accept-Ranges');
+  if (req.method === 'OPTIONS') return reply.code(204).send();
+});
+
+// API responses are per-user: never let Cloudflare or other proxies cache them unless a route says otherwise.
+app.addHook('onSend', async (req, reply, payload) => {
+  if (req.url.startsWith('/api/') && !reply.hasHeader('Cache-Control')) reply.header('Cache-Control', 'private, no-store');
+  return payload;
+});
+
+app.decorateRequest('user', null as any);
+app.addHook('onRequest', async (req) => {
+  const url = req.url.split('?')[0]!;
+  if (!url.startsWith('/api/')) return;
+  if (PUBLIC.some((r) => r.test(url))) {
+    const u = userFromToken(tokenFromRequest(req));
+    if (u) req.user = u;
+    return;
+  }
+  const user = userFromToken(tokenFromRequest(req));
+  if (!user) throw new HttpError(401, 'Ikke innlogget');
+  req.user = user;
+});
+
+app.setErrorHandler((err: any, req, reply) => {
+  const status = err instanceof HttpError ? err.statusCode : err.statusCode ?? 500;
+  if (status >= 500) req.log.error(err);
+  reply.code(status).send({ error: err.message ?? 'Serverfeil' });
+});
+
+await app.register(authRoutes);
+await app.register(libraryRoutes);
+await app.register(playbackRoutes);
+await app.register(subtitleRoutes);
+await app.register(downloadRoutes);
+await app.register(adminRoutes);
+
+app.get('/api/health', async () => ({ ok: true }));
+
+// Web client
+if (fs.existsSync(path.join(config.webDir, 'index.html'))) {
+  await app.register(fastifyStatic, { root: config.webDir, wildcard: false, index: ['index.html'], maxAge: '1h' });
+  app.setNotFoundHandler((req, reply) => {
+    if (req.url.startsWith('/api/')) return reply.code(404).send({ error: 'Ikke funnet' });
+    // assets with hashes are long-cacheable; everything else is the SPA entry
+    const file = path.join(config.webDir, decodeURIComponent(req.url.split('?')[0]!));
+    if (file.startsWith(config.webDir) && fs.existsSync(file) && fs.statSync(file).isFile()) return reply.sendFile(path.relative(config.webDir, file));
+    reply.header('Cache-Control', 'no-cache');
+    return reply.sendFile('index.html');
+  });
+} else {
+  app.log.warn(`Webklient ikke funnet i ${config.webDir} – kjør "npm run build" i web/`);
+  app.get('/', async (_req, reply) => reply.type('text/html').send('<h1>Skjold</h1><p>Webklienten er ikke bygget. Kjør <code>npm run build</code> i <code>web/</code>.</p>'));
+}
+
+// Initial libraries from env, e.g. SKJOLD_LIBRARIES="movies:Filmer:/media/movies;shows:Serier:/media/tv"
+if (config.initialLibraries && !get('SELECT id FROM libraries LIMIT 1')) {
+  for (const spec of config.initialLibraries.split(';').filter(Boolean)) {
+    const [type, name, ...rest] = spec.split(':');
+    const p = rest.join(':');
+    if ((type === 'movies' || type === 'shows') && name && p && fs.existsSync(p)) {
+      run('INSERT INTO libraries (id, name, type, paths, created_at) VALUES (?, ?, ?, ?, ?)', newId(), name, type, JSON.stringify([path.resolve(p)]), now());
+      app.log.info(`Opprettet bibliotek ${name} (${p})`);
+    }
+  }
+}
+
+startReaper();
+resumeDownloads();
+let stopWatch = config.watchFs ? watchLibraries() : () => {};
+
+// Periodic rescans
+const libs = () => all<{ id: string }>('SELECT id FROM libraries');
+setTimeout(() => libs().forEach((l) => scanLibraryTask(l.id)), 5_000).unref();
+if (config.scanIntervalHours > 0) {
+  setInterval(() => {
+    libs().forEach((l) => scanLibraryTask(l.id));
+    stopWatch();
+    stopWatch = config.watchFs ? watchLibraries() : () => {};
+  }, config.scanIntervalHours * 3600_000).unref();
+}
+
+await app.listen({ port: config.port, host: config.host });
+app.log.info(`Skjold ${config.version} kjører på http://${config.host}:${config.port} (data: ${config.dataDir})`);
+
+for (const sig of ['SIGINT', 'SIGTERM'] as const) {
+  process.on(sig, async () => {
+    await app.close();
+    process.exit(0);
+  });
+}

@@ -1,0 +1,43 @@
+# Skjold media server + Cloudflare Tunnel for access outside home.
+#   1. cp .env.example .env   and fill in values
+#   2. docker compose up -d                       (local only)
+#      docker compose --profile remote up -d      (with Cloudflare Tunnel)
+services:
+  skjold:
+    build: .
+    image: skjold:latest
+    container_name: skjold
+    restart: unless-stopped
+    ports:
+      - "7979:7979"
+    environment:
+      TZ: ${TZ:-Europe/Oslo}
+      TMDB_API_KEY: ${TMDB_API_KEY:-}
+      OPENSUBTITLES_API_KEY: ${OPENSUBTITLES_API_KEY:-}
+      SKJOLD_REMOTE_URL: ${SKJOLD_REMOTE_URL:-}
+      SKJOLD_HWACCEL: ${SKJOLD_HWACCEL:-none}
+      # Created on first start if no libraries exist yet:
+      SKJOLD_LIBRARIES: "movies:Filmer:/media/movies;shows:Serier:/media/tv"
+    volumes:
+      - ./config:/config
+      - ${MOVIES_DIR:-./media/movies}:/media/movies:ro
+      - ${TV_DIR:-./media/tv}:/media/tv:ro
+    # Hardware transcoding (Intel/AMD VAAPI or QSV): uncomment and set SKJOLD_HWACCEL=vaapi
+    # devices:
+    #   - /dev/dri:/dev/dri
+    # NVIDIA: install nvidia-container-toolkit, set SKJOLD_HWACCEL=nvenc and uncomment
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices: [{ driver: nvidia, count: 1, capabilities: [gpu, video, compute, utility] }]
+
+  cloudflared:
+    image: cloudflare/cloudflared:latest
+    container_name: skjold-tunnel
+    restart: unless-stopped
+    profiles: ["remote"]
+    command: tunnel --no-autoupdate run
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:?Sett CLOUDFLARE_TUNNEL_TOKEN i .env}
+    depends_on:
+      - skjold

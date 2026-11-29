@@ -1,0 +1,186 @@
+import type { AudioInfo, VideoInfo } from '../library/probe.js';
+import { getSettings } from '../settings.js';
+
+export interface Quality {
+  id: string;
+  label: string;
+  maxHeight: number | null;
+  videoBitrate: number | null; // kbps
+  audioBitrate: number | null; // kbps
+}
+
+export const QUALITIES: Quality[] = [
+  { id: 'original', label: 'Original', maxHeight: null, videoBitrate: null, audioBitrate: null },
+  { id: '1080p-8', label: '1080p (8 Mbps)', maxHeight: 1080, videoBitrate: 8000, audioBitrate: 192 },
+  { id: '1080p-4', label: '1080p (4 Mbps)', maxHeight: 1080, videoBitrate: 4000, audioBitrate: 160 },
+  { id: '720p-3', label: '720p (3 Mbps)', maxHeight: 720, videoBitrate: 3000, audioBitrate: 128 },
+  { id: '720p-1.5', label: '720p (1,5 Mbps)', maxHeight: 720, videoBitrate: 1500, audioBitrate: 128 },
+  { id: '480p-1', label: '480p (1 Mbps)', maxHeight: 480, videoBitrate: 1000, audioBitrate: 96 },
+  { id: '360p-0.5', label: '360p (0,5 Mbps)', maxHeight: 360, videoBitrate: 500, audioBitrate: 64 },
+];
+
+export const qualityById = (id: string | undefined) => QUALITIES.find((q) => q.id === id) ?? QUALITIES[0]!;
+
+export interface DeviceProfile {
+  name: string;
+  containers: string[];
+  videoCodecs: string[];
+  audioCodecs: string[];
+  maxHeight?: number;
+  supportsHdr?: boolean;
+}
+
+export const DEFAULT_PROFILE: DeviceProfile = {
+  name: 'generic',
+  containers: ['mp4', 'm4v', 'mov'],
+  videoCodecs: ['h264'],
+  audioCodecs: ['aac', 'mp3'],
+};
+
+/** Audio codecs that can be stream-copied into MPEG-TS HLS segments. */
+const HLS_TS_AUDIO = new Set(['aac', 'mp3', 'ac3', 'eac3']);
+
+export interface EncodePlan {
+  method: 'direct' | 'remux' | 'transcode';
+  videoCopy: boolean;
+  audioCopy: boolean;
+  audioIndex: number; // relative audio stream index
+  targetHeight: number | null;
+  videoBitrate: number | null;
+  audioBitrate: number;
+  audioChannels: number;
+  tonemap: boolean;
+  burnSubStream: number | null; // absolute stream index of image sub to burn in
+  segmentType: 'ts' | 'fmp4';
+  reason: string[];
+}
+
+export function plan(opts: {
+  container: string;
+  bitrate: number;
+  video: VideoInfo | null;
+  audio: AudioInfo[];
+  device: DeviceProfile;
+  quality: Quality;
+  audioIndex: number | null;
+  burnSubStream: number | null;
+}): EncodePlan {
+  const { video, device, quality } = opts;
+  const reason: string[] = [];
+  const audioIndex = opts.audioIndex ?? Math.max(0, opts.audio.findIndex((a) => a.default));
+  const a = opts.audio[audioIndex] ?? opts.audio[0];
+  const vCodecs = device.videoCodecs.map((c) => c.toLowerCase());
+  const aCodecs = device.audioCodecs.map((c) => c.toLowerCase());
+  const containers = device.containers.map((c) => c.toLowerCase());
+
+  const maxH = Math.min(quality.maxHeight ?? Infinity, device.maxHeight ?? Infinity);
+  const tooTall = !!video && video.height > maxH + 8;
+  const bitrateLimit = quality.videoBitrate ? (quality.videoBitrate + (quality.audioBitrate ?? 0)) * 1000 : Infinity;
+  const tooFat = opts.bitrate > bitrateLimit * 1.15;
+  const hdrProblem = !!video && video.hdr !== 'SDR' && !device.supportsHdr;
+  const videoOk = !!video && vCodecs.includes(video.codec) && !tooTall && !tooFat && !hdrProblem && opts.burnSubStream === null
+    && !(video.codec === 'h264' && video.bitDepth > 8 && device.name !== 'android' && device.name !== 'androidtv');
+  if (video && !vCodecs.includes(video.codec)) reason.push(`videokodek ${video.codec} støttes ikke`);
+  if (tooTall) reason.push(`oppløsning over ${maxH}p`);
+  if (tooFat) reason.push('bitrate over valgt kvalitet');
+  if (hdrProblem) reason.push('HDR → SDR');
+  if (opts.burnSubStream !== null) reason.push('brenner inn undertekst');
+
+  const audioOk = !a || aCodecs.includes(a.codec);
+  if (a && !audioOk) reason.push(`lydkodek ${a.codec} støttes ikke`);
+  const containerOk = containers.includes(opts.container);
+  if (!containerOk) reason.push(`container ${opts.container} støttes ikke`);
+  const defaultAudio = !a || a.audioIndex === Math.max(0, opts.audio.findIndex((x) => x.default)) || opts.audio.length === 1;
+  if (!defaultAudio) reason.push('annet lydspor valgt');
+
+  const audioBitrate = quality.audioBitrate ?? 192;
+  const base = {
+    audioIndex,
+    targetHeight: null as number | null,
+    videoBitrate: null as number | null,
+    audioBitrate,
+    audioChannels: 2,
+    tonemap: false,
+    burnSubStream: opts.burnSubStream,
+    reason,
+  };
+
+  if (videoOk && audioOk && containerOk && defaultAudio) {
+    return { ...base, method: 'direct', videoCopy: true, audioCopy: true, segmentType: 'ts' };
+  }
+  if (videoOk) {
+    const audioCopy = !!a && audioOk && HLS_TS_AUDIO.has(a.codec) && quality.id === 'original';
+    const segmentType = video!.codec === 'h264' ? 'ts' : 'fmp4';
+    return { ...base, method: 'remux', videoCopy: true, audioCopy, segmentType, audioChannels: Math.min(a?.channels ?? 2, audioCopy ? 8 : 6) };
+  }
+  // Full transcode to H.264
+  const srcH = video?.height ?? 720;
+  const targetHeight = Math.min(srcH, Number.isFinite(maxH) ? maxH : srcH);
+  let videoBitrate = quality.videoBitrate;
+  if (!videoBitrate) {
+    // "Original" but incompatible – pick a generous bitrate for the source resolution
+    videoBitrate = targetHeight >= 2000 ? 20000 : targetHeight >= 1000 ? 10000 : targetHeight >= 700 ? 5000 : 2500;
+  }
+  return {
+    ...base,
+    method: 'transcode',
+    videoCopy: false,
+    audioCopy: false,
+    targetHeight,
+    videoBitrate,
+    tonemap: hdrProblem,
+    segmentType: 'ts',
+    audioChannels: 2,
+  };
+}
+
+/** Builds the video encoder part of an ffmpeg command line according to the hw accel setting. */
+export function videoEncoderArgs(p: EncodePlan, opts: { forceKeyframesAt?: number; segmentLength?: number }): { pre: string[]; filters: string[]; enc: string[] } {
+  const s = getSettings();
+  const pre: string[] = [];
+  const filters: string[] = [];
+  const enc: string[] = [];
+  const kbps = p.videoBitrate ?? 5000;
+  const scale = p.targetHeight ? `scale=-2:${p.targetHeight}` : null;
+  if (p.tonemap) {
+    filters.push('zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', 'tonemap=tonemap=hable:desat=0', 'zscale=t=bt709:m=bt709:r=tv', 'format=yuv420p');
+  }
+  const kf = opts.segmentLength
+    ? ['-force_key_frames:0', `expr:gte(t,n_forced*${opts.segmentLength})`]
+    : [];
+  switch (s.hwAccel) {
+    case 'nvenc':
+      if (scale) filters.push(scale);
+      filters.push('format=yuv420p');
+      enc.push('-c:v', 'h264_nvenc', '-preset', 'p4', '-rc', 'vbr');
+      break;
+    case 'qsv':
+      if (scale) filters.push(scale);
+      filters.push('format=nv12');
+      enc.push('-c:v', 'h264_qsv', '-preset', 'veryfast');
+      break;
+    case 'vaapi':
+      pre.push('-vaapi_device', s.vaapiDevice);
+      if (scale) filters.push(scale);
+      filters.push('format=nv12', 'hwupload');
+      enc.push('-c:v', 'h264_vaapi');
+      break;
+    case 'videotoolbox':
+      if (scale) filters.push(scale);
+      filters.push('format=yuv420p');
+      enc.push('-c:v', 'h264_videotoolbox', '-realtime', '1');
+      break;
+    default:
+      if (scale) filters.push(scale);
+      filters.push('format=yuv420p');
+      enc.push('-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high', '-level:v', '4.1', '-crf', '21');
+      if (s.transcodeThreads > 0) enc.push('-threads', String(s.transcodeThreads));
+  }
+  enc.push('-b:v', `${kbps}k`, '-maxrate', `${Math.round(kbps * 1.4)}k`, '-bufsize', `${kbps * 2}k`, ...kf);
+  return { pre, filters, enc };
+}
+
+export function audioEncoderArgs(p: EncodePlan): string[] {
+  if (p.audioCopy) return ['-c:a', 'copy'];
+  return ['-c:a', 'aac', '-b:a', `${p.audioBitrate}k`, '-ac', String(p.audioChannels)];
+}

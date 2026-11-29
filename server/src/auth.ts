@@ -1,0 +1,135 @@
+import crypto from 'node:crypto';
+import type { FastifyRequest } from 'fastify';
+import { get, run, json } from './db.js';
+import { HttpError, newId, now } from './util/misc.js';
+
+export interface Preferences {
+  subtitleLanguage: string | null;
+  subtitleMode: 'off' | 'auto' | 'always' | 'forcedOnly';
+  audioLanguage: string | null;
+  qualityWifi: string;
+  qualityCellular: string;
+  autoSkipIntro: boolean;
+  autoPlayNext: boolean;
+  metadataLanguage: string;
+}
+
+export const defaultPreferences: Preferences = {
+  subtitleLanguage: 'nor',
+  subtitleMode: 'auto',
+  audioLanguage: null,
+  qualityWifi: 'original',
+  qualityCellular: '720p-3',
+  autoSkipIntro: false,
+  autoPlayNext: true,
+  metadataLanguage: 'nb-NO',
+};
+
+export interface UserRow {
+  id: string;
+  username: string;
+  password_hash: string;
+  is_admin: number;
+  preferences: string;
+}
+
+export interface AuthUser {
+  id: string;
+  username: string;
+  isAdmin: boolean;
+  preferences: Preferences;
+  token: string;
+}
+
+const SCRYPT = { N: 16384, r: 8, p: 1 };
+
+export function hashPassword(password: string): string {
+  const salt = crypto.randomBytes(16);
+  const hash = crypto.scryptSync(password, salt, 64, SCRYPT);
+  return ['scrypt', salt.toString('base64'), hash.toString('base64')].join(':');
+}
+
+export function verifyPassword(password: string, stored: string): boolean {
+  const [alg, saltB64, hashB64] = stored.split(':');
+  if (alg !== 'scrypt' || !saltB64 || !hashB64) return false;
+  const expected = Buffer.from(hashB64, 'base64');
+  const actual = crypto.scryptSync(password, Buffer.from(saltB64, 'base64'), expected.length, SCRYPT);
+  return crypto.timingSafeEqual(expected, actual);
+}
+
+export function createUser(username: string, password: string, isAdmin: boolean) {
+  if (!username?.trim() || !password || password.length < 4)
+    throw new HttpError(400, 'Brukernavn og passord (minst 4 tegn) kreves');
+  if (get('SELECT id FROM users WHERE username = ?', username.trim())) throw new HttpError(409, 'Brukernavnet er tatt');
+  const id = newId();
+  run(
+    'INSERT INTO users (id, username, password_hash, is_admin, preferences, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+    id,
+    username.trim(),
+    hashPassword(password),
+    isAdmin ? 1 : 0,
+    JSON.stringify(defaultPreferences),
+    now(),
+  );
+  return id;
+}
+
+export function issueToken(userId: string, deviceName?: string, deviceType?: string) {
+  const token = crypto.randomBytes(32).toString('base64url');
+  run(
+    'INSERT INTO tokens (token, user_id, device_name, device_type, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
+    token,
+    userId,
+    deviceName ?? null,
+    deviceType ?? null,
+    now(),
+    now(),
+  );
+  return token;
+}
+
+export function publicUser(row: UserRow) {
+  return {
+    id: row.id,
+    username: row.username,
+    isAdmin: !!row.is_admin,
+    preferences: { ...defaultPreferences, ...json<Partial<Preferences>>(row.preferences, {}) },
+  };
+}
+
+const touchCache = new Map<string, number>();
+
+export function userFromToken(token: string | undefined): AuthUser | null {
+  if (!token) return null;
+  const row = get<UserRow & { token: string }>(
+    'SELECT u.*, t.token FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token = ?',
+    token,
+  );
+  if (!row) return null;
+  const last = touchCache.get(token) ?? 0;
+  if (Date.now() - last > 60_000) {
+    touchCache.set(token, Date.now());
+    run('UPDATE tokens SET last_seen_at = ? WHERE token = ?', now(), token);
+  }
+  return { ...publicUser(row), token };
+}
+
+export function tokenFromRequest(req: FastifyRequest): string | undefined {
+  const h = req.headers.authorization;
+  if (h?.startsWith('Bearer ')) return h.slice(7).trim();
+  const q = (req.query as Record<string, string> | undefined)?.token;
+  if (q) return q;
+  const xt = req.headers['x-skjold-token'];
+  if (typeof xt === 'string') return xt;
+  return undefined;
+}
+
+declare module 'fastify' {
+  interface FastifyRequest {
+    user: AuthUser;
+  }
+}
+
+export function requireAdmin(req: FastifyRequest) {
+  if (!req.user?.isAdmin) throw new HttpError(403, 'Krever administrator');
+}
