@@ -154,7 +154,7 @@ struct QualityProfile: Codable, Hashable, Sendable, Identifiable {
     }
 
     static func label(for id: String, in list: [QualityProfile] = defaults) -> String {
-        list.first { $0.id == id }?.label ?? defaults.first { $0.id == id }?.label ?? id
+        list.first(where: { $0.id == id })?.label ?? defaults.first(where: { $0.id == id })?.label ?? id
     }
 }
 

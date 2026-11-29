@@ -43,7 +43,7 @@ struct HomeView: View {
         }
         #endif
         .task(id: model.libraryVersion) { await load() }
-        .refreshable { await load() }
+        .skjoldRefreshable { await load() }
     }
 
     private func load() async {
@@ -171,7 +171,7 @@ struct HeroCarousel: View {
     }
 
     private var currentIndex: Int {
-        items.firstIndex { $0.id == currentId } ?? 0
+        items.firstIndex(where: { $0.id == currentId }) ?? 0
     }
 
     private func step(_ delta: Int) {

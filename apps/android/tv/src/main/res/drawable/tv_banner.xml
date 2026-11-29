@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 320x180 dp launcher banner: dark gradient-free card with amber shield and "SKJOLD" bars. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <path
+        android:fillColor="#FF0B0B0F"
+        android:pathData="M0,0h320v180h-320z" />
+    <path
+        android:fillColor="#FF1C1C20"
+        android:pathData="M0,120h320v60h-320z" />
+    <!-- shield -->
+    <path
+        android:fillColor="#FFFFB340"
+        android:pathData="M90,36L58,47v24c0,21 13.7,39.8 32,43c18.3,-3.2 32,-22 32,-43V47L90,36z" />
+    <path
+        android:fillColor="#FF0B0B0F"
+        android:pathData="M82,62L104,76L82,90z" />
+    <!-- wordmark: S K J O L D drawn with simple strokes -->
+    <path
+        android:strokeColor="#FFFFFFFF"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M164,62h-14v12h14v12h-14 M174,62v24 M188,62l-12,12l12,12 M204,62v19c0,5 -8,5 -8,0 M214,62h12v24h-12z M236,62v24h12 M258,62h6c8,0 8,24 0,24h-6z" />
+</vector>

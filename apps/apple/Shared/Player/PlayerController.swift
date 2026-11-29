@@ -1,0 +1,723 @@
+import Foundation
+import AVFoundation
+import CoreMedia
+import Observation
+
+/// Platform-independent playback logic around AVPlayer:
+/// POST /playback with a device profile, resume, intro/recap skip, credits → next episode countdown,
+/// side-loaded WebVTT subtitles rendered by our own overlay (with offset), audio/quality switching
+/// (re-requests playback at the current position), progress reports every 10 s + pause/stop,
+/// offline playback of downloaded files.
+@MainActor
+@Observable
+final class PlayerController {
+    // MARK: Observable state
+
+    private(set) var title = ""
+    private(set) var subtitleLine: String?
+    private(set) var isLoading = true
+    private(set) var errorMessage: String?
+    private(set) var statusMessage: String?
+    private(set) var isPaused = true
+    private(set) var isOffline = false
+    private(set) var info: PlaybackInfo?
+    private(set) var audioTracks: [AudioTrack] = []
+    private(set) var subtitleTracks: [SubtitleTrack] = []
+    private(set) var selectedAudioIndex: Int?
+    private(set) var selectedSubtitle: SubtitleTrack?
+    private(set) var quality: String
+    private(set) var subtitleOffset: Double = 0
+    private(set) var currentSubtitleText: String?
+    private(set) var activeSkipSegment: MediaSegment?
+    /// Set while inside the credits and a next episode exists.
+    private(set) var nextEpisode: ItemSummary?
+    /// Seconds until autoplay of `nextEpisode` (nil = no autoplay).
+    private(set) var nextCountdown: Int?
+
+    // MARK: Hooks for the platform UI
+
+    /// Called (main actor) whenever skip / next / track state changes – used to rebuild
+    /// AVPlayerViewController contextual actions and transport bar menus.
+    @ObservationIgnored var onStateChange: (() -> Void)?
+    /// The player should close (finished and nothing to autoplay).
+    @ObservationIgnored var onRequestDismiss: (() -> Void)?
+
+    // MARK: Internals
+
+    let model: AppModel
+    let player = AVPlayer()
+    private let request: PlayRequest
+    @ObservationIgnored private(set) var itemId: String
+    @ObservationIgnored private var detail: ItemDetail?
+    @ObservationIgnored private var summary: ItemSummary?
+    #if !os(tvOS)
+    @ObservationIgnored private var offlineEntry: OfflineEntry?
+    #endif
+    @ObservationIgnored private var segments: [MediaSegment] = []
+    @ObservationIgnored private var cues: [SubtitleCue] = []
+    @ObservationIgnored private var duration: Double = 0
+    @ObservationIgnored private(set) var currentTime: Double = 0
+    @ObservationIgnored private var pendingSeek: Double?
+    @ObservationIgnored private var timeObserver: Any?
+    @ObservationIgnored private var statusObservation: NSKeyValueObservation?
+    @ObservationIgnored private var rateObservation: NSKeyValueObservation?
+    @ObservationIgnored private var endObserver: NSObjectProtocol?
+    @ObservationIgnored private var loadTask: Task<Void, Never>?
+    @ObservationIgnored private var subtitleTask: Task<Void, Never>?
+    @ObservationIgnored private var lastReport = Date.distantPast
+    @ObservationIgnored private var lastTick = Date()
+    @ObservationIgnored private var hasReportedStart = false
+    @ObservationIgnored private var autoSkipped: Set<String> = []
+    @ObservationIgnored private var countdownRemaining: Double?
+    @ObservationIgnored private var autoplayCancelled = false
+    @ObservationIgnored private var nextCandidate: ItemSummary?
+    @ObservationIgnored private var stopped = false
+    @ObservationIgnored private var lastSignature = ""
+    @ObservationIgnored private var started = false
+
+    init(model: AppModel, request: PlayRequest) {
+        self.model = model
+        self.request = request
+        self.itemId = request.itemId
+        self.quality = model.preferredQuality
+    }
+
+    // MARK: Lifecycle
+
+    func start() {
+        guard !started else { return }
+        started = true
+        loadTask = Task { [weak self] in
+            guard let self else { return }
+            await self.begin(itemId: self.request.itemId, startPosition: self.request.startPosition)
+        }
+    }
+
+    /// Stops playback, reports the final position and releases the server session.
+    func stop() {
+        guard !stopped else { return }
+        report(event: "stop", paused: true)
+        stopped = true
+        loadTask?.cancel()
+        subtitleTask?.cancel()
+        stopRemoteSession()
+        removeItemObservers()
+        if let timeObserver { player.removeTimeObserver(timeObserver) }
+        timeObserver = nil
+        rateObservation?.invalidate()
+        rateObservation = nil
+        player.pause()
+        player.replaceCurrentItem(with: nil)
+    }
+
+    private func resetPerItemState() {
+        subtitleTask?.cancel()
+        cues = []
+        currentSubtitleText = nil
+        selectedSubtitle = nil
+        subtitleOffset = 0
+        activeSkipSegment = nil
+        nextEpisode = nil
+        nextCountdown = nil
+        countdownRemaining = nil
+        autoplayCancelled = false
+        autoSkipped = []
+        hasReportedStart = false
+        nextCandidate = nil
+        segments = []
+        duration = 0
+        currentTime = 0
+        errorMessage = nil
+        info = nil
+        detail = nil
+        summary = nil
+        #if !os(tvOS)
+        offlineEntry = nil
+        #endif
+        isOffline = false
+    }
+
+    private func begin(itemId: String, startPosition: Double?) async {
+        resetPerItemState()
+        self.itemId = itemId
+        isLoading = true
+        notifyIfChanged()
+
+        #if !os(tvOS)
+        if let entry = model.downloads.completedEntry(forItem: itemId), let file = entry.localFileURL {
+            startOffline(entry: entry, file: file, startPosition: startPosition)
+            return
+        }
+        #endif
+
+        do {
+            let detail = try await model.api.item(itemId)
+            guard !Task.isCancelled else { return }
+            self.detail = detail
+            self.summary = detail.summary
+            applyTitles(detail.summary)
+            let source = detail.mediaSources.first
+            selectedAudioIndex = Self.chooseAudio(source?.audioTracks ?? [], preferences: model.preferences)
+            quality = model.preferredQuality
+            let start = startPosition ?? (detail.userData.isResumable ? detail.userData.position : 0)
+            let playback = try await requestPlayback(start: start, burnSubtitleId: nil, mediaSourceId: source?.id)
+            guard !Task.isCancelled else { return }
+            apply(playback, startAt: start, initialSelection: true)
+        } catch is CancellationError {
+        } catch {
+            isLoading = false
+            errorMessage = error.localizedDescription
+            notifyIfChanged()
+        }
+    }
+
+    private func requestPlayback(start: Double, burnSubtitleId: String?, mediaSourceId: String?) async throws -> PlaybackInfo {
+        let body = PlaybackRequest(mediaSourceId: mediaSourceId, quality: quality, startPosition: start,
+                                   audioIndex: selectedAudioIndex, subtitleId: burnSubtitleId,
+                                   burnSubtitles: burnSubtitleId != nil, device: DeviceProfile.current())
+        return try await model.api.playback(itemId, body)
+    }
+
+    private func apply(_ playback: PlaybackInfo, startAt start: Double, initialSelection: Bool) {
+        info = playback
+        let source = detail?.mediaSources.first
+        duration = playback.duration > 0 ? playback.duration : (source?.duration ?? 0)
+        segments = playback.segments.isEmpty ? (detail?.segments ?? []) : playback.segments
+        audioTracks = playback.audioTracks.isEmpty ? (source?.audioTracks ?? []) : playback.audioTracks
+        subtitleTracks = playback.subtitleTracks.isEmpty ? (source?.subtitleTracks ?? []) : playback.subtitleTracks
+        if let selected = playback.selectedAudioIndex { selectedAudioIndex = selected }
+        quality = playback.quality
+        nextCandidate = playback.nextEpisode
+
+        guard let url = model.api.mediaURL(playback.url) else {
+            errorMessage = APIError.invalidURL.localizedDescription
+            isLoading = false
+            notifyIfChanged()
+            return
+        }
+        replaceItem(url: url, start: start)
+
+        if playback.subtitleBurnedIn, let burnedId = playback.selectedSubtitleId {
+            // Image subtitle burned into the video by the server – nothing to render.
+            selectedSubtitle = subtitleTracks.first { $0.id == burnedId }
+            cues = []
+            currentSubtitleText = nil
+        } else if initialSelection {
+            let audioLanguage = audioTracks.first(where: { $0.index == selectedAudioIndex })?.language
+                ?? audioTracks.first(where: { $0.default })?.language
+            let serverPick = playback.selectedSubtitleId.flatMap { id in subtitleTracks.first { $0.id == id && $0.textBased } }
+            if let pick = serverPick ?? Self.chooseSubtitle(subtitleTracks, preferences: model.preferences, audioLanguage: audioLanguage) {
+                selectSubtitle(pick)
+            }
+        }
+        notifyIfChanged()
+    }
+
+    #if !os(tvOS)
+    private func startOffline(entry: OfflineEntry, file: URL, startPosition: Double?) {
+        isOffline = true
+        offlineEntry = entry
+        detail = entry.detail
+        let item = entry.detail?.summary ?? entry.item
+        summary = item
+        applyTitles(item)
+        let start = startPosition ?? (item.userData.isResumable ? item.userData.position : 0)
+        duration = entry.detail?.mediaSources.first?.duration ?? item.runtime ?? 0
+        segments = entry.detail?.segments ?? []
+        audioTracks = []
+        subtitleTracks = entry.subtitles.map(\.track)
+        nextCandidate = model.downloads.nextOfflineEpisode(after: item)?.item
+        replaceItem(url: file, start: start)
+        let audioLanguage = entry.detail?.mediaSources.first?.audioTracks.first?.language
+        if let pick = Self.chooseSubtitle(subtitleTracks, preferences: model.preferences, audioLanguage: audioLanguage) {
+            selectSubtitle(pick)
+        }
+        notifyIfChanged()
+    }
+    #endif
+
+    private func applyTitles(_ item: ItemSummary) {
+        if item.type == .episode {
+            title = item.showTitle ?? item.title
+            let code = Format.episodeCode(season: item.seasonNumber, episode: item.episodeNumber)
+            subtitleLine = [code, item.title].compactMap { $0 }.joined(separator: " · ")
+        } else {
+            title = item.title
+            subtitleLine = item.year.map(String.init)
+        }
+    }
+
+    // MARK: AVPlayer item
+
+    private func replaceItem(url: URL, start: Double) {
+        removeItemObservers()
+        let item = AVPlayerItem(asset: AVURLAsset(url: url))
+        #if os(iOS) || os(tvOS)
+        item.externalMetadata = makeExternalMetadata()
+        loadArtwork(into: item)
+        #endif
+        pendingSeek = start > 1 ? start : nil
+
+        statusObservation = item.observe(\.status, options: [.new]) { [weak self] _, _ in
+            Task { @MainActor in self?.itemStatusChanged() }
+        }
+        endObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification,
+                                                             object: item, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.itemDidEnd()
+            }
+        }
+        player.replaceCurrentItem(with: item)
+
+        if timeObserver == nil {
+            let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
+            timeObserver = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+                let seconds = time.seconds
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.tick(seconds)
+                }
+            }
+        }
+        if rateObservation == nil {
+            rateObservation = player.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+                let paused = player.timeControlStatus == .paused
+                Task { @MainActor in self?.playbackStateChanged(paused: paused) }
+            }
+        }
+        if pendingSeek == nil { player.play() }
+    }
+
+    private func removeItemObservers() {
+        statusObservation?.invalidate()
+        statusObservation = nil
+        if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
+        endObserver = nil
+    }
+
+    private func itemStatusChanged() {
+        guard let item = player.currentItem, !stopped else { return }
+        switch item.status {
+        case .readyToPlay:
+            isLoading = false
+            if duration <= 0, item.duration.seconds.isFinite { duration = item.duration.seconds }
+            if let seekTarget = pendingSeek {
+                pendingSeek = nil
+                player.seek(to: CMTime(seconds: seekTarget, preferredTimescale: 600),
+                            toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+                    Task { @MainActor in self?.player.play() }
+                }
+            }
+            notifyIfChanged()
+        case .failed:
+            isLoading = false
+            errorMessage = item.error?.localizedDescription ?? "Avspillingen feilet."
+            notifyIfChanged()
+        default:
+            break
+        }
+    }
+
+    private func playbackStateChanged(paused: Bool) {
+        guard !stopped, paused != isPaused else { return }
+        isPaused = paused
+        if paused {
+            report(event: "progress", paused: true)
+        } else if !hasReportedStart {
+            hasReportedStart = true
+            report(event: "start", paused: false)
+        }
+        notifyIfChanged()
+    }
+
+    private func itemDidEnd() {
+        report(event: "stop", paused: true)
+        if nextCandidate != nil, model.preferences.autoPlayNext, !autoplayCancelled {
+            playNextEpisode()
+        } else if nextCandidate == nil {
+            onRequestDismiss?()
+        }
+    }
+
+    // MARK: Periodic tick
+
+    private func tick(_ time: Double) {
+        guard time.isFinite, !stopped else { return }
+        let now = Date()
+        let delta = now.timeIntervalSince(lastTick)
+        lastTick = now
+        currentTime = time
+
+        if !cues.isEmpty {
+            updateSubtitleText()
+        }
+        updateSkipSegment(time)
+        updateNextEpisode(time, elapsed: isPaused ? 0 : min(delta, 1))
+
+        if !isPaused, now.timeIntervalSince(lastReport) >= 10 {
+            report(event: "progress", paused: false)
+        }
+        notifyIfChanged()
+    }
+
+    private func updateSubtitleText() {
+        let text = WebVTTParser.text(at: currentTime - subtitleOffset, in: cues)
+        if text != currentSubtitleText { currentSubtitleText = text }
+    }
+
+    private func updateSkipSegment(_ time: Double) {
+        let segment = segments.first { ($0.type == .intro || $0.type == .recap) && time >= $0.start && time < $0.end - 0.5 }
+        if let segment, model.preferences.autoSkipIntro, !autoSkipped.contains(segment.id) {
+            autoSkipped.insert(segment.id)
+            seek(to: segment.end)
+            flash(segment.type == .intro ? "Intro hoppet over" : "Sammendrag hoppet over")
+            if activeSkipSegment != nil { activeSkipSegment = nil }
+            return
+        }
+        if segment?.id != activeSkipSegment?.id { activeSkipSegment = segment }
+    }
+
+    private func updateNextEpisode(_ time: Double, elapsed: Double) {
+        guard let next = nextCandidate, duration > 0 else {
+            clearNextOffer()
+            return
+        }
+        let credits = segments.filter { $0.type == .credits }.max { $0.start < $1.start }
+        let creditsStart = credits?.start ?? max(duration - 30, duration * 0.96)
+        guard time >= creditsStart else {
+            clearNextOffer()
+            autoplayCancelled = false
+            return
+        }
+        if nextEpisode == nil {
+            nextEpisode = next
+            if model.preferences.autoPlayNext, !autoplayCancelled { countdownRemaining = 10 }
+        }
+        if var remaining = countdownRemaining {
+            remaining -= elapsed
+            countdownRemaining = remaining
+            let shown = max(0, Int(remaining.rounded(.up)))
+            if nextCountdown != shown { nextCountdown = shown }
+            if remaining <= 0 { playNextEpisode() }
+        }
+    }
+
+    private func clearNextOffer() {
+        if nextEpisode != nil { nextEpisode = nil }
+        if nextCountdown != nil { nextCountdown = nil }
+        countdownRemaining = nil
+    }
+
+    // MARK: User actions
+
+    var skipTitle: String {
+        activeSkipSegment?.type == .recap ? "Hopp over sammendrag" : "Hopp over intro"
+    }
+
+    var nextEpisodeTitle: String {
+        if let nextCountdown { return "Neste episode (\(nextCountdown))" }
+        return "Neste episode"
+    }
+
+    func skipActiveSegment() {
+        guard let segment = activeSkipSegment else { return }
+        autoSkipped.insert(segment.id)
+        seek(to: segment.end)
+        activeSkipSegment = nil
+        notifyIfChanged()
+    }
+
+    func seek(to seconds: Double) {
+        player.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 600),
+                    toleranceBefore: .zero, toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600))
+    }
+
+    func cancelAutoplay() {
+        autoplayCancelled = true
+        countdownRemaining = nil
+        nextCountdown = nil
+        notifyIfChanged()
+    }
+
+    func playNextEpisode() {
+        guard let next = nextCandidate else { return }
+        report(event: "stop", paused: true)
+        stopRemoteSession()
+        loadTask?.cancel()
+        clearNextOffer()
+        loadTask = Task { [weak self] in
+            await self?.begin(itemId: next.id, startPosition: nil)
+        }
+    }
+
+    func togglePlayPause() {
+        if player.timeControlStatus == .paused { player.play() } else { player.pause() }
+    }
+
+    func selectAudio(_ index: Int) {
+        guard !isOffline, index != selectedAudioIndex else { return }
+        selectedAudioIndex = index
+        reloadPlayback()
+    }
+
+    func selectQuality(_ id: String) {
+        guard !isOffline, id != quality else { return }
+        quality = id
+        reloadPlayback()
+    }
+
+    func selectSubtitle(_ track: SubtitleTrack?) {
+        subtitleTask?.cancel()
+        cues = []
+        currentSubtitleText = nil
+        subtitleOffset = 0
+        let wasBurned = info?.subtitleBurnedIn == true
+
+        guard let track else {
+            selectedSubtitle = nil
+            if wasBurned { reloadPlayback() }
+            notifyIfChanged()
+            return
+        }
+        selectedSubtitle = track
+        if !track.textBased {
+            // Image subtitles (PGS / VobSub) must be burned in by the server.
+            if !isOffline { reloadPlayback() }
+            notifyIfChanged()
+            return
+        }
+        if wasBurned { reloadPlayback() }
+        subtitleTask = Task { [weak self] in
+            await self?.loadCues(for: track)
+        }
+        notifyIfChanged()
+    }
+
+    private func loadCues(for track: SubtitleTrack) async {
+        var text: String?
+        #if !os(tvOS)
+        if let entry = offlineEntry, let local = entry.subtitles.first(where: { $0.track.id == track.id }) {
+            text = try? String(contentsOf: entry.directory.appendingPathComponent(local.fileName), encoding: .utf8)
+        }
+        #endif
+        if text == nil, !isOffline {
+            let path = track.url ?? "/api/subtitles/\(APIClient.pathComponent(track.id)).vtt"
+            text = try? await model.api.text(path)
+        }
+        guard !Task.isCancelled, selectedSubtitle?.id == track.id else { return }
+        if let text {
+            cues = WebVTTParser.parse(text)
+            updateSubtitleText()
+        } else {
+            flash("Kunne ikke laste undertekstene")
+        }
+    }
+
+    func adjustSubtitleOffset(by delta: Double) {
+        subtitleOffset = ((subtitleOffset + delta) * 10).rounded() / 10
+        updateSubtitleText()
+        notifyIfChanged()
+    }
+
+    func resetSubtitleOffset() {
+        subtitleOffset = 0
+        updateSubtitleText()
+        notifyIfChanged()
+    }
+
+    /// Persists the local offset on the server (PATCH /api/subtitles/:id) and reloads the VTT.
+    func saveSubtitleOffset() {
+        guard let track = selectedSubtitle, !isOffline, subtitleOffset != 0 else { return }
+        let newOffsetMs = Int((track.offsetMs + subtitleOffset * 1000).rounded())
+        let api = model.api
+        Task {
+            do {
+                try await api.setSubtitleOffset(track.id, offsetMs: newOffsetMs)
+                var updated = track
+                updated.offsetMs = Double(newOffsetMs)
+                if let index = subtitleTracks.firstIndex(where: { $0.id == track.id }) { subtitleTracks[index] = updated }
+                selectSubtitle(updated)
+                flash("Forskyvningen er lagret")
+            } catch {
+                flash(error.localizedDescription)
+            }
+        }
+    }
+
+    /// Downloads a subtitle found online and selects it.
+    func downloadSubtitle(_ result: SubtitleSearchResult) async throws {
+        let track = try await model.api.downloadSubtitle(itemId, result: result)
+        subtitleTracks.removeAll { $0.id == track.id }
+        subtitleTracks.append(track)
+        selectSubtitle(track)
+    }
+
+    func searchSubtitles(languages: [String]) async throws -> [SubtitleSearchResult] {
+        try await model.api.searchSubtitles(itemId, languages: languages)
+    }
+
+    /// Re-requests playback at the current position (audio / quality / burned-in subtitle changes).
+    private func reloadPlayback() {
+        guard !isOffline, !stopped else { return }
+        let position = currentTime
+        let burn = selectedSubtitle.flatMap { $0.textBased ? nil : $0.id }
+        let mediaSourceId = info?.mediaSourceId ?? detail?.mediaSources.first?.id
+        stopRemoteSession()
+        isLoading = true
+        notifyIfChanged()
+        loadTask?.cancel()
+        loadTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let playback = try await self.requestPlayback(start: position, burnSubtitleId: burn, mediaSourceId: mediaSourceId)
+                guard !Task.isCancelled else { return }
+                self.apply(playback, startAt: position, initialSelection: false)
+            } catch is CancellationError {
+            } catch {
+                self.isLoading = false
+                self.errorMessage = error.localizedDescription
+                self.notifyIfChanged()
+            }
+        }
+    }
+
+    private func stopRemoteSession() {
+        guard let info, info.isHls, !info.sessionId.isEmpty, !isOffline else { return }
+        let api = model.api
+        let sessionId = info.sessionId
+        Task { try? await api.stopHLS(sessionId) }
+    }
+
+    // MARK: Progress
+
+    private func report(event: String?, paused: Bool) {
+        guard !stopped, summary != nil, currentTime > 0 else { return }
+        lastReport = Date()
+        let report = ProgressReport(itemId: itemId, sessionId: isOffline ? nil : info?.sessionId,
+                                    position: currentTime, paused: paused, event: event)
+        model.reportProgress(report)
+    }
+
+    // MARK: Helpers
+
+    private func flash(_ message: String) {
+        statusMessage = message
+        notifyIfChanged()
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, self.statusMessage == message else { return }
+            self.statusMessage = nil
+        }
+    }
+
+    /// Changes relevant to the UIKit controls (contextual actions / menus).
+    private var controlsSignature: String {
+        [
+            activeSkipSegment?.id ?? "-",
+            nextEpisode?.id ?? "-",
+            nextCountdown.map(String.init) ?? "-",
+            isPaused ? "p" : "r",
+            isLoading ? "l" : "-",
+            selectedSubtitle?.id ?? "-",
+            selectedAudioIndex.map(String.init) ?? "-",
+            quality,
+            String(subtitleOffset),
+            String(subtitleTracks.count),
+            String(audioTracks.count),
+            isOffline ? "o" : "-",
+        ].joined(separator: "|")
+    }
+
+    private func notifyIfChanged() {
+        let signature = controlsSignature
+        guard signature != lastSignature else { return }
+        lastSignature = signature
+        onStateChange?()
+    }
+
+    #if os(iOS) || os(tvOS)
+    private func makeExternalMetadata() -> [AVMetadataItem] {
+        var items: [AVMetadataItem] = []
+        func add(_ identifier: AVMetadataIdentifier, _ value: String?) {
+            guard let value, !value.isEmpty else { return }
+            let item = AVMutableMetadataItem()
+            item.identifier = identifier
+            item.value = value as NSString
+            item.extendedLanguageTag = "und"
+            items.append(item)
+        }
+        add(.commonIdentifierTitle, title)
+        add(.iTunesMetadataTrackSubTitle, subtitleLine)
+        add(.commonIdentifierDescription, summary?.overview)
+        add(.iTunesMetadataContentRating, summary?.officialRating)
+        return items
+    }
+
+    private func loadArtwork(into item: AVPlayerItem) {
+        let path = summary?.type == .episode ? (summary?.thumbUrl ?? summary?.posterUrl) : summary?.posterUrl
+        var localURL: URL?
+        #if !os(tvOS)
+        localURL = offlineEntry?.localImageURL(summary?.type == .episode ? "thumb" : "poster")
+        #endif
+        guard let url = localURL ?? model.api.imageURL(path, width: ImageWidth.poster) else { return }
+        Task { [weak item] in
+            let data: Data?
+            if url.isFileURL {
+                data = try? Data(contentsOf: url)
+            } else {
+                data = await ImagePipeline.shared.data(for: url)
+            }
+            guard let data, let item else { return }
+            let artwork = AVMutableMetadataItem()
+            artwork.identifier = .commonIdentifierArtwork
+            artwork.value = data as NSData
+            artwork.dataType = kCMMetadataBaseDataType_JPEG as String
+            artwork.extendedLanguageTag = "und"
+            item.externalMetadata.append(artwork)
+        }
+    }
+    #endif
+
+    // MARK: Track selection rules
+
+    nonisolated static func chooseAudio(_ tracks: [AudioTrack], preferences: Preferences) -> Int? {
+        guard !tracks.isEmpty else { return nil }
+        if let language = preferences.audioLanguage,
+           let match = tracks.first(where: { Lang.matches($0.language, language) }) {
+            return match.index
+        }
+        return (tracks.first(where: { $0.default }) ?? tracks.first)?.index
+    }
+
+    /// Applies `subtitleMode` (off / auto / always / forcedOnly). Only text tracks are auto-selected.
+    nonisolated static func chooseSubtitle(_ tracks: [SubtitleTrack], preferences: Preferences, audioLanguage: String?) -> SubtitleTrack? {
+        let text = tracks.filter { $0.textBased }
+        guard !text.isEmpty else { return nil }
+        let subtitleLanguage = preferences.subtitleLanguage
+        let preferredAudio = preferences.audioLanguage
+        func full(_ language: String?) -> SubtitleTrack? {
+            guard let language else { return nil }
+            return text.first { Lang.matches($0.language, language) && !$0.forced }
+                ?? text.first { Lang.matches($0.language, language) }
+        }
+        func forced(_ language: String?) -> SubtitleTrack? {
+            guard let language else { return nil }
+            return text.first { $0.forced && Lang.matches($0.language, language) }
+        }
+        switch preferences.subtitleMode {
+        case .off:
+            return nil
+        case .always:
+            return full(subtitleLanguage) ?? text.first { $0.default && !$0.forced }
+        case .auto:
+            // Only when the audio is not in a language the user understands.
+            let understood = Lang.matches(audioLanguage, preferredAudio) || Lang.matches(audioLanguage, subtitleLanguage)
+                || (preferredAudio == nil && subtitleLanguage == nil)
+            if understood { return forced(audioLanguage) }
+            return full(subtitleLanguage) ?? forced(audioLanguage)
+        case .forcedOnly:
+            return forced(audioLanguage) ?? forced(subtitleLanguage)
+        }
+    }
+}

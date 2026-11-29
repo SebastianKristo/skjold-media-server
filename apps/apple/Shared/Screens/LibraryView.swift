@@ -89,7 +89,7 @@ struct LibraryView: View {
         #endif
         .task { await loadGenres() }
         .task(id: filterKey) { await reload() }
-        .refreshable { await reload() }
+        .skjoldRefreshable { await reload() }
     }
 
     private var emptyTitle: String {

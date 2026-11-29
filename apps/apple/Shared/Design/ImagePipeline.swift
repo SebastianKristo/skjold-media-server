@@ -28,15 +28,16 @@ final class ImagePipeline: @unchecked Sendable {
     private let session: URLSession
 
     init() {
-        memory.totalCostLimit = 150 * 1024 * 1024
-        memory.countLimit = 600
-        directory = AppPaths.cachesDirectory.appendingPathComponent("Images", isDirectory: true)
+        let directory = AppPaths.cachesDirectory.appendingPathComponent("Images", isDirectory: true)
         try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        self.directory = directory
         let config = URLSessionConfiguration.default
         config.urlCache = nil
         config.timeoutIntervalForRequest = 30
         config.httpMaximumConnectionsPerHost = 6
         session = URLSession(configuration: config)
+        memory.totalCostLimit = 150 * 1024 * 1024
+        memory.countLimit = 600
     }
 
     func cachedImage(for url: URL) -> PlatformImage? {

@@ -173,6 +173,16 @@ extension View {
         #endif
     }
 
+    /// Pull-to-refresh where it exists (not wired up on tvOS).
+    @ViewBuilder
+    func skjoldRefreshable(_ action: @escaping @Sendable () async -> Void) -> some View {
+        #if os(tvOS)
+        self
+        #else
+        self.refreshable(action: action)
+        #endif
+    }
+
     /// Inline navigation title on iOS, no-op elsewhere.
     @ViewBuilder
     func inlineNavigationTitle() -> some View {

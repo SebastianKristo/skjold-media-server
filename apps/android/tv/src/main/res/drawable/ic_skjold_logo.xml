@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Skjold shield with play glyph. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="96dp"
+    android:height="96dp"
+    android:viewportWidth="96"
+    android:viewportHeight="96">
+    <path
+        android:fillColor="#FFFFB340"
+        android:pathData="M48,6L14,18v26c0,22.5 14.6,42.6 34,46c19.4,-3.4 34,-23.5 34,-46V18L48,6z" />
+    <path
+        android:fillColor="#FF0B0B0F"
+        android:pathData="M40,32L64,48L40,64z" />
+</vector>

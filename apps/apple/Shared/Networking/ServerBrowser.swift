@@ -25,7 +25,8 @@ final class ServerBrowser {
         browser.browseResultsChangedHandler = { [weak self] results, _ in
             let endpoints = results.map(\.endpoint)
             MainActor.assumeIsolated {
-                self?.update(endpoints)
+                guard let self else { return }
+                self.update(endpoints)
             }
         }
         browser.stateUpdateHandler = { state in
@@ -73,11 +74,13 @@ final class ServerBrowser {
                 }
                 connection.cancel()
                 MainActor.assumeIsolated {
-                    self?.finishResolve(id: id, url: resolved)
+                    guard let self else { return }
+                    self.finishResolve(id: id, url: resolved)
                 }
             case .failed, .cancelled:
                 MainActor.assumeIsolated {
-                    self?.resolvers[id] = nil
+                    guard let self else { return }
+                    self.resolvers[id] = nil
                 }
             default:
                 break

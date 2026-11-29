@@ -22,23 +22,27 @@ enum BackgroundSessionCompletion {
 @MainActor
 @Observable
 final class DownloadManager {
-    static let sessionIdentifier = "no.skjold.downloads"
+    nonisolated static let sessionIdentifier = "no.skjold.downloads"
 
     private(set) var entries: [OfflineEntry] = []
 
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private var pollTask: Task<Void, Never>?
-    @ObservationIgnored private let delegate = DownloadSessionDelegate()
-    @ObservationIgnored private lazy var session: URLSession = {
-        let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
-        config.sessionSendsLaunchEvents = true
-        config.isDiscretionary = false
-        config.timeoutIntervalForRequest = 120
-        return URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
-    }()
+    private let delegate: DownloadSessionDelegate
+    private let session: URLSession
     @ObservationIgnored private var lastSave = Date.distantPast
 
     init() {
+        let config = URLSessionConfiguration.background(withIdentifier: Self.sessionIdentifier)
+        #if os(iOS)
+        config.sessionSendsLaunchEvents = true
+        #endif
+        config.isDiscretionary = false
+        config.timeoutIntervalForRequest = 120
+        // Creating the session with the same identifier reconnects to transfers started in earlier launches.
+        let sessionDelegate = DownloadSessionDelegate()
+        delegate = sessionDelegate
+        session = URLSession(configuration: config, delegate: sessionDelegate, delegateQueue: nil)
         if let data = try? Data(contentsOf: DownloadPaths.indexURL),
            let saved = try? JSONDecoder().decode([OfflineEntry].self, from: data) {
             entries = saved
@@ -48,7 +52,6 @@ final class DownloadManager {
 
     func attach(to model: AppModel) {
         self.model = model
-        _ = session // reconnect to the background session so pending events are delivered
     }
 
     // MARK: Queries

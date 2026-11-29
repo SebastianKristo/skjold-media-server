@@ -1,0 +1,212 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Skjold</string>
+    <string name="app_version">Skjold for Android %1$s</string>
+
+    <!-- Tabs -->
+    <string name="tab_home">Hjem</string>
+    <string name="tab_movies">Filmer</string>
+    <string name="tab_shows">Serier</string>
+    <string name="tab_search">Søk</string>
+    <string name="tab_downloads">Nedlastinger</string>
+    <string name="settings">Innstillinger</string>
+
+    <!-- Common -->
+    <string name="back">Tilbake</string>
+    <string name="close">Lukk</string>
+    <string name="cancel">Avbryt</string>
+    <string name="save">Lagre</string>
+    <string name="delete">Slett</string>
+    <string name="remove">Fjern</string>
+    <string name="retry">Prøv igjen</string>
+    <string name="reset">Nullstill</string>
+    <string name="loading">Laster …</string>
+    <string name="more">Mer</string>
+    <string name="none">Ingen</string>
+    <string name="off">Av</string>
+    <string name="search">Søk</string>
+    <string name="title">Tittel</string>
+    <string name="year">År</string>
+    <string name="start">Start</string>
+    <string name="end">Slutt</string>
+    <string name="watched">Sett</string>
+    <string name="no_results">Ingen treff</string>
+    <string name="no_results_for">Fant ingenting for «%1$s»</string>
+    <string name="go_to_downloads">Gå til nedlastinger</string>
+
+    <!-- Connect / login / setup -->
+    <string name="connect_subtitle">Koble til din egen mediaserver</string>
+    <string name="server_address">Serveradresse</string>
+    <string name="server_address_hint">192.168.1.10:7979 eller https://media.eksempel.no</string>
+    <string name="connect_help">Skriv inn IP-adressen eller domenet til Skjold-serveren. Port 7979 brukes hvis du ikke oppgir noen.</string>
+    <string name="connect">Koble til</string>
+    <string name="username">Brukernavn</string>
+    <string name="password">Passord</string>
+    <string name="log_in">Logg inn</string>
+    <string name="change_server">Bytt server</string>
+    <string name="setup_title">Velkommen til Skjold</string>
+    <string name="setup_subtitle">Opprett administratorkontoen for serveren din</string>
+    <string name="server_name">Servernavn</string>
+    <string name="admin_username">Administratorbrukernavn</string>
+    <string name="confirm_password">Bekreft passord</string>
+    <string name="tmdb_key_optional">TMDB API-nøkkel (valgfritt)</string>
+    <string name="tmdb_key_help">Brukes til å hente plakater, beskrivelser og rollelister. Kan legges inn senere i webgrensesnittet.</string>
+    <string name="create_account">Opprett konto</string>
+    <string name="password_mismatch">Passordene er ikke like</string>
+
+    <!-- Home -->
+    <string name="continue_watching">Fortsett å se</string>
+    <string name="next_up">Neste episode</string>
+    <string name="recent_movies">Nylig lagt til – Filmer</string>
+    <string name="recent_shows">Nylig lagt til – Serier</string>
+    <string name="play">Spill av</string>
+    <string name="more_info">Mer info</string>
+    <string name="library_empty_title">Biblioteket er tomt</string>
+    <string name="library_empty_message">Legg til mapper med filmer og serier i webgrensesnittet, så dukker de opp her.</string>
+
+    <!-- Library -->
+    <string name="sort">Sorter</string>
+    <string name="sort_title">Tittel (A–Å)</string>
+    <string name="sort_added">Nylig lagt til</string>
+    <string name="sort_year">Utgivelsesår</string>
+    <string name="sort_rating">Vurdering</string>
+    <string name="sort_played">Sist sett</string>
+    <string name="sort_random">Tilfeldig</string>
+    <string name="filter_unwatched">Usett</string>
+    <string name="filter_favorites">Favoritter</string>
+    <string name="all_genres">Alle sjangre</string>
+    <string name="nothing_here">Ingenting her</string>
+    <string name="nothing_here_filters">Prøv å endre filtrene.</string>
+    <string name="count_movies">%1$d filmer</string>
+    <string name="count_shows">%1$d serier</string>
+
+    <!-- Detail -->
+    <string name="play_episode">Spill av %1$s</string>
+    <string name="resume_episode">Fortsett %1$s</string>
+    <string name="resume_remaining">Fortsett · %1$s igjen</string>
+    <string name="mark_watched">Merk som sett</string>
+    <string name="mark_unwatched">Merk som usett</string>
+    <string name="favorite">Favoritt</string>
+    <string name="trailer">Trailer</string>
+    <string name="download">Last ned</string>
+    <string name="downloaded">Lastet ned</string>
+    <string name="downloading">Laster ned</string>
+    <string name="download_all">Last ned sesong</string>
+    <string name="download_quality">Velg kvalitet for nedlasting</string>
+    <string name="quality_original_hint">Originalfilen uten konvertering</string>
+    <string name="download_queued">Nedlasting startet</string>
+    <string name="download_queued_many">%1$d episoder lagt i nedlastingskøen</string>
+    <string name="delete_download">Slett nedlasting?</string>
+    <string name="delete_download_message">Filen fjernes fra enheten. Du kan laste den ned igjen senere.</string>
+    <string name="cast_and_crew">Skuespillere og team</string>
+    <string name="more_like_this">Mer som dette</string>
+    <string name="directed_by">Regi: %1$s</string>
+    <string name="information">Informasjon</string>
+    <string name="info_original_title">Originaltittel</string>
+    <string name="info_premiere">Premiere</string>
+    <string name="info_studio">Studio</string>
+    <string name="info_status">Status</string>
+    <string name="info_file">Fil</string>
+
+    <!-- Admin -->
+    <string name="fix_match">Korriger treff</string>
+    <string name="use_this_match">Bruk dette treffet</string>
+    <string name="match_updated">Treffet er oppdatert</string>
+    <string name="refresh_metadata">Oppdater metadata</string>
+    <string name="metadata_refreshed">Metadata er oppdatert</string>
+    <string name="edit_segments">Rediger intro/rulletekst</string>
+    <string name="detect_segments">Finn intro og rulletekst automatisk</string>
+    <string name="segments_detect_queued">Gjenkjenning er lagt i kø på serveren</string>
+    <string name="segments_help">Tider som mm:ss eller t:mm:ss. Manuelle tider overstyrer automatisk gjenkjenning.</string>
+    <string name="segments_saved">Tidene er lagret</string>
+    <string name="segments_invalid">Sjekk tidene – slutt må være etter start</string>
+    <string name="segment_intro">Intro</string>
+    <string name="segment_credits">Rulletekst</string>
+    <string name="segment_recap">Sammendrag</string>
+    <string name="segment_preview">Forhåndsvisning</string>
+
+    <!-- Person -->
+    <string name="born">Født %1$s</string>
+    <string name="died">Død %1$s</string>
+    <string name="in_your_library">I biblioteket ditt</string>
+
+    <!-- Search -->
+    <string name="search_hint">Filmer, serier, episoder og personer</string>
+    <string name="browse_genres">Utforsk sjangre</string>
+    <string name="section_movies">Filmer</string>
+    <string name="section_shows">Serier</string>
+    <string name="section_episodes">Episoder</string>
+    <string name="section_people">Personer</string>
+
+    <!-- Downloads -->
+    <string name="downloads_empty_title">Ingen nedlastinger</string>
+    <string name="downloads_empty_message">Trykk på nedlastingsknappen på en film eller episode for å se den uten nett.</string>
+    <string name="storage_used">Bruker %1$s · %2$d elementer</string>
+    <string name="storage">Lagring</string>
+    <string name="dl_queued">I kø</string>
+    <string name="dl_preparing">Serveren forbereder filen … %1$d %%</string>
+    <string name="dl_downloading">Laster ned %1$s av %2$s</string>
+    <string name="dl_failed">Feilet: %1$s</string>
+    <string name="dl_ready">Klar · %1$s · %2$s</string>
+    <string name="delete_all_downloads">Slett alle nedlastinger</string>
+    <string name="delete_all_downloads_message">Alle nedlastede filer fjernes fra enheten.</string>
+
+    <!-- Settings -->
+    <string name="settings_playback">Avspilling</string>
+    <string name="settings_appearance">Utseende</string>
+    <string name="settings_account">Konto</string>
+    <string name="settings_server">Server</string>
+    <string name="settings_admin">Administrasjon</string>
+    <string name="quality_wifi">Kvalitet på Wi-Fi</string>
+    <string name="quality_cellular">Kvalitet på mobildata</string>
+    <string name="subtitle_language">Undertekstspråk</string>
+    <string name="subtitle_mode">Når undertekster vises</string>
+    <string name="sub_mode_off">Aldri</string>
+    <string name="sub_mode_auto">Automatisk (når lyden er på et annet språk)</string>
+    <string name="sub_mode_always">Alltid</string>
+    <string name="sub_mode_forced">Bare tvungne</string>
+    <string name="audio_language">Lydspråk</string>
+    <string name="original_language">Originalspråk</string>
+    <string name="auto_skip_intro">Hopp over intro automatisk</string>
+    <string name="autoplay_next">Spill neste episode automatisk</string>
+    <string name="theme">Tema</string>
+    <string name="theme_dark">Mørkt</string>
+    <string name="theme_light">Lyst</string>
+    <string name="theme_system">Følg systemet</string>
+    <string name="role">Rolle</string>
+    <string name="administrator">Administrator</string>
+    <string name="log_out">Logg ut</string>
+    <string name="log_out_message">Du må logge inn igjen for å bruke Skjold på denne enheten. Nedlastinger beholdes.</string>
+    <string name="change_password">Bytt passord</string>
+    <string name="current_password">Nåværende passord</string>
+    <string name="new_password">Nytt passord</string>
+    <string name="password_changed">Passordet er endret</string>
+    <string name="devices">Enheter</string>
+    <string name="this_device">denne enheten</string>
+    <string name="no_devices">Ingen enheter</string>
+    <string name="server_version">Serverversjon</string>
+    <string name="use_remote_address">Bruk ekstern adresse (%1$s)</string>
+    <string name="admin_web_hint">Biblioteker, brukere, metadata-nøkler og ekstern tilgang administreres i webgrensesnittet.</string>
+    <string name="open_web_admin">Åpne webgrensesnittet</string>
+
+    <!-- Player -->
+    <string name="pause">Pause</string>
+    <string name="rewind_10">Spol 10 sekunder tilbake</string>
+    <string name="forward_10">Spol 10 sekunder frem</string>
+    <string name="audio_and_subtitles">Lyd og undertekster</string>
+    <string name="audio">Lyd</string>
+    <string name="subtitles">Undertekster</string>
+    <string name="subtitle_offset">Forskyvning: %1$s s</string>
+    <string name="search_subtitles">Søk etter undertekster …</string>
+    <string name="quality">Kvalitet</string>
+    <string name="quality_auto">Automatisk</string>
+    <string name="method_direct">Direkte avspilling</string>
+    <string name="method_remux">Remuksing</string>
+    <string name="method_transcode">Omkoding</string>
+    <string name="skip_intro">Hopp over intro</string>
+    <string name="skip_recap">Hopp over sammendrag</string>
+    <string name="next_episode">Neste episode</string>
+    <string name="starts_in">Starter om %1$d s</string>
+    <string name="play_now">Spill nå</string>
+    <string name="watch_credits">Se rulletekst</string>
+</resources>

@@ -13,7 +13,7 @@ final class NetworkMonitor {
     /// Called on the main actor when connectivity comes back.
     @ObservationIgnored var onReconnect: (() -> Void)?
 
-    @ObservationIgnored private let monitor = NWPathMonitor()
+    private let monitor = NWPathMonitor()
 
     init() {
         monitor.pathUpdateHandler = { [weak self] path in
