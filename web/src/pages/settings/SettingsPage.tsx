@@ -12,6 +12,7 @@ import { getWebPrefs, setWebPrefs, type WebPrefs, type WebQuality } from '../../
 import { AdvancedProvider, AIcon, Dot, PageHeader, Row, SaveBar, Section, Select, Switch, usePoll } from '../admin/ui';
 import { DeviceTable } from '../admin/IntegrationPages';
 import { AccountSettings } from './AccountSettings';
+import { SUB_BG, SUB_SIZE } from './subtitleStyle';
 import '../../styles/admin.css';
 
 const PAGES = [
@@ -292,21 +293,13 @@ function WebPrefsPage({ page }: { page: 'generelt' | 'kvalitet' | 'spiller' | 'f
   );
 }
 
-export const SUB_SIZE: Record<WebPrefs['subtitleSize'], string> = { small: '0.85em', normal: '1.1em', large: '1.4em', xlarge: '1.8em' };
-export const SUB_BG: Record<WebPrefs['subtitleBackground'], { bg: string; shadow: string }> = {
-  none: { bg: 'transparent', shadow: 'none' },
-  shadow: { bg: 'transparent', shadow: '0 0 4px #000, 0 0 2px #000, 0 2px 3px #000' },
-  translucent: { bg: 'rgba(0,0,0,0.55)', shadow: 'none' },
-  solid: { bg: '#000', shadow: 'none' },
-};
-
 function SubtitlePreview({ prefs }: { prefs: WebPrefs }) {
   const bg = SUB_BG[prefs.subtitleBackground];
   const pos = prefs.subtitlePosition === 'top' ? { top: 12 } : { bottom: prefs.subtitlePosition === 'raised' ? 34 : 10 };
   return (
     <div style={{ position: 'relative', width: 260, height: 110, borderRadius: 10, overflow: 'hidden', background: 'linear-gradient(135deg,#2b3a4a,#5a4630)' }} aria-hidden>
-      <span style={{ position: 'absolute', left: 0, right: 0, textAlign: 'center', ...pos, fontSize: `calc(10px * ${parseFloat(SUB_SIZE[prefs.subtitleSize]) / 1.1})` }}>
-        <span style={{ background: bg.bg, textShadow: bg.shadow, color: '#fff', padding: '1px 5px', fontSize: 13 * (parseFloat(SUB_SIZE[prefs.subtitleSize]) / 1.1) }}>Hei, er det noen her?</span>
+      <span style={{ position: 'absolute', left: 0, right: 0, textAlign: 'center', ...pos }}>
+        <span style={{ background: bg.bg, textShadow: bg.shadow, color: '#fff', padding: '1px 5px', fontWeight: 600, fontSize: 13 * Number(SUB_SIZE[prefs.subtitleSize]) }}>Hei, er det noen her?</span>
       </span>
     </div>
   );

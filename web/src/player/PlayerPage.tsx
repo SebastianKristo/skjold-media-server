@@ -15,7 +15,7 @@ import { airplaySupported, castControls, castItem, castTime, chromecastSupported
 import { buildDeviceProfile, isCellular, preferNativeHls, preferredQuality, safeDeviceProfile } from './deviceProfile';
 import { NextEpisodeCard } from './NextEpisodeCard';
 import { clientLog, getWebPrefs, STEP_DOWN, useWebPrefs } from '../utils/webPrefs';
-import { SUB_BG, SUB_SIZE } from '../pages/settings/subtitleStyle';
+import { cueLine, SUB_BG, SUB_SIZE } from '../pages/settings/subtitleStyle';
 import { Scrubber } from './Scrubber';
 import { AudioPanel, QualityPanel, SubtitlePanel, type PanelKind } from './TrackPanel';
 
@@ -339,14 +339,56 @@ function Player({ itemId }: { itemId: string }) {
       if (!cues) return;
       for (const c of Array.from(cues)) {
         const vc = c as VTTCue;
-        if ('line' in vc) vc.line = showControls ? -5 : 'auto';
+        if ('line' in vc) vc.line = cueLine(webPrefs.subtitlePosition, showControls);
       }
     };
     place();
     const el = trackRef.current;
     el?.addEventListener('load', place);
     return () => el?.removeEventListener('load', place);
-  }, [showControls, subSrc]);
+  }, [showControls, subSrc, webPrefs.subtitlePosition]);
+
+  // ---------------------------------------------------------------- «Juster automatisk på tregt nett»
+  const stallsRef = useRef<number[]>([]);
+  const lastStepRef = useRef(0);
+  const onStall = () => {
+    setWaiting(true);
+    const v = videoRef.current;
+    if (!webPrefs.autoAdjustSlow || !v || v.seeking || !startedRef.current || scrubbing) return;
+    const t = Date.now();
+    stallsRef.current = [...stallsRef.current.filter((x) => t - x < 60_000), t];
+    const next = STEP_DOWN[quality];
+    if (stallsRef.current.length >= 3 && next && t - lastStepRef.current > 30_000) {
+      lastStepRef.current = t;
+      stallsRef.current = [];
+      clientLog.info('tregt nett – går ned til', next);
+      setQuality(next);
+      showNotice(`Tregt nett – bytter til ${qualities.find((q) => q.id === next)?.label ?? next}`);
+      restart({ quality: next });
+    }
+  };
+
+  // ---------------------------------------------------------------- «Vis avspillingsstatistikk»
+  const [stats, setStats] = useState<Record<string, string> | null>(null);
+  useInterval(() => {
+    const v = videoRef.current;
+    if (!v || !info) return;
+    const q = v.getVideoPlaybackQuality?.();
+    let ahead = 0;
+    for (let i = 0; i < v.buffered.length; i++) if (v.buffered.start(i) <= v.currentTime && v.buffered.end(i) >= v.currentTime) ahead = v.buffered.end(i) - v.currentTime;
+    const bw = (hlsRef.current as unknown as { bandwidthEstimate?: number } | null)?.bandwidthEstimate;
+    setStats({
+      Metode: { direct: 'Direkte', remux: 'Remuks', transcode: 'Transkoding' }[info.method] ?? info.method,
+      Kvalitet: qualities.find((x) => x.id === quality)?.label ?? quality,
+      Oppløsning: v.videoWidth ? `${v.videoWidth}×${v.videoHeight}` : '–',
+      Buffer: `${ahead.toFixed(1)} s`,
+      Båndbredde: bw ? `${(bw / 1e6).toFixed(1)} Mbps` : '–',
+      'Tapte bilder': q ? `${q.droppedVideoFrames} / ${q.totalVideoFrames}` : '–',
+      Spiller: hlsRef.current ? 'hls.js' : info.isHls ? 'Innebygd HLS' : 'Direkte fil',
+      Økt: info.sessionId.slice(0, 8),
+      ...(info.transcodeReasons?.length ? { Årsak: info.transcodeReasons.join(', ') } : {}),
+    });
+  }, webPrefs.showStats ? 1000 : null);
 
   if (subtitleId) lastSubRef.current = subtitleId;
 
@@ -712,7 +754,7 @@ function Player({ itemId }: { itemId: string }) {
         onPlay={() => setPlaying(true)}
         onPlaying={onPlaying}
         onPause={onPause}
-        onWaiting={() => setWaiting(true)}
+        onWaiting={onStall}
         onCanPlay={() => setWaiting(false)}
         onSeeking={() => setWaiting(true)}
         onSeeked={() => setWaiting(false)}
@@ -923,6 +965,17 @@ function Player({ itemId }: { itemId: string }) {
 
       {notice && <div className="player__notice glass" role="status">{notice}</div>}
 
+      {/* Skjold Web › Spiller: subtitle size / background */}
+      <style>{`.player__video::cue{font-size:calc(clamp(18px,2.6vw,42px) * ${SUB_SIZE[webPrefs.subtitleSize]});background:${SUB_BG[webPrefs.subtitleBackground].bg};text-shadow:${SUB_BG[webPrefs.subtitleBackground].shadow}}`}</style>
+      {webPrefs.showStats && stats && (
+        <div className="player__stats" aria-label="Avspillingsstatistikk">
+          {Object.entries(stats).map(([k, v]) => (
+            <div key={k}>
+              <span>{k}</span> {v}
+            </div>
+          ))}
+        </div>
+      )}
       {error && (
         <div className="player__error">
           <div className="player__error-card glass">

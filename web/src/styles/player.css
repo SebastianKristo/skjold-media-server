@@ -626,3 +626,25 @@
   font-size: 16px;
   color: rgba(255, 255, 255, 0.7);
 }
+
+/* Skjold Web › Feilsøking «Vis avspillingsstatistikk» */
+.player__stats {
+  position: absolute;
+  top: 72px;
+  left: 16px;
+  z-index: 6;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.72);
+  font-family: 'IBM Plex Mono', ui-monospace, monospace;
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: #fff;
+  pointer-events: none;
+  max-width: min(420px, calc(100vw - 32px));
+}
+.player__stats span {
+  display: inline-block;
+  min-width: 96px;
+  color: rgba(255, 255, 255, 0.55);
+}
