@@ -10,7 +10,7 @@ import {
   LIST_FIELDS, DETAIL_FIELDS, TYPE_TO_JF, LOCK_FIELDS, cachedRefs, imageRefs, personTag, summary, userData, type Dto, type Kind, type Summary,
 } from './map.js';
 import {
-  IMAGE_TYPES, queryItems, summaries, getDto, forgetItem, detail, detailById, episodesOf, seasonsOf, segmentsFor, virtualFolders,
+  IMAGE_TYPES, itemById, queryItems, summaries, getDto, forgetItem, detail, detailById, episodesOf, seasonsOf, segmentsFor, virtualFolders,
   type ItemsResult,
 } from './items.js';
 import './store.js';
@@ -490,7 +490,7 @@ export function registerBrowse() {
     if (!/^[0-9a-f]{32}$/i.test(p.id!)) throw notFound();
     let tag = personTag(p.id!);
     if (!tag) {
-      const r = await jf<Dto>('GET', `/Items/${p.id}`).catch(() => null);
+      const r = await itemById(p.id!, 'ParentId').catch(() => null);
       tag = r?.ImageTags?.Primary ?? null;
     }
     if (!tag) throw notFound('Bilde mangler');

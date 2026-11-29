@@ -16,6 +16,7 @@ import { installInterceptor } from './router.js';
 import { setTarget, jf, getTarget } from './jellyfin/client.js';
 import { managed, bootstrapManaged, waitForJellyfin, MANAGED_URL, MANAGED_BIN } from './jellyfin/managed.js';
 import { pruneUsers } from './jellyfin/users.js';
+import { itemById } from './jellyfin/items.js';
 import { registerBrowse } from './jellyfin/browse.js';
 import { registerPlayback } from './jellyfin/playback.js';
 import { registerSubtitles } from './jellyfin/subtitles.js';
@@ -103,8 +104,8 @@ async function afterReady() {
   }
   await pruneUsers().catch(() => undefined);
   await resumeEngineDownloads(async (itemId, msId) => {
-    const d = await jf<Dto>('GET', `/Items/${itemId}`, { query: { fields: 'MediaSources' } });
-    return d.MediaSources?.find((m: Dto) => m.Id === msId) ?? d.MediaSources?.[0] ?? null;
+    const d = await itemById(itemId, 'MediaSources');
+    return d?.MediaSources?.find((m: Dto) => m.Id === msId) ?? d?.MediaSources?.[0] ?? null;
   }).catch(() => undefined);
 }
 

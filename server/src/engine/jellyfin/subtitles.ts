@@ -17,7 +17,7 @@ import { requireAdmin } from '../../auth.js';
 import { on, PASS } from '../router.js';
 import { jf, jfFetch } from './client.js';
 import { subtitleKey, subtitleTracks, type Dto, type SubState } from './map.js';
-import { getDto, forgetItem } from './items.js';
+import { getDto, forgetItem, itemById } from './items.js';
 import './store.js';
 
 const parseId = (file: string) => file.replace(/\.(vtt|srt)$/i, '');
@@ -35,7 +35,7 @@ async function resolve(id: string): Promise<Resolved> {
   const m = /^js_([0-9a-f]{32})_(.+)$/i.exec(id);
   if (!m) throw notFound();
   const msId = m[1]!;
-  const d = await jf<Dto>('GET', `/Items/${msId}`, { query: { fields: 'MediaSources' } }).catch(() => null);
+  const d = await itemById(msId, 'MediaSources').catch(() => null);
   const ms = d?.MediaSources?.find((x: Dto) => x.Id === msId) ?? d?.MediaSources?.[0];
   if (!d || !ms) throw notFound();
   const stream = (ms.MediaStreams ?? []).find((s: Dto) => s.Type === 'Subtitle' && subtitleKey(ms, s) === m[2]);

@@ -27,6 +27,13 @@ export async function summaries(userId: string, q: Query): Promise<Summary[]> {
   return (await queryItems(userId, q)).Items.map(summary);
 }
 
+/** Item without user context (API key). GET /Items/{id} needs a userId in 10.11, /Items?ids= does not. */
+export async function itemById(id: string, fields: string | string[] = 'MediaSources,Path'): Promise<Dto | null> {
+  if (!/^[0-9a-f]{32}$/i.test(id.replace(/-/g, ''))) return null;
+  const r = await jf<ItemsResult>('GET', '/Items', { query: { ids: id, fields, enableImageTypes: IMAGE_TYPES } });
+  return r.Items[0] ?? null;
+}
+
 const itemCache = new Map<string, { at: number; p: Promise<Dto> }>();
 
 /** One item with detail fields (cached for a few seconds per user). */

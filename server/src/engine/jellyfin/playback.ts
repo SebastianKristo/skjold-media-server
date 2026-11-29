@@ -18,7 +18,7 @@ import { engineActive } from '../state.js';
 import { jf, jfFetch, ticks, seconds } from './client.js';
 import { jfUser, jfUserToken, deviceIdFor } from './users.js';
 import { audioStreams, audioTrack, subtitleTracks, summary, containerOf, type Dto } from './map.js';
-import { getDto, playableDto, nextEpisodeOf, segmentsFor, forgetItem } from './items.js';
+import { getDto, playableDto, nextEpisodeOf, segmentsFor, forgetItem, itemById } from './items.js';
 
 interface PlaySession {
   key: string;
@@ -173,8 +173,13 @@ function trickplayFor(d: Dto, msId: string) {
   };
 }
 
+/** Remove credentials from a Jellyfin URL / playlist line (Jellyfin may embed ApiKey in TranscodingUrl). */
 function stripKeys(u: string) {
-  return u.replace(/([?&])(api_key|ApiKey|apikey)=[^&]*&?/g, '$1').replace(/[?&]$/, '');
+  return u
+    .replace(/([?&])(api_key|apikey)=[^&\s]*/gi, '$1')
+    .replace(/\?&+/g, '?')
+    .replace(/&&+/g, '&')
+    .replace(/[?&](?=\s|$)/gm, '');
 }
 
 async function stopJellyfin(s: PlaySession) {
@@ -334,7 +339,8 @@ async function playback(req: FastifyRequest, itemId: string) {
 async function sourcePath(id: string) {
   const c = sourcePaths.get(id);
   if (c) return c;
-  const d = await jf<Dto>('GET', `/Items/${id}`, { query: { fields: 'MediaSources,Path' } });
+  const d = await itemById(id, 'MediaSources,Path');
+  if (!d) throw notFound();
   const ms = d.MediaSources?.find((m: Dto) => m.Id === id) ?? d.MediaSources?.[0];
   const out = { path: ms?.Path ?? d.Path, container: containerOf(ms?.Container ?? d.Container) };
   sourcePaths.set(id, out);
@@ -405,7 +411,7 @@ export function registerPlayback(app: FastifyInstance) {
     }
     reply.header('Cache-Control', 'private, no-cache');
     if (/\.m3u8$/i.test(rest)) {
-      const text = stripKeys(await res.text()).replace(/([?&])(api_key|ApiKey)=[^&\s]*/g, '$1');
+      const text = stripKeys(await res.text());
       return reply.type('application/vnd.apple.mpegurl').send(text);
     }
     return pipe(reply, res);
