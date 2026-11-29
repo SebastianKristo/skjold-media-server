@@ -1,28 +1,28 @@
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
-import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Link, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../api/endpoints';
 import type { Genre, ItemSummary, ItemType, SortKey } from '../api/types';
 import { useAuth } from '../auth/AuthContext';
 import { EmptyState, ErrorState, PageLoader, Spinner } from '../components/Feedback';
 import { Icon } from '../components/Icon';
 import { Img } from '../components/Img';
+import { LibraryMenu } from '../components/LibraryMenu';
 import { MediaCard } from '../components/MediaCard';
 import { Menu } from '../components/Menu';
+import { PageHeader, posterVars, usePosterSize } from '../components/PageHeader';
 import { useShellData } from '../components/ShellData';
 import { Shelf } from '../components/Shelf';
-import { useToast } from '../components/Toast';
-import { formatRemaining } from '../utils/format';
 import { errorMessage, useDocumentTitle, useIntersection } from '../utils/hooks';
-import { readLocal, writeLocal } from '../utils/storage';
+import { recentlyAired } from './HomePage';
 
 const PAGE = 60;
 
 const SORTS: { key: SortKey; label: string; order: 'asc' | 'desc' }[] = [
   { key: 'title', label: 'Tittel', order: 'asc' },
-  { key: 'added', label: 'Nylig lagt til', order: 'desc' },
+  { key: 'added', label: 'Dato lagt til', order: 'desc' },
   { key: 'year', label: 'Utgivelsesår', order: 'desc' },
   { key: 'rating', label: 'Vurdering', order: 'desc' },
-  { key: 'played', label: 'Nylig sett', order: 'desc' },
+  { key: 'played', label: 'Sist sett', order: 'desc' },
   { key: 'random', label: 'Tilfeldig', order: 'asc' },
 ];
 
@@ -34,10 +34,6 @@ const TABS: { id: Tab; label: string }[] = [
 ];
 const FILTER_KEYS = ['genre', 'sort', 'order', 'unplayed', 'favorite'];
 
-const SIZE_KEY = 'skjold.posterSize';
-const SIZE_MIN = 110;
-const SIZE_MAX = 260;
-
 /** `/library/:id` */
 export function LibraryRoute() {
   const { id = '' } = useParams();
@@ -46,25 +42,18 @@ export function LibraryRoute() {
 
 /** A single library (`libraryId`) or all libraries of a kind (`/movies`, `/shows`). */
 export function LibraryPage({ libraryId, kind }: { libraryId?: string; kind?: 'movie' | 'show' }) {
-  const { user, system } = useAuth();
-  const notify = useToast();
-  const navigate = useNavigate();
+  const { system } = useAuth();
   const { libraries } = useShellData();
   const [params, setParams] = useSearchParams();
   const lib = libraryId ? libraries?.find((l) => l.id === libraryId) : undefined;
   const type: 'movie' | 'show' = lib ? (lib.type === 'movies' ? 'movie' : 'show') : kind ?? 'movie';
   const title = lib?.name ?? (libraryId ? '' : type === 'movie' ? 'Filmer' : 'Serier');
   useDocumentTitle(title || 'Bibliotek');
-
-  const [size, setSize] = useState<number>(() => readLocal(SIZE_KEY, 168));
+  const [size, setSize] = usePosterSize();
 
   const explicitTab = params.get('tab') as Tab | null;
   const tab: Tab =
-    explicitTab && TABS.some((t) => t.id === explicitTab)
-      ? explicitTab
-      : FILTER_KEYS.some((k) => params.has(k))
-        ? 'library'
-        : 'recommended';
+    explicitTab && TABS.some((t) => t.id === explicitTab) ? explicitTab : FILTER_KEYS.some((k) => params.has(k)) ? 'library' : 'recommended';
 
   const setTab = (next: Tab) => {
     const sp = new URLSearchParams(params);
@@ -83,75 +72,23 @@ export function LibraryPage({ libraryId, kind }: { libraryId?: string; kind?: 'm
   if (libraryId && !lib) return <PageLoader />;
 
   const sameType = libraries?.filter((l) => l.type === (type === 'movie' ? 'movies' : 'shows')).length ?? 0;
-  const scan = async (full: boolean) => {
-    if (!libraryId) return;
-    try {
-      await api.scanLibrary(libraryId, full);
-      notify(full ? 'Oppdaterer all metadata …' : 'Skanner biblioteket …', 'success');
-    } catch (e) {
-      notify(errorMessage(e), 'error');
-    }
-  };
 
   return (
-    <div className="library page--padded-top" style={{ '--poster-w': `${size}px` } as CSSProperties}>
-      <header className="lib-header page">
-        <div className="lib-header__id">
-          <div>
-            <h1 className="lib-header__title">{title}</h1>
-            <div className="lib-header__server">{lib ? system?.name || 'Skjold' : 'Alle biblioteker'}</div>
-          </div>
-          {user?.isAdmin && libraryId && (
-            <Menu
-              label="Bibliotekvalg"
-              align="left"
-              buttonClassName="icon-btn lib-header__more"
-              trigger={<Icon name="moreVertical" size={20} strokeWidth={3.2} />}
-              items={[
-                { label: 'Skann biblioteket', icon: 'refresh', onSelect: () => void scan(false) },
-                { label: 'Oppdater all metadata', icon: 'download', onSelect: () => void scan(true) },
-                'separator',
-                { label: 'Administrer biblioteker', icon: 'settings', onSelect: () => navigate('/settings?tab=libraries') },
-              ]}
-            />
-          )}
-        </div>
-        <nav className="lib-tabs" role="tablist" aria-label="Visning">
-          {TABS.map((t) => (
-            <button
-              key={t.id}
-              role="tab"
-              aria-selected={tab === t.id}
-              className={`lib-tab ${tab === t.id ? 'is-active' : ''}`}
-              onClick={() => setTab(t.id)}
-              data-nav
-            >
-              {t.label}
-            </button>
-          ))}
-        </nav>
-        <div className="lib-header__tools">
-          <label className="size-slider" title="Plakatstørrelse">
-            <span className="sr-only">Plakatstørrelse</span>
-            <input
-              type="range"
-              min={SIZE_MIN}
-              max={SIZE_MAX}
-              step={2}
-              value={size}
-              style={{ '--fill': `${((size - SIZE_MIN) / (SIZE_MAX - SIZE_MIN)) * 100}%` } as CSSProperties}
-              onChange={(e) => {
-                const v = Number(e.target.value);
-                setSize(v);
-                writeLocal(SIZE_KEY, v);
-              }}
-            />
-          </label>
-          <button className="icon-btn lib-header__grid" onClick={() => setTab('library')} aria-label="Rutenett" title="Rutenett" data-nav>
-            <Icon name="grid" size={20} />
-          </button>
-        </div>
-      </header>
+    <div className="library" style={posterVars(size)}>
+      <PageHeader
+        className="page"
+        title={title}
+        subtitle={lib ? system?.name || 'Skjold' : 'Alle biblioteker'}
+        menu={<LibraryMenu library={lib} />}
+        tabs={TABS}
+        tab={tab}
+        onTab={setTab}
+        size={size}
+        onSize={setSize}
+        onGrid={() => setTab('library')}
+        gridActive={tab === 'library'}
+        gridLabel="Vis hele biblioteket"
+      />
 
       {tab === 'recommended' && <Recommended type={type} libraryId={libraryId} filterShows={sameType > 1} />}
       {tab === 'library' && <LibraryGrid type={type} libraryId={libraryId} title={title} />}
@@ -167,7 +104,6 @@ interface Row {
   title: string;
   items: ItemSummary[];
   seeAll?: string;
-  thumb?: boolean;
 }
 
 function Recommended({ type, libraryId, filterShows }: { type: 'movie' | 'show'; libraryId?: string; filterShows: boolean }) {
@@ -178,6 +114,10 @@ function Recommended({ type, libraryId, filterShows }: { type: 'movie' | 'show';
     const ctrl = new AbortController();
     const q = { libraryId, type: type as ItemType, limit: 30 };
     const base = `?tab=library`;
+    let showIds: Promise<Set<string> | undefined> | null = null;
+    const libraryShows = () =>
+      (showIds ??=
+        libraryId && filterShows ? api.items({ libraryId, type: 'show', limit: 500 }, ctrl.signal).then((r) => new Set(r.items.map((s) => s.id))) : Promise.resolve(undefined));
 
     const continueRow = async (): Promise<ItemSummary[]> => {
       if (type === 'movie') {
@@ -187,44 +127,38 @@ function Recommended({ type, libraryId, filterShows }: { type: 'movie' | 'show';
       const home = await api.home();
       const seen = new Set<string>();
       let eps = [...home.continueWatching, ...home.nextUp].filter((i) => i.type === 'episode' && !seen.has(i.showId ?? i.id) && seen.add(i.showId ?? i.id));
-      if (libraryId && filterShows) {
-        const shows = await api.items({ libraryId, type: 'show', limit: 1000 }, ctrl.signal);
-        const ids = new Set(shows.items.map((s) => s.id));
-        eps = eps.filter((e) => e.showId && ids.has(e.showId));
-      }
+      const ids = await libraryShows();
+      if (ids) eps = eps.filter((e) => e.showId && ids.has(e.showId));
       return eps;
     };
 
-    const rediscover = async (): Promise<ItemSummary[]> => {
-      const res = await api.items({ ...q, sort: 'played', order: 'desc', limit: 80 }, ctrl.signal);
-      const played = res.items.filter((i) => i.userData.played || (i.userData.playCount ?? 0) > 0).reverse();
-      if (played.length >= 4) return played.slice(0, 30);
-      return (await api.items({ ...q, sort: 'random' }, ctrl.signal)).items;
+    const genreRows = async (): Promise<Row[]> => {
+      const genres = await api.genres(type, libraryId);
+      const top = [...genres].sort((a, b) => b.count - a.count).filter((g) => g.count >= 2).slice(0, 4);
+      const res = await Promise.all(top.map((g) => api.items({ ...q, genre: g.name, sort: 'random' }, ctrl.signal)));
+      return top.map((g, i) => ({ key: `genre-${g.name}`, title: g.name, items: res[i].items, seeAll: `${base}&genre=${encodeURIComponent(g.name)}` }));
     };
 
-    const defs: { key: string; title: string; load: () => Promise<ItemSummary[]>; seeAll?: string; thumb?: boolean }[] = [
-      { key: 'continue', title: 'Fortsett å se', load: continueRow, thumb: type === 'show' },
+    const defs: { key: string; title: string; load: () => Promise<ItemSummary[]>; seeAll?: string }[] = [
+      { key: 'continue', title: 'Fortsett å se', load: continueRow },
+      ...(type === 'show' ? [{ key: 'aired', title: 'Nylig sendte episoder', load: async () => recentlyAired(ctrl.signal, await libraryShows()) }] : []),
       { key: 'recent', title: 'Nylig lagt til', load: async () => (await api.items({ ...q, sort: 'added', order: 'desc' }, ctrl.signal)).items, seeAll: `${base}&sort=added` },
-      { key: 'start', title: 'Start å se', load: async () => (await api.items({ ...q, unplayed: true, sort: 'random' }, ctrl.signal)).items, seeAll: `${base}&unplayed=1` },
       {
         key: 'top',
-        title: 'Høyest rangert',
+        title: 'Høyest vurdert',
         load: async () => (await api.items({ ...q, sort: 'rating', order: 'desc' }, ctrl.signal)).items.filter((i) => (i.rating ?? 0) > 0),
         seeAll: `${base}&sort=rating`,
       },
-      { key: 'rediscover', title: 'Gjenoppdag', load: rediscover, seeAll: `${base}&sort=played` },
     ];
 
     setRows(null);
     setError(null);
-    Promise.allSettled(defs.map((d) => d.load())).then((results) => {
+    Promise.allSettled([Promise.all(defs.map((d) => d.load().catch(() => [] as ItemSummary[]))), genreRows()]).then(([fixed, genres]) => {
       if (ctrl.signal.aborted) return;
       const out: Row[] = [];
-      results.forEach((r, i) => {
-        if (r.status === 'fulfilled' && r.value.length) out.push({ ...defs[i], items: r.value });
-      });
-      const failed = results.find((r) => r.status === 'rejected') as PromiseRejectedResult | undefined;
-      if (!out.length && failed) setError(errorMessage(failed.reason));
+      if (fixed.status === 'fulfilled') fixed.value.forEach((items, i) => items.length && out.push({ ...defs[i], items }));
+      if (genres.status === 'fulfilled') out.push(...genres.value.filter((r) => r.items.length));
+      if (!out.length && fixed.status === 'rejected') setError(errorMessage(fixed.reason));
       setRows(out);
     });
     return () => ctrl.abort();
@@ -244,21 +178,17 @@ function Recommended({ type, libraryId, filterShows }: { type: 'movie' | 'show';
   return (
     <div className="shelves">
       {rows.map((row) => (
-        <Shelf key={row.key} title={row.title} seeAll={row.seeAll} variant={row.thumb ? 'thumb' : 'poster'}>
-          {row.items.map((it) =>
-            row.thumb ? (
-              <MediaCard key={it.id} item={it} variant="thumb" to={`/play/${encodeURIComponent(it.id)}`} note={formatRemaining(it) ?? 'Neste episode'} />
-            ) : (
-              <MediaCard key={it.id} item={it} />
-            ),
-          )}
+        <Shelf key={row.key} title={row.title} seeAll={row.seeAll}>
+          {row.items.map((it) => (
+            <MediaCard key={it.id} item={it} />
+          ))}
         </Shelf>
       ))}
     </div>
   );
 }
 
-/* ───────────────────────────── Bibliotek (grid) */
+/* ───────────────────────────── Bibliotek (grid with filter/sort bar) */
 
 function LibraryGrid({ type, libraryId, title }: { type: 'movie' | 'show'; libraryId?: string; title: string }) {
   const [params, setParams] = useSearchParams();
@@ -321,62 +251,76 @@ function LibraryGrid({ type, libraryId, title }: { type: 'movie' | 'show'; libra
     setParams(next, { replace: true });
   };
 
+  const filterLabel = unplayed ? 'Usett' : favorite ? 'Favoritter' : 'Alle';
+
   return (
     <div className="page lib-grid">
-      <div className="lib-toolbar">
-        <div className="chips" role="toolbar" aria-label="Filtre">
-          <button className={`chip ${unplayed ? 'is-active' : ''}`} aria-pressed={unplayed} onClick={() => update({ unplayed: unplayed ? null : '1' })} data-nav>
-            Usett
-          </button>
-          <button className={`chip ${favorite ? 'is-active' : ''}`} aria-pressed={favorite} onClick={() => update({ favorite: favorite ? null : '1' })} data-nav>
-            <Icon name="heart" size={14} filled={favorite} /> Favoritter
-          </button>
-          <span className="chips__sep" aria-hidden />
-          <button className={`chip ${!genre ? 'is-active' : ''}`} aria-pressed={!genre} onClick={() => update({ genre: null })} data-nav>
-            Alle sjangre
-          </button>
-          {genres.map((g) => (
-            <button
-              key={g.name}
-              className={`chip ${genre === g.name ? 'is-active' : ''}`}
-              aria-pressed={genre === g.name}
-              onClick={() => update({ genre: genre === g.name ? null : g.name })}
-              data-nav
-            >
-              {g.name}
-              <span className="chip__count">{g.count}</span>
-            </button>
-          ))}
-        </div>
-        <div className="lib-toolbar__right">
-          {total != null && <span className="lib-toolbar__count">{total.toLocaleString('nb-NO')} titler</span>}
+      <div className="lib-toolbar" role="toolbar" aria-label="Filtre og sortering">
+        <Menu
+          label="Filter"
+          align="left"
+          tooltip={false}
+          buttonClassName="dropdown"
+          trigger={
+            <>
+              {filterLabel}
+              <Icon name="caretDown" size={16} />
+            </>
+          }
+          items={[
+            { label: 'Alle', checked: !unplayed && !favorite, onSelect: () => update({ unplayed: null, favorite: null }) },
+            { label: 'Usett', checked: unplayed, onSelect: () => update({ unplayed: '1', favorite: null }) },
+            { label: 'Favoritter', checked: favorite, onSelect: () => update({ favorite: '1', unplayed: null }) },
+          ]}
+        />
+        {genres.length > 0 && (
           <Menu
-            label="Sorter"
-            buttonClassName="btn btn--secondary btn--sm"
+            label="Sjanger"
+            align="left"
+            tooltip={false}
+            buttonClassName={`dropdown ${genre ? 'is-set' : ''}`}
             trigger={
               <>
-                <Icon name="sort" size={16} />
-                {sortDef.label}
+                {genre || 'Alle sjangre'}
+                <Icon name="caretDown" size={16} />
               </>
             }
-            items={SORTS.map((s) => ({
-              label: s.label,
-              checked: s.key === sort,
-              onSelect: () => update({ sort: s.key === 'title' ? null : s.key, order: null }),
-            }))}
+            items={[
+              { label: 'Alle sjangre', checked: !genre, onSelect: () => update({ genre: null }) },
+              ...genres.map((g) => ({ label: `${g.name} (${g.count})`, checked: genre === g.name, onSelect: () => update({ genre: g.name }) })),
+            ]}
           />
-          {sort !== 'random' && (
-            <button
-              className="icon-btn"
-              onClick={() => update({ order: order === 'asc' ? 'desc' : 'asc' })}
-              aria-label={order === 'asc' ? 'Stigende rekkefølge' : 'Synkende rekkefølge'}
-              title={order === 'asc' ? 'Stigende' : 'Synkende'}
-              data-nav
-            >
-              <Icon name="chevronDown" size={18} style={{ transform: order === 'asc' ? 'rotate(180deg)' : undefined }} />
-            </button>
-          )}
-        </div>
+        )}
+        <Menu
+          label="Sorter"
+          align="left"
+          tooltip={false}
+          buttonClassName="dropdown"
+          trigger={
+            <>
+              Etter {sortDef.label.toLowerCase()}
+              <Icon name="caretDown" size={16} />
+            </>
+          }
+          items={SORTS.map((s) => ({ label: s.label, checked: s.key === sort, onSelect: () => update({ sort: s.key === 'title' ? null : s.key, order: null }) }))}
+        />
+        {sort !== 'random' && (
+          <button
+            className="phead__icon"
+            onClick={() => update({ order: order === 'asc' ? 'desc' : 'asc' })}
+            aria-label={order === 'asc' ? 'Stigende rekkefølge' : 'Synkende rekkefølge'}
+            title={order === 'asc' ? 'Stigende' : 'Synkende'}
+            data-nav
+          >
+            <Icon name="sort" size={18} style={{ transform: order === 'asc' ? undefined : 'scaleY(-1)' }} />
+          </button>
+        )}
+        {(genre || unplayed || favorite) && (
+          <button className="lib-toolbar__clear" onClick={() => update({ genre: null, unplayed: null, favorite: null })} data-nav>
+            Nullstill
+          </button>
+        )}
+        {total != null && <span className="lib-toolbar__count">{total.toLocaleString('nb-NO')}</span>}
       </div>
 
       {items.length === 0 && loading && <PageLoader />}
@@ -438,7 +382,9 @@ function Categories({ type, libraryId, onPick }: { type: 'movie' | 'show'; libra
             <span className="genre-tile__scrim" aria-hidden />
             <span className="genre-tile__text" aria-hidden>
               <span className="genre-tile__name">{g.name}</span>
-              <span className="genre-tile__count">{g.count} {g.count === 1 ? 'tittel' : 'titler'}</span>
+              <span className="genre-tile__count">
+                {g.count} {g.count === 1 ? 'tittel' : 'titler'}
+              </span>
             </span>
           </button>
         ))}

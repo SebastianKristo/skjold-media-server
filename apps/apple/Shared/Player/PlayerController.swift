@@ -8,6 +8,9 @@ import Observation
 /// side-loaded WebVTT subtitles rendered by our own overlay (with offset), audio/quality switching
 /// (re-requests playback at the current position), progress reports every 10 s + pause/stop,
 /// offline playback of downloaded files.
+/// AirPlay: external playback is allowed; while it is active the stream is requested as HLS with the subtitles inside
+/// (`castTarget: "airplay"`, `subtitleDelivery: "hls"`) because the TV can't see our overlay, and up-next keeps going
+/// on the TV (the AVPlayer item is replaced, the route stays). iPhone/iPad publish Now Playing + remote commands.
 @MainActor
 @Observable
 final class PlayerController {
@@ -37,6 +40,21 @@ final class PlayerController {
     /// ("S3 • E1 • Serie • 39 minutter").
     private(set) var headline = ""
     private(set) var detailLine: String?
+    /// AirPlay (or another external screen) is playing the video – show «Spilles på …» instead of the picture.
+    private(set) var isExternalPlaybackActive = false
+    /// Name of the AirPlay receiver, e.g. «Stue» (nil when unknown).
+    private(set) var externalDeviceName: String?
+
+    /// The controller that is playing right now (Chromecast hand-over takes over from it).
+    static weak var active: PlayerController?
+
+    /// Artwork for «Spilles på …», lock screen and Cast hand-over (episode still / backdrop).
+    var artworkPath: String? {
+        guard let summary else { return nil }
+        return summary.type == .episode ? (summary.thumbUrl ?? summary.backdropUrl ?? summary.posterUrl) : (summary.backdropUrl ?? summary.posterUrl)
+    }
+    var posterPath: String? { summary?.posterUrl ?? summary?.thumbUrl }
+    var currentItemSummary: ItemSummary? { summary }
 
     /// Total length in seconds (0 until known).
     var totalDuration: Double { duration }
@@ -83,6 +101,11 @@ final class PlayerController {
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var lastSignature = ""
     @ObservationIgnored private var started = false
+    @ObservationIgnored private var externalObservation: NSKeyValueObservation?
+    @ObservationIgnored private var lastNowPlayingUpdate = Date.distantPast
+    #if os(iOS)
+    @ObservationIgnored private let nowPlaying = NowPlayingBridge()
+    #endif
 
     init(model: AppModel, request: PlayRequest) {
         self.model = model
@@ -96,6 +119,11 @@ final class PlayerController {
     func start() {
         guard !started else { return }
         started = true
+        Self.active = self
+        configureExternalPlayback()
+        #if os(iOS)
+        nowPlaying.attach(self)
+        #endif
         loadTask = Task { [weak self] in
             guard let self else { return }
             await self.begin(itemId: self.request.itemId, startPosition: self.request.startPosition)
@@ -107,6 +135,12 @@ final class PlayerController {
         guard !stopped else { return }
         report(event: "stop", paused: true)
         stopped = true
+        if Self.active === self { Self.active = nil }
+        #if os(iOS)
+        nowPlaying.detach()
+        #endif
+        externalObservation?.invalidate()
+        externalObservation = nil
         loadTask?.cancel()
         subtitleTask?.cancel()
         stopRemoteSession()
@@ -181,9 +215,16 @@ final class PlayerController {
     }
 
     private func requestPlayback(start: Double, burnSubtitleId: String?, mediaSourceId: String?) async throws -> PlaybackInfo {
-        let body = PlaybackRequest(mediaSourceId: mediaSourceId, quality: quality, startPosition: start,
+        var body = PlaybackRequest(mediaSourceId: mediaSourceId, quality: quality, startPosition: start,
                                    audioIndex: selectedAudioIndex, subtitleId: burnSubtitleId,
                                    burnSubtitles: burnSubtitleId != nil, device: DeviceProfile.current())
+        if isExternalPlaybackActive {
+            // AirPlay: HLS (AVPlayer on Apple TV handles it best, no auth headers) with the subtitles inside the stream.
+            body.castTarget = "airplay"
+            body.subtitleDelivery = "hls"
+            body.sameNetwork = model.serverInfo?.isRemote == false ? true : nil
+            if body.subtitleId == nil, let selected = selectedSubtitle { body.subtitleId = selected.id }
+        }
         return try await model.api.playback(itemId, body)
     }
 
@@ -224,6 +265,8 @@ final class PlayerController {
                 selectSubtitle(pick)
             }
         }
+        // A reload (AirPlay on/off, audio, quality) keeps `selectedSubtitle`; HLS renditions are selected at readyToPlay.
+        updateNowPlaying(force: true)
         notifyIfChanged()
     }
 
@@ -322,6 +365,8 @@ final class PlayerController {
         case .readyToPlay:
             isLoading = false
             if duration <= 0, item.duration.seconds.isFinite { duration = item.duration.seconds }
+            applyLegibleSelection()
+            updateNowPlaying(force: true)
             if let seekTarget = pendingSeek {
                 pendingSeek = nil
                 player.seek(to: CMTime(seconds: seekTarget, preferredTimescale: 600),
@@ -342,6 +387,7 @@ final class PlayerController {
     private func playbackStateChanged(paused: Bool) {
         guard !stopped, paused != isPaused else { return }
         isPaused = paused
+        updateNowPlaying(force: true)
         if paused {
             report(event: "progress", paused: true)
         } else if !hasReportedStart {
@@ -378,10 +424,16 @@ final class PlayerController {
         if !isPaused, now.timeIntervalSince(lastReport) >= 10 {
             report(event: "progress", paused: false)
         }
+        updateNowPlaying(force: false)
         notifyIfChanged()
     }
 
     private func updateSubtitleText() {
+        // On AirPlay the TV shows the subtitles from the HLS stream; our overlay would only be on the phone.
+        guard !isExternalPlaybackActive else {
+            if currentSubtitleText != nil { currentSubtitleText = nil }
+            return
+        }
         let text = WebVTTParser.text(at: currentTime - subtitleOffset, in: cues)
         if text != currentSubtitleText { currentSubtitleText = text }
     }
@@ -450,8 +502,19 @@ final class PlayerController {
 
     func seek(to seconds: Double) {
         player.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 600),
-                    toleranceBefore: .zero, toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600))
+                    toleranceBefore: .zero, toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)) { [weak self] _ in
+            Task { @MainActor in self?.updateNowPlaying(force: true) }
+        }
     }
+
+    /// Relative skip (lock screen / Control Center / keyboard).
+    func skip(by seconds: Double) {
+        let upper = duration > 1 ? duration - 1 : currentTime + max(seconds, 0)
+        seek(to: min(max(0, currentTime + seconds), upper))
+    }
+
+    func play() { player.play() }
+    func pause() { player.pause() }
 
     func cancelAutoplay() {
         autoplayCancelled = true
@@ -497,6 +560,7 @@ final class PlayerController {
         guard let track else {
             selectedSubtitle = nil
             if wasBurned { reloadPlayback() }
+            applyLegibleSelection()
             notifyIfChanged()
             return
         }
@@ -511,6 +575,7 @@ final class PlayerController {
         subtitleTask = Task { [weak self] in
             await self?.loadCues(for: track)
         }
+        applyLegibleSelection()
         notifyIfChanged()
     }
 
@@ -646,6 +711,7 @@ final class PlayerController {
             String(subtitleTracks.count),
             String(audioTracks.count),
             isOffline ? "o" : "-",
+            isExternalPlaybackActive ? "x" : "-",
         ].joined(separator: "|")
     }
 
@@ -698,6 +764,101 @@ final class PlayerController {
         }
     }
     #endif
+
+    // MARK: AirPlay / external playback
+
+    private func configureExternalPlayback() {
+        player.allowsExternalPlayback = true
+        #if os(iOS) || os(tvOS)
+        // Video goes to the Apple TV (not only mirrored) while AirPlay is the route.
+        player.usesExternalPlaybackWhileExternalScreenIsActive = true
+        #endif
+        externalObservation = player.observe(\.isExternalPlaybackActive, options: [.initial, .new]) { [weak self] player, _ in
+            let active = player.isExternalPlaybackActive
+            Task { @MainActor in self?.externalPlaybackChanged(active) }
+        }
+    }
+
+    private func externalPlaybackChanged(_ active: Bool) {
+        guard !stopped, active != isExternalPlaybackActive else { return }
+        isExternalPlaybackActive = active
+        externalDeviceName = active ? Self.airPlayDeviceName() : nil
+        if active {
+            currentSubtitleText = nil
+            // Ask for HLS with the subtitles inside the stream so they show on the TV (unless we already have it).
+            if !isOffline, info != nil, info?.hasHlsSubtitles != true || info?.castTarget != "airplay" {
+                reloadPlayback()
+            } else {
+                applyLegibleSelection()
+            }
+        } else {
+            applyLegibleSelection()
+            updateSubtitleText()
+        }
+        updateNowPlaying(force: true)
+        notifyIfChanged()
+    }
+
+    nonisolated static func airPlayDeviceName() -> String? {
+        #if os(iOS) || os(tvOS)
+        return AVAudioSession.sharedInstance().currentRoute.outputs.first { $0.portType == .airPlay }?.portName
+        #else
+        return nil
+        #endif
+    }
+
+    /// HLS renditions: select the chosen text subtitle on the TV, none on the phone (our overlay renders it there).
+    private func applyLegibleSelection() {
+        guard let item = player.currentItem, info?.hasHlsSubtitles == true else { return }
+        let wanted: SubtitleTrack? = isExternalPlaybackActive ? selectedSubtitle.flatMap { $0.textBased ? $0 : nil } : nil
+        let asset = item.asset
+        Task { @MainActor [weak self] in
+            guard let group = try? await asset.loadMediaSelectionGroup(for: .legible) else { return }
+            guard let self, self.player.currentItem === item else { return }
+            item.select(wanted.flatMap { Self.legibleOption(for: $0, in: group) }, in: group)
+        }
+    }
+
+    nonisolated static func legibleOption(for track: SubtitleTrack, in group: AVMediaSelectionGroup) -> AVMediaSelectionOption? {
+        let candidates = group.options.filter { option in
+            Lang.matches(option.extendedLanguageTag ?? option.locale?.identifier, track.language)
+        }
+        let forcedMatch = candidates.filter { $0.hasMediaCharacteristic(.containsOnlyForcedSubtitles) == track.forced }
+        let pool = forcedMatch.isEmpty ? candidates : forcedMatch
+        if let title = track.title, !title.isEmpty, let named = pool.first(where: { $0.displayName.contains(title) }) {
+            return named
+        }
+        return pool.first
+    }
+
+    // MARK: Now Playing (lock screen / Control Center)
+
+    private func updateNowPlaying(force: Bool) {
+        #if os(iOS)
+        let now = Date()
+        guard force || now.timeIntervalSince(lastNowPlayingUpdate) >= 5 else { return }
+        lastNowPlayingUpdate = now
+        nowPlaying.update(self)
+        #endif
+    }
+
+    // MARK: Chromecast hand-over
+
+    struct Handoff: Sendable {
+        var itemId: String
+        var position: Double
+        /// "" = off, otherwise a subtitle track id.
+        var subtitleChoice: String
+        var audioIndex: Int?
+    }
+
+    /// A Cast session started while this player runs: report, close the phone player and return what to continue on the TV.
+    func handOffToCast() -> Handoff? {
+        guard !stopped, !isOffline, summary != nil else { return nil }
+        let handoff = Handoff(itemId: itemId, position: currentTime, subtitleChoice: selectedSubtitle?.id ?? "", audioIndex: selectedAudioIndex)
+        if let onRequestDismiss { onRequestDismiss() } else { stop() }
+        return handoff
+    }
 
     // MARK: Track selection rules
 

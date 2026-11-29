@@ -65,10 +65,13 @@ export const MediaCard = memo(function MediaCard({ item, variant = 'poster', to,
   const lines = subtitle !== undefined ? ([subtitle].filter(Boolean) as string[]) : text.lines;
   const progress = ud?.progress ?? 0;
   const inProgress = showProgress && (item.type === 'movie' || item.type === 'episode') && progress > 0.005 && !ud.played;
-  const img = variant === 'poster' ? item.posterUrl ?? item.thumbUrl : item.thumbUrl ?? item.backdropUrl ?? item.posterUrl;
+  // Episodes on poster rows show the series poster (Plex: «grandparent» art).
+  const showPoster = item.type === 'episode' && item.showId ? `/api/images/items/${encodeURIComponent(item.showId)}/poster` : null;
+  const img = variant === 'poster' ? showPoster ?? item.posterUrl ?? item.thumbUrl : item.thumbUrl ?? item.backdropUrl ?? item.posterUrl;
   const href = to ?? itemHref(item);
   const detailHref = itemHref(item);
-  const badges = (item.badges ?? []).slice(0, 2);
+  // Only notable formats as pills (Silo): 4K, HDR, Dolby Vision, Atmos.
+  const badges = (item.badges ?? []).filter((b) => /^(4K|UHD|HDR.*|DV|DOLBY.*|ATMOS)$/i.test(b)).slice(0, 2);
   const isAdmin = !!user?.isAdmin;
   const unplayed = !ud.played && (item.type === 'show' || item.type === 'season') ? item.unplayedCount ?? 0 : 0;
   const selected = sel.selected.has(item.id);

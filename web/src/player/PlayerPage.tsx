@@ -11,6 +11,7 @@ import { Modal } from '../components/Modal';
 import { SubtitleSearchPanel, SubtitleUploadForm } from '../components/SubtitleTools';
 import { clamp, episodeCode, formatClock, subtitleLabel } from '../utils/format';
 import { errorMessage, useInterval } from '../utils/hooks';
+import { airplaySupported, castControls, castItem, castTime, chromecastSupported, endCastSession, isCasting, useCast } from './cast';
 import { buildDeviceProfile, isCellular, preferNativeHls, preferredQuality, safeDeviceProfile } from './deviceProfile';
 import { NextEpisodeCard } from './NextEpisodeCard';
 import { Scrubber } from './Scrubber';
@@ -366,6 +367,7 @@ function Player({ itemId }: { itemId: string }) {
   }, []);
 
   const togglePlay = useCallback(() => {
+    if (isCasting()) return castControls.playPause();
     const v = videoRef.current;
     if (!v) return;
     if (v.paused || v.ended) v.play().catch(() => undefined);
@@ -374,6 +376,7 @@ function Player({ itemId }: { itemId: string }) {
 
   const seek = useCallback(
     (t: number) => {
+      if (isCasting()) return castControls.seek(Math.max(0, t));
       const v = videoRef.current;
       if (!v) return;
       const target = clamp(t, 0, Math.max(0, duration - 0.5));
@@ -383,7 +386,7 @@ function Player({ itemId }: { itemId: string }) {
     },
     [duration],
   );
-  const seekBy = (d: number) => seek((videoRef.current?.currentTime ?? 0) + d);
+  const seekBy = (d: number) => seek((isCasting() ? castTime() : videoRef.current?.currentTime ?? 0) + d);
 
   const setVol = (v: number) => {
     const video = videoRef.current;
@@ -423,6 +426,30 @@ function Player({ itemId }: { itemId: string }) {
   }, []);
 
   const pipSupported = typeof document !== 'undefined' && 'pictureInPictureEnabled' in document && document.pictureInPictureEnabled;
+
+  // ---------------------------------------------------------------- casting (Chromecast / AirPlay)
+  const cast = useCast();
+  const canChromecast = useMemo(chromecastSupported, []);
+  const canAirplay = useMemo(airplaySupported, []);
+  const casting = cast.state === 'connected' && !!cast.itemId;
+  const startCasting = useCallback(async () => {
+    if (!item) return;
+    videoRef.current?.pause();
+    const ok = await castItem(item, lastPosRef.current, subtitleId);
+    if (!ok && cast.state === 'connected') showNotice('Kunne ikke spille av på TV-en');
+  }, [item, subtitleId, cast.state, showNotice]);
+  // A device was picked elsewhere (top bar) while the player is open → hand this item over.
+  useEffect(() => {
+    if (cast.state === 'connected' && !cast.itemId && item) void startCasting();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [cast.state, cast.itemId, item?.id]);
+  useEffect(() => {
+    if (casting) videoRef.current?.pause();
+  }, [casting]);
+  const showAirplayPicker = () => {
+    const v = videoRef.current as (HTMLVideoElement & { webkitShowPlaybackTargetPicker?: () => void }) | null;
+    v?.webkitShowPlaybackTargetPicker?.();
+  };
   const togglePip = async () => {
     const v = videoRef.current;
     if (!v) return;
@@ -662,6 +689,7 @@ function Player({ itemId }: { itemId: string }) {
         ref={videoRef}
         className="player__video"
         playsInline
+        x-webkit-airplay="allow"
         crossOrigin="anonymous"
         preload="auto"
         poster={imageUrl(item?.backdropUrl ?? item?.thumbUrl, 1280) ?? undefined}
@@ -700,7 +728,15 @@ function Player({ itemId }: { itemId: string }) {
         onDoubleClick={toggleFullscreen}
       />
 
-      {(waiting || loadingStream) && !error && !autoplayBlocked && (
+      {casting && (
+        <div className="player__casting" role="status">
+          <Icon name="cast" size={44} />
+          <div className="player__casting-label">Spilles på {cast.device ?? 'TV'}</div>
+          {cast.title && <div className="player__casting-title">{cast.title}</div>}
+        </div>
+      )}
+
+      {(waiting || loadingStream) && !error && !autoplayBlocked && !casting && (
         <div className="player__spinner" aria-live="polite">
           <Spinner size={56} label="Laster video" />
         </div>
@@ -723,16 +759,29 @@ function Player({ itemId }: { itemId: string }) {
       </header>
 
       <div className="player__bottom">
-        <Scrubber current={time} duration={duration} buffered={buffered} segments={segments} onSeek={seek} onScrubbing={setScrubbing} trickplay={info?.trickplay ?? null} />
+        <Scrubber
+          current={casting ? cast.time : time}
+          duration={casting ? cast.duration || duration : duration}
+          buffered={casting ? 0 : buffered}
+          segments={segments}
+          onSeek={casting ? castControls.seek : seek}
+          onScrubbing={setScrubbing}
+          trickplay={info?.trickplay ?? null}
+        />
         <div className="player__bar">
           <div className="player__group">
-            <button className="pbtn" onClick={togglePlay} aria-label={playing ? 'Pause' : 'Spill av'} title={playing ? 'Pause (mellomrom)' : 'Spill av (mellomrom)'}>
-              <Icon name={playing ? 'pause' : 'play'} size={26} />
+            <button
+              className="pbtn"
+              onClick={casting ? castControls.playPause : togglePlay}
+              aria-label={(casting ? cast.playing : playing) ? 'Pause' : 'Spill av'}
+              title={(casting ? cast.playing : playing) ? 'Pause (mellomrom)' : 'Spill av (mellomrom)'}
+            >
+              <Icon name={(casting ? cast.playing : playing) ? 'pause' : 'play'} size={26} />
             </button>
-            <button className="pbtn" onClick={() => seekBy(-10)} aria-label="Tilbake 10 sekunder" title="−10 s (←)">
+            <button className="pbtn" onClick={() => (casting ? castControls.seek(Math.max(0, cast.time - 10)) : seekBy(-10))} aria-label="Tilbake 10 sekunder" title="−10 s (←)">
               <Icon name="replay10" size={24} />
             </button>
-            <button className="pbtn" onClick={() => seekBy(10)} aria-label="Frem 10 sekunder" title="+10 s (→)">
+            <button className="pbtn" onClick={() => (casting ? castControls.seek(cast.time + 10) : seekBy(10))} aria-label="Frem 10 sekunder" title="+10 s (→)">
               <Icon name="forward10" size={24} />
             </button>
             <div className="player__volume">
@@ -752,7 +801,7 @@ function Player({ itemId }: { itemId: string }) {
               />
             </div>
             <span className="player__time tabular">
-              {formatClock(time)} <span className="muted">/ {formatClock(duration)}</span>
+              {formatClock(casting ? cast.time : time)} <span className="muted">/ {formatClock(casting ? cast.duration || duration : duration)}</span>
             </span>
           </div>
           <div className="player__group">
@@ -774,6 +823,21 @@ function Player({ itemId }: { itemId: string }) {
             {pipSupported && (
               <button className={`pbtn ${pip ? 'is-on' : ''}`} onClick={togglePip} aria-label="Bilde i bilde" title="Bilde i bilde">
                 <Icon name="pip" size={22} />
+              </button>
+            )}
+            {canAirplay && (
+              <button className="pbtn" onClick={showAirplayPicker} aria-label="AirPlay" title="AirPlay">
+                <Icon name="airplay" size={22} />
+              </button>
+            )}
+            {canChromecast && (
+              <button
+                className={`pbtn ${casting ? 'is-on' : ''}`}
+                onClick={() => (casting ? endCastSession() : void startCasting())}
+                aria-label={casting ? `Slutt å spille av på ${cast.device ?? 'TV'}` : 'Spill av på TV'}
+                title={casting ? `Spilles på ${cast.device ?? 'TV'} – trykk for å koble fra` : 'Spill av på TV (Chromecast)'}
+              >
+                <Icon name="cast" size={22} />
               </button>
             )}
             <button className="pbtn" onClick={toggleFullscreen} aria-label={fullscreen ? 'Avslutt fullskjerm' : 'Fullskjerm'} title="Fullskjerm (f)">

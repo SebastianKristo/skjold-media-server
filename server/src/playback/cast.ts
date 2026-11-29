@@ -238,13 +238,15 @@ export interface CastSubtitleRef {
 }
 
 /** Extra PlaybackInfo fields for casting. Absolute URLs – the receiver fetches them itself. */
-export function castResponse(req: FastifyRequest, cast: CastRequest, opts: { url: string; isHls: boolean; subtitles: CastSubtitleRef[] }) {
+export function castResponse(req: FastifyRequest, cast: CastRequest, opts: { url: string; isHls: boolean; segmentFormat?: 'ts' | 'fmp4'; subtitles: CastSubtitleRef[] }) {
   const base = castBaseFor(req, cast.sameNetwork);
   return {
     castTarget: cast.target,
     subtitleDelivery: (cast.hlsSubtitles && opts.isHls ? 'hls' : 'sidecar') as 'hls' | 'sidecar',
     castBaseUrl: base,
     castUrl: opts.isHls ? absoluteUrl(base, opts.url) : null,
+    /** HLS segment container – Cast senders set hlsSegmentFormat / hlsVideoSegmentFormat from it. */
+    hlsSegmentFormat: opts.isHls ? opts.segmentFormat ?? 'ts' : null,
     castSubtitles: opts.isHls && (cast.target || cast.hlsSubtitles)
       ? opts.subtitles.map((s) => ({ id: s.id, language: s.language, title: s.title, forced: s.forced, url: absoluteUrl(base, s.path) }))
       : [],

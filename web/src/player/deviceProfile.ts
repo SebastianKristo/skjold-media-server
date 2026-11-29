@@ -81,5 +81,7 @@ export function preferNativeHls(video: HTMLVideoElement): boolean {
   const ua = navigator.userAgent;
   const isSafari = /Safari\//.test(ua) && !/Chrome\/|Chromium\/|Edg\/|Android/.test(ua);
   const isIOS = /iPhone|iPad|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  return (isSafari || isIOS) && video.canPlayType('application/vnd.apple.mpegurl') !== '';
+  // Safari with AirPlay: native HLS so the stream can be handed to an Apple TV (MSE/hls.js can't).
+  const airplay = typeof window !== 'undefined' && 'WebKitPlaybackTargetAvailabilityEvent' in window;
+  return (isSafari || isIOS || airplay) && video.canPlayType('application/vnd.apple.mpegurl') !== '';
 }

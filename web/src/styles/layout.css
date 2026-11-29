@@ -565,7 +565,8 @@ a.popover__row:hover,
     height: 18px;
   }
   .topbar__wrench,
-  .topbar__avatar-chev {
+  .topbar__avatar-chev,
+  .topbar__right > .popover-wrap:has(> [aria-label='Aktivitet']) {
     display: none;
   }
   .topbar__avatar-btn {

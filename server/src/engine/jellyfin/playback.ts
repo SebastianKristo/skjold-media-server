@@ -349,6 +349,7 @@ async function playback(req: FastifyRequest, itemId: string) {
     ...castResponse(req, { ...cast, hlsSubtitles: hlsSubs }, {
       url,
       isHls: method !== 'direct',
+      segmentFormat: /mp4/i.test(String(ms.TranscodingContainer ?? '')) ? 'fmp4' : 'ts',
       subtitles: subs.filter((t) => t.textBased)
         .map((t) => ({ id: t.id, language: t.language, title: t.title, forced: t.forced, path: `/api/engine/s/${key}/skjold-subs/${t.id}.vtt` })),
     }),

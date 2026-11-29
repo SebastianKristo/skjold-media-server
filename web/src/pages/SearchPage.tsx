@@ -6,6 +6,7 @@ import { EmptyState, ErrorState, Spinner } from '../components/Feedback';
 import { Icon } from '../components/Icon';
 import { MediaCard, PersonCard } from '../components/MediaCard';
 import { Shelf } from '../components/Shelf';
+import { posterVars, usePosterSize } from '../components/PageHeader';
 import { errorMessage, useDebounced, useDocumentTitle } from '../utils/hooks';
 
 export function SearchPage() {
@@ -19,6 +20,7 @@ export function SearchPage() {
   const written = useRef(params.get('q') ?? '');
   const urlQ = params.get('q') ?? '';
   useDocumentTitle('Søk');
+  const [size] = usePosterSize();
 
   useEffect(() => {
     // On desktop the search pill in the top bar is used; only focus the page field when it's visible.
@@ -63,7 +65,7 @@ export function SearchPage() {
   const total = res ? res.movies.length + res.shows.length + res.episodes.length + res.people.length : 0;
 
   return (
-    <div className="page page--padded-top search">
+    <div className="page page--padded-top search" style={posterVars(size)}>
       <h1 className="large-title">{debounced ? `Resultater for «${debounced}»` : 'Søk'}</h1>
       <div className="search__field glass">
         <Icon name="search" size={20} />

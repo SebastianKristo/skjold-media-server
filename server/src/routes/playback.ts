@@ -195,6 +195,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
       ...castResponse(req, cast, {
         url,
         isHls: p.method !== 'direct',
+        segmentFormat: p.segmentType,
         subtitles: subRows.filter((x) => isTextSub(x.format))
           .map((x) => ({ id: x.id, language: x.language, title: x.title, forced: !!x.forced, path: `/api/hls/${sessionId}/sub-${x.id}.vtt` })),
       }),

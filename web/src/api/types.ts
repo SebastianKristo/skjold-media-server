@@ -2,9 +2,12 @@
 
 export type QualityId =
   | 'original'
+  | '1080p-20'
   | '1080p-8'
   | '1080p-4'
+  | '1080p-2'
   | '720p-3'
+  | '720p-2'
   | '720p-1.5'
   | '480p-1'
   | '360p-0.5';
@@ -210,6 +213,8 @@ export interface HomeResponse {
   recentShows: ItemSummary[];
   featured: ItemDetail[];
   rows: HomeRow[];
+  /** Enabled home sections in display order (Administrer › Biblioteker › Hjem-seksjoner). */
+  sectionOrder?: string[];
 }
 
 export interface Library {

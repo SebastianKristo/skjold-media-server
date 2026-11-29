@@ -1,52 +1,55 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+// Detail pages for movies, shows, seasons and episodes, laid out like Plex Web:
+// header row (library + server, ⋮ · image toggle, size slider, grid, ‹ list ›), artwork left, info right,
+// then cast, seasons / episodes and «Lignende». The whole content area is tinted with the artwork's colours.
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { api } from '../../api/endpoints';
-import type { Credit, ItemDetail, ItemSummary, MediaSource, UserData } from '../../api/types';
+import type { Credit, ItemDetail, ItemSummary, Library, MediaSource, UserData } from '../../api/types';
 import { useAuth } from '../../auth/AuthContext';
 import { ErrorState, PageLoader, Spinner } from '../../components/Feedback';
 import { Icon, type IconName } from '../../components/Icon';
 import { Img } from '../../components/Img';
+import { LibraryMenu } from '../../components/LibraryMenu';
 import { MediaCard, PersonCard } from '../../components/MediaCard';
 import { Menu, type MenuItem } from '../../components/Menu';
+import { PageHeader, posterVars, usePosterSize } from '../../components/PageHeader';
+import { playHref, resumePosition } from '../../components/PlayContext';
+import { libraryHref, useShellData } from '../../components/ShellData';
 import { Shelf } from '../../components/Shelf';
 import { useToast } from '../../components/Toast';
-import {
-  channelLabel,
-  episodeCode,
-  formatBytes,
-  formatDate,
-  formatRating,
-  formatRemaining,
-  formatRuntime,
-  languageName,
-  mediaBadges,
-  subtitleLabel,
-} from '../../utils/format';
+import { UserAvatar } from '../../components/UserAvatar';
+import { castItem, chromecastSupported, useCast } from '../../player/cast';
+import { channelLabel, episodeCode, formatDate, formatRating, formatRemaining, formatRuntime, languageName, mediaBadges, subtitleLabel } from '../../utils/format';
 import { errorMessage, useAsync, useDocumentTitle } from '../../utils/hooks';
+import { readLocal, writeLocal } from '../../utils/storage';
+import { usePalette } from './artwork';
 import { DownloadDialog } from './DownloadDialog';
 import { EditMetadataDialog } from './EditMetadataDialog';
-import { EpisodeList } from './EpisodeList';
 import { IdentifyDialog } from './IdentifyDialog';
+import { RatingDialog } from './RatingDialog';
 import { SegmentsDialog } from './SegmentsDialog';
+import { SiblingStepper } from './SiblingStepper';
 import { SubtitlesDialog } from './SubtitlesDialog';
 
-type Dialog = null | 'identify' | 'edit' | 'segments' | 'subtitles' | 'download';
+type Dialog = null | 'identify' | 'edit' | 'segments' | 'subtitles' | 'download' | 'rating';
+const BACKDROP_KEY = 'skjold.detailBackdrop';
 
 export function DetailPage() {
   const { id = '' } = useParams();
+  const [params] = useSearchParams();
   const { data: item, error, loading, reload, setData } = useAsync((signal) => api.item(id, signal), [id]);
-  useDocumentTitle(item?.type === 'episode' && item.showTitle ? `${item.showTitle} – ${item.title}` : item?.title);
+  useDocumentTitle(item?.type === 'episode' && item.showTitle ? `${item.showTitle} – ${item.title}` : item?.type === 'season' && item.showTitle ? `${item.showTitle} – ${item.title}` : item?.title);
 
   if (loading && !item) return <PageLoader />;
   if (error) return <div className="page page--padded-top"><ErrorState error={error} onRetry={reload} /></div>;
   if (!item) return null;
-  if (item.type === 'season' && item.showId) {
-    return <Navigate to={`/item/${encodeURIComponent(item.showId)}?season=${encodeURIComponent(item.id)}`} replace />;
-  }
+  // Old links (/item/<show>?season=<id>) open the season page.
+  const legacySeason = item.type === 'show' ? params.get('season') : null;
+  if (legacySeason) return <Navigate to={`/item/${encodeURIComponent(legacySeason)}`} replace />;
   return <DetailView key={item.id} item={item} reload={reload} setItem={(d) => setData(d)} />;
 }
 
-/** "1080p (HEVC Main 10)" */
+/** "720p (HEVC Main 10)" */
 function videoLabel(src: MediaSource | undefined): string | null {
   const v = src?.video;
   if (!v) return null;
@@ -66,23 +69,70 @@ function audioLabel(src: MediaSource | undefined): string | null {
   return `${languageName(a.language)} (${a.codec.toUpperCase()} ${channelLabel(a.channels)}${atmos})`;
 }
 
+/** «Familie, Drama og mer» */
+function genreLine(genres: string[]): string | null {
+  if (!genres.length) return null;
+  if (genres.length <= 2) return genres.join(' og ');
+  return `${genres.slice(0, 2).join(', ')} og mer`;
+}
+
+/** The library an item lives in (ItemSummary has no libraryId): the only library of its kind, or looked up by title. */
+function useItemLibrary(item: ItemDetail): Library | null {
+  const { libraries } = useShellData();
+  const [found, setFound] = useState<Library | null>(null);
+  const kind = item.type === 'movie' ? 'movies' : 'shows';
+  const rootId = item.type === 'movie' || item.type === 'show' ? item.id : item.showId;
+  const rootTitle = item.type === 'movie' || item.type === 'show' ? item.title : item.showTitle;
+  const candidates = useMemo(() => (libraries ?? []).filter((l) => l.type === kind), [libraries, kind]);
+  useEffect(() => {
+    if (candidates.length <= 1 || !rootId || !rootTitle) return;
+    let alive = true;
+    (async () => {
+      for (const lib of candidates) {
+        const res = await api.items({ libraryId: lib.id, type: kind === 'movies' ? 'movie' : 'show', search: rootTitle, limit: 50 }).catch(() => null);
+        if (res?.items.some((i) => i.id === rootId)) {
+          if (alive) setFound(lib);
+          return;
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [candidates, rootId, rootTitle, kind]);
+  return candidates.length === 1 ? candidates[0] : found;
+}
+
 function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () => void; setItem: (d: ItemDetail) => void }) {
-  const { user } = useAuth();
+  const { user, system } = useAuth();
   const notify = useToast();
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const [dialog, setDialog] = useState<Dialog>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [subChoice, setSubChoice] = useState<'auto' | 'off' | string>('auto');
+  const [size, setSize] = usePosterSize();
+  const [showBackdrop, setShowBackdrop] = useState<boolean>(() => readLocal(BACKDROP_KEY, false));
+  const [myRating, setMyRating] = useState<number | null>(null);
   const isAdmin = !!user?.isAdmin;
   const isShow = item.type === 'show';
+  const isSeason = item.type === 'season';
   const isEpisode = item.type === 'episode';
+  const isMovie = item.type === 'movie';
+  const library = useItemLibrary(item);
+  const cast = useCast();
+
+  useEffect(() => {
+    const ctrl = new AbortController();
+    api.rating(item.id, ctrl.signal).then((r) => setMyRating(r.rating), () => undefined);
+    return () => ctrl.abort();
+  }, [item.id]);
 
   // Open a dialog requested from a card menu (?action=edit|identify|download).
   useEffect(() => {
     const action = params.get('action');
     if (!action) return;
-    const allowed: Record<string, boolean> = { edit: isAdmin, identify: isAdmin && !isEpisode, download: true, subtitles: !isShow };
+    const allowed: Record<string, boolean> = { edit: isAdmin, identify: isAdmin && (isMovie || isShow), download: true, subtitles: isMovie || isEpisode };
     if (allowed[action]) setDialog(action as Dialog);
     const next = new URLSearchParams(params);
     next.delete('action');
@@ -90,44 +140,30 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // ----- seasons / episodes -----
-  const seasons = item.seasons ?? [];
-  const defaultSeason =
-    seasons.find((s) => s.id === item.nextUp?.seasonId) ??
-    seasons.find((s) => (s.unplayedCount ?? 0) > 0 && (s.seasonNumber ?? 0) > 0) ??
-    seasons.find((s) => (s.seasonNumber ?? 0) > 0) ??
-    seasons[0];
-  const explicitSeason = params.get('season');
-  const seasonId = explicitSeason ?? defaultSeason?.id ?? null;
-  const season = seasons.find((s) => s.id === seasonId) ?? null;
+  // ----- children: seasons (show) / episodes (season) -----
+  const seasons = useMemo(() => item.seasons ?? [], [item.seasons]);
   const [episodes, setEpisodes] = useState<ItemSummary[] | null>(null);
   const [episodesError, setEpisodesError] = useState<string | null>(null);
-
   const loadEpisodes = useCallback(() => {
-    if (!isShow || !seasonId) return;
+    if (!isSeason) return;
     setEpisodesError(null);
     api
-      .children(seasonId)
-      .then(setEpisodes)
+      .children(item.id)
+      .then((list) => setEpisodes(list.filter((e) => e.type === 'episode')))
       .catch((e) => setEpisodesError(errorMessage(e)));
-  }, [isShow, seasonId]);
-  useEffect(() => {
-    setEpisodes(null);
-    loadEpisodes();
-  }, [loadEpisodes]);
+  }, [isSeason, item.id]);
+  useEffect(loadEpisodes, [loadEpisodes]);
 
-  const similar = useAsync((signal) => (isEpisode ? Promise.resolve([]) : api.similar(item.id, signal)), [item.id]);
+  const similar = useAsync((signal) => (isMovie || isShow ? api.similar(item.id, signal) : Promise.resolve([])), [item.id]);
 
   // ----- play target -----
-  const playTarget: ItemSummary | null = isShow ? item.nextUp ?? episodes?.[0] ?? null : item;
-  const resumePos = playTarget && !playTarget.userData.played ? playTarget.userData.position : 0;
-  const canResume = resumePos > 30;
-  const firstSeasonNo = seasons.find((s) => (s.seasonNumber ?? 0) > 0)?.seasonNumber ?? seasons[0]?.seasonNumber ?? 1;
-  const startedShow = isShow && !!item.nextUp && !(item.nextUp.seasonNumber === firstSeasonNo && (item.nextUp.episodeNumber ?? 1) <= 1);
-  const playLabel = canResume ? 'Fortsett' : startedShow ? 'Neste episode' : 'Spill av';
-  const subQuery = subChoice === 'auto' ? '' : `sub=${encodeURIComponent(subChoice)}`;
-  const playHref = (target: ItemSummary, fromStart = false) =>
-    `/play/${encodeURIComponent(target.id)}${[fromStart ? 't=0' : '', subQuery].filter(Boolean).length ? `?${[fromStart ? 't=0' : '', subQuery].filter(Boolean).join('&')}` : ''}`;
+  const seasonTarget = episodes ? episodes.find((e) => !e.userData.played && e.userData.position > 0) ?? episodes.find((e) => !e.userData.played) ?? episodes[0] ?? null : null;
+  const playTarget: ItemSummary | null = isShow ? item.nextUp : isSeason ? seasonTarget : item;
+  const resumeAt = resumePosition(playTarget);
+  const playLabel = resumeAt > 0 ? 'Fortsett' : 'Spill av';
+  const sub = subChoice === 'auto' ? null : subChoice;
+  // The gold button resumes directly (no dialog), like Plex.
+  const playNow = (target: ItemSummary) => navigate(playHref(target.id, { t: resumePosition(target) > 0 ? undefined : 0, sub }));
 
   const updateUserData = (ud: UserData) => setItem({ ...item, userData: ud });
 
@@ -136,7 +172,7 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
     try {
       const ud = await api.setPlayed(item.id, !item.userData.played);
       updateUserData(ud);
-      if (isShow) {
+      if (isShow || isSeason) {
         loadEpisodes();
         reload();
       }
@@ -151,19 +187,11 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
     setBusy('fav');
     try {
       updateUserData(await api.setFavorite(item.id, !item.userData.favorite));
+      notify(item.userData.favorite ? 'Fjernet fra favoritter' : 'Lagt til i favoritter', 'success');
     } catch (e) {
       notify(errorMessage(e), 'error');
     } finally {
       setBusy(null);
-    }
-  };
-
-  const toggleEpisodePlayed = async (ep: ItemSummary) => {
-    try {
-      const ud = await api.setPlayed(ep.id, !ep.userData.played);
-      setEpisodes((eps) => eps?.map((e) => (e.id === ep.id ? { ...e, userData: ud } : e)) ?? null);
-    } catch (e) {
-      notify(errorMessage(e), 'error');
     }
   };
 
@@ -192,49 +220,65 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
   const source = item.mediaSources[0];
   const qualityBadges = item.badges?.length ? item.badges : mediaBadges(source);
   const directors = item.crew.filter((c) => /direct|regi/i.test(c.role));
-  const writers = item.crew.filter((c) => /writ|screenplay|manus|creator|skaper/i.test(c.role));
+  const writers = item.crew.filter((c) => /writ|screenplay|manus|creator|skaper|novel/i.test(c.role));
   const subtitleTracks = source?.subtitleTracks ?? [];
+  const showId = isShow ? item.id : item.showId;
+  const seasonId = isSeason ? item.id : item.seasonId;
 
-  const menuItems: (MenuItem | 'separator')[] = useMemo(
-    () => [
-      { label: 'Spill av fra start', icon: 'replay10', onSelect: () => playTarget && navigate(playHref(playTarget, true)), hidden: !canResume || !playTarget },
-      { label: 'Undertekster', icon: 'subtitles', onSelect: () => setDialog('subtitles'), hidden: isShow },
-      ...(isAdmin
-        ? ([
-            'separator',
-            { label: 'Fiks treff', icon: 'link', onSelect: () => setDialog('identify'), hidden: isEpisode },
-            { label: 'Rediger metadata', icon: 'edit', onSelect: () => setDialog('edit') },
-            { label: 'Oppdater metadata', icon: 'refresh', onSelect: refresh },
-            { label: 'Rediger intro/rulletekst', icon: 'scissors', onSelect: () => setDialog('segments') },
-          ] as (MenuItem | 'separator')[])
-        : []),
-    ],
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [isAdmin, isShow, item, canResume, playTarget, subChoice],
-  );
+  const menuItems: (MenuItem | 'separator')[] = [
+    { label: 'Spill av fra start', icon: 'replay10', onSelect: () => playTarget && navigate(playHref(playTarget.id, { t: 0, sub })), hidden: !resumeAt || !playTarget },
+    {
+      label: cast.state === 'connected' ? `Spill av på ${cast.device ?? 'TV'}` : 'Spill av på TV',
+      icon: 'cast',
+      onSelect: () => playTarget && void castItem(playTarget, resumeAt, sub === 'off' ? null : sub),
+      hidden: !playTarget || !chromecastSupported(),
+    },
+    { label: 'Gå til serie', icon: 'tv', onSelect: () => showId && navigate(`/item/${encodeURIComponent(showId)}`), hidden: !showId || isShow },
+    { label: 'Gå til sesong', icon: 'list', onSelect: () => seasonId && navigate(`/item/${encodeURIComponent(seasonId)}`), hidden: !isEpisode || !seasonId },
+    { label: 'Undertekster', icon: 'subtitles', onSelect: () => setDialog('subtitles'), hidden: !(isMovie || isEpisode) },
+    ...(isAdmin
+      ? ([
+          'separator',
+          { label: 'Fiks treff', icon: 'link', onSelect: () => setDialog('identify'), hidden: !(isMovie || isShow) },
+          { label: 'Rediger metadata', icon: 'edit', onSelect: () => setDialog('edit') },
+          { label: 'Oppdater metadata', icon: 'refresh', onSelect: refresh },
+          { label: 'Rediger intro/rulletekst', icon: 'scissors', onSelect: () => setDialog('segments'), hidden: !(isMovie || isEpisode) },
+        ] as (MenuItem | 'separator')[])
+      : []),
+  ];
 
-  // ----- header texts -----
-  const mainTitle = isEpisode && item.showTitle ? item.showTitle : item.title;
-  const subtitle = isEpisode ? item.title : isShow && explicitSeason && season ? season.title || `Sesong ${season.seasonNumber}` : null;
-  const runtime = isShow ? (item.childCount ? `${item.childCount} ${item.childCount === 1 ? 'sesong' : 'sesonger'}` : null) : formatRuntime(item.runtime);
-  const date = formatDate(item.premiereDate) ?? (item.year ? String(item.year) : null);
+  // ----- texts -----
+  const mainTitle = (isEpisode || isSeason) && item.showTitle ? item.showTitle : item.title;
+  const subtitle = isEpisode ? item.title : isSeason ? item.title || `Sesong ${item.seasonNumber}` : null;
+  const date = isEpisode || isMovie ? formatDate(item.premiereDate) : null;
+  const year = isShow || isSeason ? item.year ?? (item.premiereDate ? Number(item.premiereDate.slice(0, 4)) : null) : null;
+  const runtime = isMovie || isEpisode ? formatRuntime(item.runtime) : null;
   const rating = formatRating(item.rating);
+  const remaining = (isMovie || isEpisode) && resumeAt > 0 ? formatRemaining(item) : null;
+  const unplayed = (isShow || isSeason) && !item.userData.played ? item.unplayedCount ?? 0 : 0;
+  const episodesCount = isSeason ? episodes?.length ?? item.childCount : null;
 
   const caption: ReactNode = isShow
     ? item.nextUp
-      ? `Neste – ${episodeCode(item.nextUp)}`
+      ? `Neste — ${episodeCode(item.nextUp)}`
       : item.userData.played
         ? <><Icon name="check" size={15} strokeWidth={2.6} /> Sett</>
         : null
-    : item.userData.played
-      ? <><Icon name="check" size={15} strokeWidth={2.6} /> Sett</>
-      : canResume
-        ? formatRemaining(item)
-        : null;
+    : isSeason
+      ? seasonTarget && !item.userData.played
+        ? `Neste — ${episodeCode(seasonTarget)}`
+        : item.userData.played
+          ? <><Icon name="check" size={15} strokeWidth={2.6} /> Sett</>
+          : null
+      : item.userData.played
+        ? <><Icon name="check" size={15} strokeWidth={2.6} /> Sett</>
+        : remaining;
 
   const art = isEpisode ? item.thumbUrl ?? item.backdropUrl : item.posterUrl;
-  const bg = item.backdropUrl ?? (isEpisode ? item.thumbUrl : null) ?? item.posterUrl;
-  const unplayed = isShow && !item.userData.played ? item.unplayedCount ?? 0 : 0;
+  const artProgress = (isEpisode || isMovie) && !item.userData.played ? item.userData.progress : 0;
+  const bgSrc = item.backdropUrl ?? (isEpisode ? item.thumbUrl : null) ?? item.posterUrl;
+  const palette = usePalette(showBackdrop ? null : item.posterUrl ?? bgSrc);
+  const bgStyle = palette ? ({ '--tint-a': palette.a, '--tint-b': palette.b, '--tint-c': palette.c } as CSSProperties) : undefined;
 
   const people: Credit[] = useMemo(() => {
     const seen = new Set<string>();
@@ -256,86 +300,152 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
           : 'Auto'
         : subtitleLabel(subtitleTracks.find((t) => t.id === subChoice) ?? subtitleTracks[0]);
 
+  const titleLink = (isEpisode || isSeason) && item.showId ? `/item/${encodeURIComponent(item.showId)}` : null;
+
   return (
-    <div className="detail">
-      <div className="detail__bg" aria-hidden>
-        <Img src={bg} title={item.title} width={780} showTitle={false} eager />
+    <div className={`detail ${showBackdrop ? 'detail--backdrop' : ''}`} style={posterVars(size)}>
+      <div className="detail__bg" aria-hidden style={bgStyle}>
+        {showBackdrop && <Img src={bgSrc} title={item.title} width={1280} showTitle={false} eager />}
         <div className="detail__bg-tint" />
       </div>
 
       <div className="detail__content">
+        <PageHeader
+          className="page"
+          title={library ? <Link to={libraryHref(library)}>{library.name}</Link> : isMovie ? 'Filmer' : 'Serier'}
+          subtitle={system?.name || 'Skjold'}
+          menu={<LibraryMenu library={library} />}
+          size={size}
+          onSize={setSize}
+          onGrid={library ? () => navigate(libraryHref(library, 'library')) : undefined}
+          gridLabel="Vis hele biblioteket"
+          extra={
+            <>
+              {(isEpisode || isSeason) && <SiblingStepper item={item} />}
+              <button
+                className={`phead__icon ${showBackdrop ? 'is-on' : ''}`}
+                onClick={() =>
+                  setShowBackdrop((b) => {
+                    writeLocal(BACKDROP_KEY, !b);
+                    return !b;
+                  })
+                }
+                aria-pressed={showBackdrop}
+                aria-label={showBackdrop ? 'Vis fargetone i bakgrunnen' : 'Vis bakgrunnsbilde'}
+                title={showBackdrop ? 'Vis fargetone i bakgrunnen' : 'Vis bakgrunnsbilde'}
+                data-nav
+              >
+                <Icon name="image" size={20} />
+              </button>
+            </>
+          }
+        />
+
         <div className="detail__top page">
           <div className={`detail__art ${isEpisode ? 'detail__art--wide' : ''}`}>
             <div className="detail__poster">
-              <Img src={art} title={item.title} width={isEpisode ? 780 : 500} eager />
-              {unplayed > 0 && <span className="card__corner detail__corner">{unplayed}</span>}
+              <Img src={art} title={isEpisode ? item.title : mainTitle} width={isEpisode ? 780 : 500} eager />
+              {item.userData.played ? (
+                <span className="card__corner detail__corner" title="Sett">
+                  <Icon name="check" size={17} strokeWidth={3} />
+                </span>
+              ) : unplayed > 0 ? (
+                <span className="card__corner detail__corner">{unplayed}</span>
+              ) : null}
+              {artProgress > 0.005 && (
+                <span className="card__progress" aria-hidden>
+                  <span style={{ width: `${Math.min(100, artProgress * 100)}%` }} />
+                </span>
+              )}
+              {playTarget && (
+                <button className="detail__art-play" onClick={() => playNow(playTarget)} aria-label={`${playLabel} ${mainTitle}`} tabIndex={-1}>
+                  <Icon name="play" size={30} />
+                </button>
+              )}
             </div>
             {caption && <div className="detail__caption">{caption}</div>}
           </div>
 
           <div className="detail__info">
-            {isEpisode && item.showId ? (
-              <h1 className="detail__title">
-                <Link to={`/item/${encodeURIComponent(item.showId)}${item.seasonId ? `?season=${encodeURIComponent(item.seasonId)}` : ''}`}>{mainTitle}</Link>
-              </h1>
-            ) : (
-              <h1 className="detail__title">{mainTitle}</h1>
-            )}
-            {subtitle && <div className="detail__subtitle">{subtitle}</div>}
+            <h1 className="detail__title">{titleLink ? <Link to={titleLink}>{mainTitle}</Link> : mainTitle}</h1>
+            {subtitle && <h2 className="detail__subtitle">{subtitle}</h2>}
             {isEpisode && (item.seasonNumber != null || item.episodeNumber != null) && (
               <div className="detail__se">
-                {item.seasonNumber != null && <span>Sesong {item.seasonNumber}</span>}
+                {item.seasonNumber != null && (item.seasonId ? <Link to={`/item/${encodeURIComponent(item.seasonId)}`}>Sesong {item.seasonNumber}</Link> : <span>Sesong {item.seasonNumber}</span>)}
                 {item.episodeNumber != null && (
                   <span>
                     Episode {item.episodeNumber}
                     {item.episodeEnd && item.episodeEnd !== item.episodeNumber ? `–${item.episodeEnd}` : ''}
                   </span>
                 )}
+                {remaining && <span className="detail__left">{remaining}</span>}
               </div>
             )}
             <div className="detail__meta">
               {item.officialRating && <span className="age-box">{item.officialRating}</span>}
               {date && <span>{date}</span>}
+              {year && <span>{year}</span>}
               {runtime && <span>{runtime}</span>}
-              {item.genres.length > 0 && <span className="detail__genres">{item.genres.slice(0, 3).join(', ')}</span>}
+              {isMovie && remaining && <span className="detail__left">{remaining}</span>}
+              {episodesCount != null && episodesCount > 0 && <span>{`${episodesCount} ${episodesCount === 1 ? 'episode' : 'episoder'}`}</span>}
+              {isShow && item.childCount ? <span>{`${item.childCount} ${item.childCount === 1 ? 'sesong' : 'sesonger'}`}</span> : null}
             </div>
-            {(rating || qualityBadges.length > 0) && (
-              <div className="detail__ratings">
-                {rating && (
-                  <span className="rating-chip" title="Vurdering fra TMDB">
-                    <Icon name="star" size={15} filled className="rating-chip__star" />
-                    {rating}
-                    <span className="rating-chip__src">TMDB</span>
+            {(isShow || isMovie) && genreLine(item.genres) && <div className="detail__genres">{genreLine(item.genres)}</div>}
+
+            <div className="detail__ratings">
+              {rating && (
+                <span className="rating-chip" title="Snittvurdering fra TMDB">
+                  <span className="rating-chip__star">★</span> {rating}
+                </span>
+              )}
+              {item.rating ? (
+                <span className="rating-chip" title="Publikumsvurdering på TMDB">
+                  <span className="rating-chip__src">TMDB</span> {Math.round(item.rating * 10)} %
+                </span>
+              ) : null}
+              {myRating != null && (
+                <span className="rating-chip rating-chip--mine" title="Din vurdering">
+                  <span className="rating-chip__src">Din</span>
+                  <span className="rating-chip__stars" aria-label={`${myRating / 2} av 5 stjerner`}>
+                    {'★'.repeat(Math.round(myRating / 2))}
+                    <span className="rating-chip__off">{'★'.repeat(5 - Math.round(myRating / 2))}</span>
                   </span>
-                )}
-                {qualityBadges.map((b) => (
-                  <span key={b} className="qbadge qbadge--inline">
-                    {b}
-                  </span>
-                ))}
-              </div>
-            )}
+                </span>
+              )}
+              {qualityBadges.map((b) => (
+                <span key={b} className="qbadge qbadge--inline">
+                  {b}
+                </span>
+              ))}
+              <button className="rate-pill" onClick={() => setDialog('rating')} data-nav>
+                <Icon name="star" size={15} /> {myRating != null ? 'Endre vurdering' : 'Gi vurdering'}
+              </button>
+            </div>
 
             <div className="detail__actions">
               {playTarget ? (
-                <button className="btn btn--play" onClick={() => navigate(playHref(playTarget))} data-nav>
+                <button className="btn btn--play" onClick={() => playNow(playTarget)} data-nav>
                   <Icon name="play" size={20} />
                   {playLabel}
-                  {isShow && playTarget.type === 'episode' && <span className="btn--play__ep">{episodeCode(playTarget)}</span>}
                 </button>
-              ) : isShow && !episodes ? (
+              ) : isSeason && !episodes ? (
                 <button className="btn btn--play" disabled>
                   <Spinner size={18} />
                 </button>
               ) : null}
               <ActionButton
-                icon="heart"
+                icon="bookmark"
                 filled={item.userData.favorite}
                 on={item.userData.favorite}
                 label={item.userData.favorite ? 'Fjern fra favoritter' : 'Legg til i favoritter'}
                 onClick={toggleFavorite}
                 disabled={busy === 'fav'}
               />
+              {isShow && item.trailerUrl && (
+                <a href={item.trailerUrl} target="_blank" rel="noreferrer" className="dbtn" title="Trailer" aria-label="Trailer" data-nav>
+                  <Icon name="trailer" size={24} />
+                </a>
+              )}
               <button
                 className={`dbtn ${item.userData.played ? 'is-on' : ''}`}
                 onClick={togglePlayed}
@@ -348,141 +458,109 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
                 {item.userData.played ? <CheckFilled /> : <Icon name="checkCircle" size={26} />}
               </button>
               <ActionButton icon="download" label="Last ned" onClick={() => setDialog('download')} />
-              {isAdmin && <ActionButton icon="pencil" label="Rediger metadata" onClick={() => setDialog('edit')} />}
+              {isAdmin && <ActionButton icon="pencil" label="Rediger" onClick={() => setDialog('edit')} />}
               <ActionButton icon="share" label="Del – kopier lenke" onClick={share} />
-              {item.trailerUrl && (
+              {isMovie && item.trailerUrl && (
                 <a href={item.trailerUrl} target="_blank" rel="noreferrer" className="dbtn" title="Trailer" aria-label="Trailer" data-nav>
-                  <Icon name="film" size={24} />
+                  <Icon name="trailer" size={24} />
                 </a>
               )}
-              <Menu label="Flere valg" items={menuItems} buttonClassName="dbtn" align="left" trigger={<Icon name="more" size={26} strokeWidth={3} />} />
+              <Menu label="Flere valg" items={menuItems} buttonClassName="dbtn" align="left" trigger={<Icon name="dots" size={26} />} />
               {busy === 'refresh' && <Spinner size={20} />}
             </div>
 
             {item.tagline && <p className="detail__tagline">{item.tagline}</p>}
             {item.overview && <Overview text={item.overview} />}
 
-            <dl className="tech">
-              <div className="tech__col">
-                {isShow ? (
-                  <>
-                    {writers.length > 0 && <TechRow label="Skapt av">{people2links(writers.slice(0, 4))}</TechRow>}
-                    {item.studios.length > 0 && <TechRow label="Studio">{item.studios.slice(0, 3).join(', ')}</TechRow>}
-                  </>
-                ) : (
-                  <>
-                    {directors.length > 0 && <TechRow label="Regi">{people2links(directors.slice(0, 3))}</TechRow>}
-                    {writers.length > 0 && <TechRow label="Manus">{people2links(writers.slice(0, 4))}</TechRow>}
-                  </>
-                )}
-              </div>
-              <div className="tech__col">
-                {isShow ? (
-                  <>
-                    {item.status && (
-                      <TechRow label="Status">{item.status === 'Ended' ? 'Avsluttet' : item.status === 'Returning Series' ? 'Pågående' : item.status}</TechRow>
-                    )}
-                    {item.premiereDate && <TechRow label="Første episode">{formatDate(item.premiereDate)}</TechRow>}
-                  </>
-                ) : (
-                  <>
-                    {videoLabel(source) && <TechRow label="Video">{videoLabel(source)}</TechRow>}
-                    {audioLabel(source) && <TechRow label="Lyd">{audioLabel(source)}</TechRow>}
-                    {source && (
-                      <TechRow label="Undertekster">
-                        <Menu
-                          label="Velg undertekster for neste avspilling"
-                          buttonClassName="sub-pick"
-                          align="left"
-                          tooltip={false}
-                          trigger={
-                            <>
-                              {subLabel}
-                              <Icon name="caretDown" size={16} />
-                            </>
-                          }
-                          items={[
-                            { label: 'Automatisk (fra innstillinger)', checked: subChoice === 'auto', onSelect: () => setSubChoice('auto') },
-                            { label: 'Av', checked: subChoice === 'off', onSelect: () => setSubChoice('off') },
-                            ...subtitleTracks.map((t) => ({ label: subtitleLabel(t), checked: subChoice === t.id, onSelect: () => setSubChoice(t.id) })),
-                          ]}
-                        />
-                      </TechRow>
-                    )}
-                  </>
-                )}
-              </div>
-            </dl>
+            <YourActivity item={item} remaining={remaining} />
+
+            {(isMovie || isEpisode) && (
+              <dl className="tech">
+                <div className="tech__col">
+                  {directors.length > 0 && <TechRow label="Regissert av">{people2links(directors.slice(0, 3))}</TechRow>}
+                  {writers.length > 0 && <TechRow label="Skrevet av">{people2links(writers.slice(0, 4))}</TechRow>}
+                  {!directors.length && !writers.length && item.studios.length > 0 && <TechRow label="Studio">{item.studios.slice(0, 3).join(', ')}</TechRow>}
+                </div>
+                <div className="tech__col">
+                  {videoLabel(source) && <TechRow label="Video">{videoLabel(source)}</TechRow>}
+                  {audioLabel(source) && <TechRow label="Lyd">{audioLabel(source)}</TechRow>}
+                  {source && (
+                    <TechRow label="Undertekster">
+                      <Menu
+                        label="Velg undertekster for neste avspilling"
+                        buttonClassName="sub-pick"
+                        align="left"
+                        tooltip={false}
+                        trigger={
+                          <>
+                            {subLabel}
+                            <Icon name="caretDown" size={16} />
+                          </>
+                        }
+                        items={[
+                          { label: 'Automatisk (fra innstillinger)', checked: subChoice === 'auto', onSelect: () => setSubChoice('auto') },
+                          { label: 'Av', checked: subChoice === 'off', onSelect: () => setSubChoice('off') },
+                          ...subtitleTracks.map((t) => ({ label: subtitleLabel(t), checked: subChoice === t.id, onSelect: () => setSubChoice(t.id) })),
+                        ]}
+                      />
+                    </TechRow>
+                  )}
+                </div>
+              </dl>
+            )}
+            {isShow && (writers.length > 0 || item.studios.length > 0 || item.status) && (
+              <dl className="tech">
+                <div className="tech__col">
+                  {writers.length > 0 && <TechRow label="Skapt av">{people2links(writers.slice(0, 4))}</TechRow>}
+                  {item.studios.length > 0 && <TechRow label="Studio">{item.studios.slice(0, 3).join(', ')}</TechRow>}
+                </div>
+                <div className="tech__col">
+                  {item.status && <TechRow label="Status">{item.status === 'Ended' ? 'Avsluttet' : item.status === 'Returning Series' ? 'Pågående' : item.status}</TechRow>}
+                  {item.premiereDate && <TechRow label="Første episode">{formatDate(item.premiereDate)}</TechRow>}
+                </div>
+              </dl>
+            )}
           </div>
         </div>
+
+        {isShow && seasons.length > 0 && (
+          <Shelf title="Sesonger">
+            {seasons.map((s) => (
+              <MediaCard key={s.id} item={{ ...s, showTitle: s.showTitle ?? item.title }} />
+            ))}
+          </Shelf>
+        )}
+
+        {isSeason && (
+          <section className="page season-eps">
+            <h2 className="shelf__title">{episodes ? `${episodes.length} ${episodes.length === 1 ? 'episode' : 'episoder'}` : 'Episoder'}</h2>
+            {episodesError && <ErrorState error={episodesError} onRetry={loadEpisodes} />}
+            {!episodes && !episodesError && <PageLoader />}
+            {episodes && episodes.length === 0 && <p className="muted">Ingen episoder i denne sesongen.</p>}
+            {episodes && episodes.length > 0 && (
+              <div className="episode-grid">
+                {episodes.map((ep) => (
+                  <MediaCard key={ep.id} item={ep} variant="thumb" inSeason note={ep.userData.played ? null : formatRemaining(ep)} />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
 
         {people.length > 0 && (
           <Shelf title="Skuespillere og team" variant="person">
             {people.map((c) => (
-              <PersonCard key={c.personId + c.role} id={c.personId} name={c.name} role={c.role} profileUrl={c.profileUrl} />
+              <PersonCard key={c.personId + c.role} id={c.personId} name={c.name} role={roleLabel(c.role)} profileUrl={c.profileUrl} />
             ))}
           </Shelf>
         )}
 
-        {isShow && seasons.length > 0 && (
-          <section className="seasons page">
-            {seasons.length > 1 && (
-              <div className="seasons__picker" role="tablist" aria-label="Sesonger">
-                {seasons.map((s) => (
-                  <button
-                    key={s.id}
-                    role="tab"
-                    aria-selected={s.id === seasonId}
-                    className={`season-tab ${s.id === seasonId ? 'is-active' : ''}`}
-                    onClick={() => setParams({ season: s.id }, { replace: true })}
-                    data-nav
-                  >
-                    {s.title || `Sesong ${s.seasonNumber}`}
-                    {s.unplayedCount ? <span className="season-tab__count">{s.unplayedCount}</span> : null}
-                  </button>
-                ))}
-              </div>
-            )}
-            <h2 className="shelf__title seasons__title">
-              {episodes ? `${episodes.length} ${episodes.length === 1 ? 'episode' : 'episoder'}` : 'Episoder'}
-              {seasons.length === 1 && season && <span className="seasons__name">{season.title || `Sesong ${season.seasonNumber}`}</span>}
-            </h2>
-            {episodesError && <ErrorState error={episodesError} onRetry={loadEpisodes} />}
-            {!episodes && !episodesError && <PageLoader />}
-            {episodes && episodes.length === 0 && <p className="muted">Ingen episoder i denne sesongen.</p>}
-            {episodes && episodes.length > 0 && <EpisodeList episodes={episodes} onTogglePlayed={toggleEpisodePlayed} />}
-          </section>
-        )}
-
         {similar.data && similar.data.length > 0 && (
-          <Shelf title="Mer som dette">
+          <Shelf title="Lignende">
             {similar.data.map((s) => (
               <MediaCard key={s.id} item={s} />
             ))}
           </Shelf>
-        )}
-
-        {(source || item.originalTitle || item.externalIds.imdb) && (
-          <section className="detail__facts page">
-            <h2 className="shelf__title">Informasjon</h2>
-            <dl className="facts">
-              {item.originalTitle && item.originalTitle !== item.title && <Fact label="Originaltittel">{item.originalTitle}</Fact>}
-              {!isShow && item.studios.length > 0 && <Fact label="Studio">{item.studios.join(', ')}</Fact>}
-              {source && (
-                <Fact label="Fil">
-                  {source.container.toUpperCase()} · {formatBytes(source.size)}
-                  {source.bitrate ? ` · ${(source.bitrate / 1_000_000).toLocaleString('nb-NO', { maximumFractionDigits: 1 })} Mbps` : ''}
-                </Fact>
-              )}
-              {item.externalIds.imdb && (
-                <Fact label="IMDb">
-                  <a href={`https://www.imdb.com/title/${item.externalIds.imdb}/`} target="_blank" rel="noreferrer">
-                    {item.externalIds.imdb}
-                  </a>
-                </Fact>
-              )}
-            </dl>
-          </section>
         )}
       </div>
 
@@ -490,8 +568,39 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
       {dialog === 'edit' && <EditMetadataDialog item={item} onClose={() => setDialog(null)} onDone={(d) => { setItem(d); setDialog(null); }} />}
       {dialog === 'segments' && <SegmentsDialog item={item} onClose={() => setDialog(null)} onSaved={() => { setDialog(null); reload(); }} />}
       {dialog === 'subtitles' && <SubtitlesDialog item={item} onClose={() => setDialog(null)} onChanged={reload} />}
-      {dialog === 'download' && <DownloadDialog item={item} season={season} onClose={() => setDialog(null)} />}
+      {dialog === 'download' && <DownloadDialog item={item} season={null} onClose={() => setDialog(null)} />}
+      {dialog === 'rating' && <RatingDialog itemId={item.id} title={isEpisode || isSeason ? `${mainTitle} – ${subtitle}` : mainTitle} rating={myRating} onClose={() => setDialog(null)} onSaved={setMyRating} />}
     </div>
+  );
+}
+
+const ROLE_NB: Record<string, string> = { Director: 'Regissør', Writer: 'Manus', Screenplay: 'Manus', Creator: 'Skaper', Producer: 'Produsent', 'Executive Producer': 'Utøvende produsent', Novel: 'Roman' };
+const roleLabel = (r: string) => ROLE_NB[r] ?? r;
+
+/** «Aktivitet fra deg»: avatar + last watched / play count / progress. */
+function YourActivity({ item, remaining }: { item: ItemDetail; remaining: string | null }) {
+  const { user } = useAuth();
+  const ud = item.userData;
+  const parts: string[] = [];
+  if (item.type === 'show' || item.type === 'season') {
+    if (ud.played) parts.push('Du har sett alt');
+    else if (ud.progress > 0) parts.push(`${Math.round(ud.progress * 100)} % sett`);
+    if (ud.lastPlayedAt) parts.push(`sist sett ${formatDate(ud.lastPlayedAt, { day: 'numeric', month: 'long', year: 'numeric' })}`);
+  } else {
+    if (ud.lastPlayedAt) parts.push(`${ud.played ? 'Sett' : 'Sist spilt av'} ${formatDate(ud.lastPlayedAt, { day: 'numeric', month: 'long', year: 'numeric' })}`);
+    if (ud.playCount > 0) parts.push(`spilt av ${ud.playCount} ${ud.playCount === 1 ? 'gang' : 'ganger'}`);
+    if (remaining) parts.push(remaining);
+  }
+  if (!parts.length) parts.push('Ikke sett ennå');
+  const text = parts.join(' · ');
+  return (
+    <section className="you">
+      <h3 className="you__title">Aktivitet fra deg</h3>
+      <div className="you__row">
+        <UserAvatar user={user} />
+        <span className="you__text">{text.charAt(0).toUpperCase() + text.slice(1)}</span>
+      </div>
+    </section>
   );
 }
 
@@ -504,31 +613,9 @@ function people2links(list: Credit[]): ReactNode {
   ));
 }
 
-function ActionButton({
-  icon,
-  label,
-  onClick,
-  on,
-  filled,
-  disabled,
-}: {
-  icon: IconName;
-  label: string;
-  onClick: () => void;
-  on?: boolean;
-  filled?: boolean;
-  disabled?: boolean;
-}) {
+function ActionButton({ icon, label, onClick, on, filled, disabled }: { icon: IconName; label: string; onClick: () => void; on?: boolean; filled?: boolean; disabled?: boolean }) {
   return (
-    <button
-      className={`dbtn ${on ? 'is-on' : ''}`}
-      onClick={onClick}
-      disabled={disabled}
-      aria-label={label}
-      title={label}
-      aria-pressed={on === undefined ? undefined : on}
-      data-nav
-    >
+    <button className={`dbtn ${on ? 'is-on' : ''}`} onClick={onClick} disabled={disabled} aria-label={label} title={label} aria-pressed={on === undefined ? undefined : on} data-nav>
       <Icon name={icon} size={24} filled={filled} />
     </button>
   );
@@ -579,15 +666,6 @@ function Overview({ text }: { text: string }) {
 function TechRow({ label, children }: { label: string; children: ReactNode }) {
   return (
     <div className="tech__row">
-      <dt>{label}</dt>
-      <dd>{children}</dd>
-    </div>
-  );
-}
-
-function Fact({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <div className="fact">
       <dt>{label}</dt>
       <dd>{children}</dd>
     </div>

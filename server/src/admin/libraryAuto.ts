@@ -104,6 +104,15 @@ export function startLibraryAutomation(scan: (libraryId: string) => void) {
   scanFn = scan;
   restartWatching();
   restartPeriodic();
+  // New / edited libraries: restart the watchers when the folder list changes
+  let sig = JSON.stringify(all('SELECT id, paths FROM libraries'));
+  setInterval(() => {
+    const now = JSON.stringify(all('SELECT id, paths FROM libraries'));
+    if (now !== sig) {
+      sig = now;
+      restartWatching();
+    }
+  }, 30_000).unref();
   onSettingsChange((changed) => {
     if (changed.some((k) => k === 'libraryAutoScan' || k === 'engineMode')) restartWatching();
     if (changed.includes('libraryScanIntervalHours')) restartPeriodic();

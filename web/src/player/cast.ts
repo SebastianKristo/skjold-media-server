@@ -154,6 +154,10 @@ export const castControls = {
   stop: () => controller?.stop(),
 };
 
+/** True while a receiver plays something we loaded (the web player's controls then drive the TV). */
+export const isCasting = () => snap.state === 'connected' && !!snap.itemId;
+export const castTime = () => snap.time;
+
 export function useCast(): CastSnapshot {
   const [s, setS] = useState(snap);
   useEffect(() => {

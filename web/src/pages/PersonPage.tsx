@@ -5,6 +5,7 @@ import { Img } from '../components/Img';
 import { MediaCard } from '../components/MediaCard';
 import { formatDate } from '../utils/format';
 import { useAsync, useDocumentTitle } from '../utils/hooks';
+import { posterVars, usePosterSize } from '../components/PageHeader';
 import { useState } from 'react';
 
 export function PersonPage() {
@@ -12,6 +13,7 @@ export function PersonPage() {
   const { data: p, error, loading, reload } = useAsync((signal) => api.person(id, signal), [id]);
   const [expanded, setExpanded] = useState(false);
   useDocumentTitle(p?.name);
+  const [size] = usePosterSize();
 
   if (loading && !p) return <PageLoader />;
   if (error) return <div className="page page--padded-top"><ErrorState error={error} onRetry={reload} /></div>;
@@ -32,7 +34,7 @@ export function PersonPage() {
   const long = bio.length > 600;
 
   return (
-    <div className="page page--padded-top person">
+    <div className="page page--padded-top person" style={posterVars(size)}>
       <header className="person__header">
         <div className="person__photo">
           <Img src={p.profileUrl} title={p.name} width={400} round eager />

@@ -19,8 +19,10 @@ import { libraryHref, ShellDataProvider, useShellData } from './ShellData';
 import { UserAvatar } from './UserAvatar';
 
 const IS_MAC = typeof navigator !== 'undefined' && /mac|iphone|ipad/i.test(navigator.platform || navigator.userAgent);
-/** Where the wrench goes for admins (there is no separate /admin route; server admin lives under settings). */
-const ADMIN_HREF = '/settings?tab=server';
+/** Wrench (admins): the server admin area (/admin) when this build has it, otherwise the settings page. */
+// (?raw: only checks that the file exists – the module itself is never loaded from here)
+const HAS_ADMIN = Object.keys(import.meta.glob('../pages/admin/AdminShell.tsx', { query: '?raw', import: 'default' })).length > 0;
+const ADMIN_HREF = HAS_ADMIN ? '/admin' : '/settings';
 const LAST_SEEN_KEY = 'skjold.newItemsSeenAt';
 
 export function AppShell() {
@@ -540,7 +542,7 @@ function Sidebar() {
         {moreOpen && (
           <div className="sidebar__sub">
             <SideLink to="/search" icon="search" label="Søk" active={loc.pathname === '/search'} />
-            <SideLink to={genreTarget} icon="tag" label="Sjangre" active={tab === 'categories'} />
+            <SideLink to={genreTarget} icon="tag" label="Sjangre" active={false} />
             <SideLink to="/favorites" icon="bookmark" label="Favoritter" active={loc.pathname === '/favorites'} />
             <SideLink to="/discover" icon="sparkles" label="For deg" active={loc.pathname === '/discover'} />
             <SideLink to="/settings" icon="settings" label="Innstillinger" active={loc.pathname === '/settings'} />

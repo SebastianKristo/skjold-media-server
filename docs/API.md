@@ -171,6 +171,44 @@ Trickplay = { interval: number /* seconds between thumbnails */, width: number, 
 * Text subtitles are always delivered as side-loaded WebVTT (`SubtitleTrack.url`) – never burned unless image-based.
 * `DELETE /api/hls/:sessionId` when the player closes (server also reaps idle sessions after 60 s).
 
+### Casting (AirPlay / Chromecast)
+
+The phone is the remote, the TV fetches the stream by itself. Extra request fields on `POST /api/items/:id/playback`:
+```ts
+{ castTarget?: "chromecast" | "airplay",   // or device.name = "cast" (Chromecast / Google TV)
+  subtitleDelivery?: "sidecar" | "hls",     // "hls": text subtitles as WebVTT renditions inside the master playlist
+  sameNetwork?: boolean,                    // phone is on the server's LAN → castUrl uses the LAN address
+  castQueued?: boolean }                    // a queued episode (not playing yet) – not counted as an active transcode
+```
+* `castTarget` never gives `method: "direct"` (the receiver can't send auth headers – HLS URLs are capabilities); a direct
+  file is remuxed to HLS instead (AVPlayer on Apple TV handles HLS best). Cast sessions live 12 h without requests (queued
+  episodes are fetched by the TV later).
+* `cast` profile (default when `castTarget: "chromecast"`): H.264 High ≤ 4.1, ≤ 1080p, SDR, HEVC only if the client lists
+  it in `device.videoCodecs`, AAC/MP3 + AC-3/E-AC-3 passthrough (then fMP4 segments). `device.maxH264Level` (41 = 4.1)
+  is a general DeviceProfile field.
+* Image subtitles (PGS/VobSub) are burned in (`subtitleBurnedIn`, forces a transcode) – also when casting.
+* `subtitleDelivery: "hls"`: master playlist gets `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",…,URI="sub-<id>.m3u8"`
+  for every text subtitle (selected one `DEFAULT=YES`) and `SUBTITLES="subs"` on the variant. Each rendition is a WebVTT
+  playlist with one segment for the whole duration (`sub-<id>.hls.vtt`, offset and edits applied, `X-TIMESTAMP-MAP`).
+  Engine mode: Jellyfin's `SubtitleMethod=Hls` (selected text subtitle + the other text tracks; Skjold cue edits are not
+  applied there), image subtitles `SubtitleMethod=Encode`.
+
+Extra response fields (absolute URLs – the receiver fetches them itself):
+```ts
+{ castTarget: "chromecast" | "airplay" | null, subtitleDelivery: "sidecar" | "hls",
+  castBaseUrl: string,          // e.g. "http://192.168.1.10:7979" – make posterUrl etc. absolute with this
+  castUrl: string | null,       // absolute HLS master URL (null for direct play)
+  hlsSegmentFormat: "ts" | "fmp4" | null, // Cast: hlsSegmentFormat / hlsVideoSegmentFormat
+  castSubtitles: { id, language, title, forced, url /* absolute sidecar WebVTT, no auth, CORS */ }[] }
+```
+Base URL: the request's origin; the LAN address (`SKJOLD_LOCAL_URLS` or detected) when the phone uses the public address
+but says `sameNetwork`, or when the origin is localhost. Capability files: `/api/hls/:sid/sub-<id>.m3u8 | .hls.vtt | .vtt`
+(engine mode: `/api/engine/s/:key/skjold-subs/<id>.vtt`). `/api/hls/*`, `/api/engine/s/*`, `/api/images/*`, `/api/trickplay/*`
+answer CORS preflights (`OPTIONS` 204, `Access-Control-Allow-Origin: *`, `Range` allowed) for the Default Media Receiver.
+Progress: the phone reports `/api/playback/progress` with the receiver's position and the cast session id (segments come
+from the TV's IP – sessions are matched by id only). If the phone goes silent for > 45 s, the builtin engine keeps
+«Fortsett å se» moving from the TV's segment requests.
+
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/api/stream/:sourceId` | raw file, supports HTTP Range. `?download=1` sets Content-Disposition |

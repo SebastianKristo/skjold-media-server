@@ -20,13 +20,18 @@ import { startCloudSync, cancelAllPairings } from './cloud/pairing.js';
 import { stopTunnel } from './cloud/tunnel.js';
 import { startReaper } from './playback/hls.js';
 import { resumeDownloads } from './downloads.js';
-import { scanLibraryTask, watchLibraries } from './library/scanner.js';
+import { scanLibraryTask } from './library/scanner.js';
 import { installEngine, engineActive } from './engine/index.js';
+import adminHooks from './admin/hooks.js';
+import adminExtraRoutes from './routes/adminExtra.js';
+import { logStream } from './admin/logbuf.js';
+import { startAdmin } from './admin/index.js';
+import { startLibraryAutomation } from './admin/libraryAuto.js';
 
 const PUBLIC = [/^\/api\/health$/, /^\/api\/system\/info$/, /^\/api\/setup$/, /^\/api\/auth\/login$/, /^\/api\/hls\//, /^\/api\/images\//, /^\/api\/trickplay\//, /^\/api\/engine\/s\//, PASSWORDLESS_PUBLIC, CLOUD_PUBLIC, AVATARS_PUBLIC];
 
 const app = Fastify({
-  logger: { level: process.env.LOG_LEVEL ?? 'info', transport: undefined },
+  logger: { level: process.env.LOG_LEVEL ?? 'info', transport: undefined, stream: logStream }, // logStream: tee into Logger › Serverlogg
   trustProxy: true, // behind Cloudflare Tunnel / reverse proxies
   bodyLimit: 2 * 1024 * 1024,
   disableRequestLogging: true,
@@ -69,6 +74,8 @@ app.setErrorHandler((err: any, req, reply) => {
 
 // Medie-motor (Jellyfin) – must come before the routes so its interception hook applies to them
 await installEngine(app);
+// Admin hooks (traffic, sessions/history, settings validation, home rules) – root level, before the route plugins
+await app.register(adminHooks);
 
 await app.register(authRoutes);
 await app.register(libraryRoutes);
@@ -80,6 +87,7 @@ await app.register(calendarRoutes);
 await app.register(passwordlessRoutes);
 await app.register(cloudRoutes);
 await app.register(avatarRoutes);
+await app.register(adminExtraRoutes);
 
 app.get('/api/health', async () => ({ ok: true }));
 
@@ -113,23 +121,16 @@ if (config.initialLibraries && !get('SELECT id FROM libraries LIMIT 1')) {
 
 startReaper();
 resumeDownloads();
-// Builtin scanning only runs with the builtin engine (Jellyfin scans and watches its own libraries)
-let stopWatch = config.watchFs && !engineActive() ? watchLibraries() : () => {};
-
-// Periodic rescans
+// Builtin scanning only runs with the builtin engine (Jellyfin scans and watches its own libraries).
+// Monitoring + periodic scans follow Biblioteker › Innstillinger (admin/libraryAuto.ts; env vars give the defaults).
 const libs = () => (engineActive() ? [] : all<{ id: string }>('SELECT id FROM libraries'));
 setTimeout(() => libs().forEach((l) => scanLibraryTask(l.id)), 5_000).unref();
-if (config.scanIntervalHours > 0) {
-  setInterval(() => {
-    libs().forEach((l) => scanLibraryTask(l.id));
-    stopWatch();
-    stopWatch = config.watchFs && !engineActive() ? watchLibraries() : () => {};
-  }, config.scanIntervalHours * 3600_000).unref();
-}
+startLibraryAutomation((id) => scanLibraryTask(id));
 
 await app.listen({ port: config.port, host: config.host });
 // Skjold Cloud: heartbeat (A4) and cloudflared for the Skjold domain
 startCloudSync(app.log);
+startAdmin();
 app.log.info(`Skjold ${config.version} kjører på http://${config.host}:${config.port} (data: ${config.dataDir})`);
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
