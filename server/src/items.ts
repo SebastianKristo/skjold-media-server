@@ -1,5 +1,7 @@
 import { all, get, json, run } from './db.js';
 import { now } from './util/misc.js';
+import { getSettings } from './settings.js';
+import { isFinished } from './admin/playRules.js';
 import type { ItemRow } from './metadata/matcher.js';
 import type { AudioInfo, VideoInfo, EmbeddedSub } from './library/probe.js';
 
@@ -360,8 +362,9 @@ export function setFavorite(userId: string, itemId: string, fav: boolean) {
 
 export function savePosition(userId: string, item: ItemRow, position: number) {
   const runtime = item.runtime || 0;
-  const credits = get<{ start: number }>("SELECT start FROM segments WHERE item_id = ? AND type = 'credits' ORDER BY start DESC LIMIT 1", item.id);
-  const finished = runtime > 0 && (position / runtime >= 0.92 || (credits && position >= credits.start && credits.start > runtime * 0.5));
+  // First credits marker in the second half; rules from Biblioteker › Innstillinger (sett-terskel / fullføring)
+  const credits = get<{ start: number }>("SELECT start FROM segments WHERE item_id = ? AND type = 'credits' AND start > ? ORDER BY start ASC LIMIT 1", item.id, runtime * 0.5);
+  const finished = isFinished(position, runtime, credits?.start, getSettings());
   const t = now();
   if (finished) {
     run(

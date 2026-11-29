@@ -227,8 +227,17 @@ test('remote access: rename, invalid / taken names, manual remoteUrl wins, disab
   assert.equal((await req('PUT', '/api/cloud/remote', { enabled: true, name: 'Ugyldig_navn' })).status, 400);
   assert.equal((await req('PUT', '/api/cloud/remote', { enabled: true, name: 'ab' })).status, 400);
   const taken = await req('PUT', '/api/cloud/remote', { enabled: true, name: 'tatt' });
-  assert.equal(taken.status, 409);
+  assert.equal(taken.status, 400);
   assert.match(taken.body.error, /tatt/);
+  assert.equal((await req('PUT', '/api/cloud/remote', { enabled: true, name: 'to--streker' })).status, 400);
+  assert.equal((await req('PUT', '/api/cloud/remote', { enabled: true, name: '-stue' })).status, 400);
+  for (const [code, text] of [[403, /Bare administratorer/], [503, /ikke satt opp i Skjold Cloud/], [400, /Cloudflare svarte 500/]] as const) {
+    hjem.remotePutError = code;
+    const e = await req('PUT', '/api/cloud/remote', { enabled: true });
+    assert.equal(e.status, code);
+    assert.match(e.body.error, text);
+  }
+  hjem.remotePutError = null;
 
   const renamed = await req('PUT', '/api/cloud/remote', { enabled: true, name: 'stue' });
   assert.equal(renamed.status, 200, renamed.raw);
@@ -341,15 +350,23 @@ test('pairing: denied, expired and slow_down', async () => {
   assert.equal(r.body.status, 'approved');
 });
 
-test('hjem without D (no remote) and with oidc: null degrades gracefully', async () => {
+test('remote not turned on ({enabled:false, error}), hjem without D (no remote) and oidc: null degrade gracefully', async () => {
   hjem.scenario = 'approve';
   hjem.remoteOnPoll = false;
-  hjem.oidcNull = true;
   let start = await req('POST', '/api/cloud/pair/start');
   let r = await waitStatus(`/api/cloud/pair/${start.body.pairingId}`);
   assert.equal(r.body.status, 'approved');
-  assert.match(r.body.message, /ingen innloggingsklient/);
   let st = (await req('GET', '/api/cloud/status')).body;
+  assert.deepEqual(st.remote, { available: true, enabled: false, url: null, hostname: null, status: 'disabled', lastError: 'Fjerntilgang ble ikke slått på: Cloudflare-nøkkelen mangler' });
+  assert.equal(settings.getSettings().remoteUrl, '', 'the old Skjold domain is gone with the old server');
+
+  hjem.remoteOnPoll = 'absent';
+  hjem.oidcNull = true;
+  start = await req('POST', '/api/cloud/pair/start');
+  r = await waitStatus(`/api/cloud/pair/${start.body.pairingId}`);
+  assert.equal(r.body.status, 'approved');
+  assert.match(r.body.message, /ingen innloggingsklient/);
+  st = (await req('GET', '/api/cloud/status')).body;
   assert.equal(st.paired, true);
   assert.deepEqual(st.remote, { available: false, enabled: false, url: null, hostname: null, status: 'disabled', lastError: null });
   assert.equal(settings.getSettings().skjoldIdClientId, '', 'the old auto-filled client belonged to the old server');

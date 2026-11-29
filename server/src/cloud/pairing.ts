@@ -457,6 +457,8 @@ export function startCloudSync(log: { warn: (o: unknown, msg?: string) => void }
 
 export const REMOTE_UNAVAILABLE = 'Fjerntilgang er ikke tilgjengelig ennå i Skjold Cloud';
 const REMOTE_NAME = /^[a-z0-9](?:[a-z0-9-]{1,28})[a-z0-9]$/;
+/** Same rules as Skjold-hjem: 3–30 of a–z 0–9 -, no hyphen first/last, no "--". */
+export const validRemoteName = (n: string) => REMOTE_NAME.test(n) && !n.includes('--');
 let applyingRemote = false;
 
 /** Store a `remote` object from hjem (A3 poll / remote PUT), set remoteUrl and start or stop cloudflared. */
@@ -469,6 +471,7 @@ export function applyRemote(raw: any) {
     hostname: clip(raw?.hostname, 253),
     url: url && /^https:\/\//i.test(url) ? url.replace(/\/+$/, '') : null,
     tunnelId: clip(raw?.tunnel_id, 200),
+    error: raw?.enabled === true ? null : clip(raw?.error ?? raw?.message, 300),
   };
   // A new token only comes when the tunnel was (re)created – otherwise keep the one we have for the same tunnel.
   const token = clip(raw?.tunnel_token, 8192) ?? (prev?.tunnelId && prev.tunnelId === remote.tunnelId ? s.cloudTunnelToken : '');
@@ -508,7 +511,7 @@ export function remoteStatus() {
     url: r?.url ?? null,
     hostname: r?.hostname ?? null,
     status: enabled ? t.status : 'disabled',
-    lastError: enabled ? t.lastError : null,
+    lastError: enabled ? t.lastError : r?.error ? `Fjerntilgang ble ikke slått på: ${r.error}` : null,
   };
 }
 
@@ -519,22 +522,24 @@ export async function setRemote(body: { enabled?: unknown; name?: unknown }) {
   let name: string | undefined;
   if (body.name !== undefined && body.name !== null && body.name !== '') {
     name = String(body.name).trim().toLowerCase();
-    if (!REMOTE_NAME.test(name)) throw new HttpError(400, 'Navnet kan bare ha a–z, 0–9 og bindestrek (3–30 tegn, ikke bindestrek først eller sist)');
+    if (!validRemoteName(name)) throw new HttpError(400, 'Navnet kan bare ha a–z, 0–9 og bindestrek (3–30 tegn, ikke bindestrek først/sist eller to på rad)');
   }
   const s = getSettings();
   const r = await hjem('PUT', `/api/cloud/servers/${encodeURIComponent(s.cloudServerId)}/remote`, { enabled: body.enabled, ...(name ? { name } : {}) }, {
     id: s.cloudServerId,
     secret: s.cloudServerSecret,
   });
-  if (r.status === 401 || r.status === 403) {
+  if (r.status === 401) {
     updateSettings({ cloudLastError: INVALID_LINK_MESSAGE }, { internal: true });
     throw new HttpError(409, INVALID_LINK_MESSAGE);
   }
   if (r.status < 200 || r.status >= 300) {
     const d = r.data ?? {};
     const detail = [d.message, d.error_description, d.error].find((v) => typeof v === 'string' && v) as string | undefined;
+    if (r.status === 403) throw new HttpError(403, 'Bare administratorer kan slå på fjerntilgang');
+    if (r.status === 503) throw new HttpError(503, 'Fjerntilgang er ikke satt opp i Skjold Cloud ennå');
     if (r.status === 409) throw new HttpError(409, detail && detail !== 'conflict' ? detail : 'Adressen er allerede tatt – velg et annet navn');
-    if (r.status === 400 || r.status === 422) throw new HttpError(400, detail || 'Skjold Cloud godtok ikke navnet');
+    if (r.status === 400 || r.status === 422) throw new HttpError(400, detail && detail !== 'remote_failed' ? detail : 'Skjold Cloud kunne ikke slå på fjerntilgang');
     if (r.status === 404 || r.status === 405 || r.status === 501) throw new HttpError(501, REMOTE_UNAVAILABLE);
     throw hjemError(r, 'Kunne ikke endre fjerntilgang');
   }

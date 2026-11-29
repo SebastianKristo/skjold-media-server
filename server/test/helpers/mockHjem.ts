@@ -36,7 +36,11 @@ export async function startMockHjem(port = 0) {
     pendingPolls: 1,
     interval: 0,
     expiresIn: 600,
-    remoteOnPoll: true,
+    /** poll `remote`: true → tunnel, false → { enabled: false, error: remoteError }, 'absent' → no remote (hjem before D) */
+    remoteOnPoll: true as boolean | 'absent',
+    remoteError: 'Cloudflare-nøkkelen mangler' as string | null,
+    /** status for PUT …/remote (null = ok) */
+    remotePutError: null as null | 400 | 403 | 503,
     /** oidc: null in the poll result (hjem got no usable redirect_uris) */
     oidcNull: false,
     /** F members list; null = endpoint not built yet (404) */
@@ -145,7 +149,8 @@ export async function startMockHjem(port = 0) {
         row.delivered = true;
         const id = `srv_${rnd(8)}`;
         const secret = `sks_${rnd(24)}`;
-        const remote = mock.remoteOnPoll ? remoteFor('hjemme', true, true) : undefined;
+        const remote =
+          mock.remoteOnPoll === 'absent' ? undefined : mock.remoteOnPoll ? remoteFor('hjemme', true, true) : { enabled: false, ...(mock.remoteError ? { error: mock.remoteError } : {}) };
         servers.set(id, { secret, revoked: false, remote });
         return send(200, {
           server_id: id,
@@ -178,11 +183,14 @@ export async function startMockHjem(port = 0) {
       }
       if (m[2] && req.method === 'PUT') {
         mock.remotePuts.push({ id, body });
-        if (body.name === 'tatt') return send(409, { error: 'conflict', message: 'Adressen media-tatt.skjold-lab.com er tatt' });
+        if (mock.remotePutError === 403) return send(403, { error: 'forbidden' });
+        if (mock.remotePutError === 503) return send(503, { error: 'not_configured' });
+        if (mock.remotePutError === 400) return send(400, { error: 'remote_failed', message: 'Cloudflare svarte 500' });
+        if (body.name === 'tatt') return send(400, { error: 'remote_failed', message: 'Navnet media-tatt er tatt' });
         const s = servers.get(id)!;
         const name = body.name ?? (s.remote?.hostname?.replace(/^media-|\.skjold-lab\.com$/g, '') || 'hjemme');
-        const recreated = !!body.name || !s.remote?.enabled;
-        s.remote = remoteFor(name, !!body.enabled, !!body.enabled && recreated);
+        // tunnel_token whenever enabled (a rename makes a new tunnel; the same name gives a new token for the same tunnel)
+        s.remote = body.enabled ? remoteFor(name, true, true) : { enabled: false };
         return send(200, { remote: s.remote });
       }
       if (req.method === 'PUT') {

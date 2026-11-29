@@ -1,5 +1,7 @@
 import type { AudioInfo, VideoInfo } from '../library/probe.js';
 import { getSettings } from '../settings.js';
+import { x264For } from '../admin/mediaSettings.js';
+import { hasFilter } from '../admin/capabilities.js';
 
 export interface Quality {
   id: string;
@@ -11,9 +13,12 @@ export interface Quality {
 
 export const QUALITIES: Quality[] = [
   { id: 'original', label: 'Original', maxHeight: null, videoBitrate: null, audioBitrate: null },
+  { id: '1080p-20', label: '1080p (20 Mbps)', maxHeight: 1080, videoBitrate: 20000, audioBitrate: 256 },
   { id: '1080p-8', label: '1080p (8 Mbps)', maxHeight: 1080, videoBitrate: 8000, audioBitrate: 192 },
   { id: '1080p-4', label: '1080p (4 Mbps)', maxHeight: 1080, videoBitrate: 4000, audioBitrate: 160 },
+  { id: '1080p-2', label: '1080p (2 Mbps)', maxHeight: 1080, videoBitrate: 2000, audioBitrate: 128 },
   { id: '720p-3', label: '720p (3 Mbps)', maxHeight: 720, videoBitrate: 3000, audioBitrate: 128 },
+  { id: '720p-2', label: '720p (2 Mbps)', maxHeight: 720, videoBitrate: 2000, audioBitrate: 128 },
   { id: '720p-1.5', label: '720p (1,5 Mbps)', maxHeight: 720, videoBitrate: 1500, audioBitrate: 128 },
   { id: '480p-1', label: '480p (1 Mbps)', maxHeight: 480, videoBitrate: 1000, audioBitrate: 96 },
   { id: '360p-0.5', label: '360p (0,5 Mbps)', maxHeight: 360, videoBitrate: 500, audioBitrate: 64 },
@@ -128,7 +133,8 @@ export function plan(opts: {
     audioCopy: false,
     targetHeight,
     videoBitrate,
-    tonemap: hdrProblem,
+    // Biblioteker › Avspilling › Innstillinger: «HDR-tonemapping» off = HDR is converted without tone mapping (flat colours)
+    tonemap: hdrProblem && getSettings().hdrToneMapping !== false,
     segmentType: 'ts',
     audioChannels: 2,
   };
@@ -142,13 +148,22 @@ export function videoEncoderArgs(p: EncodePlan, opts: { forceKeyframesAt?: numbe
   const enc: string[] = [];
   const kbps = p.videoBitrate ?? 5000;
   const scale = p.targetHeight ? `scale=-2:${p.targetHeight}` : null;
-  if (p.tonemap) {
-    filters.push('zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', 'tonemap=tonemap=hable:desat=0', 'zscale=t=bt709:m=bt709:r=tv', 'format=yuv420p');
-  }
+  if (p.tonemap) filters.push(...toneMapFilters(s.toneMapAlgorithm));
   const kf = opts.segmentLength
     ? ['-force_key_frames:0', `expr:gte(t,n_forced*${opts.segmentLength})`]
     : [];
-  switch (s.hwAccel) {
+  // Real-time HLS (segmentLength set) uses «Transkoderkvalitet»; downloads use the background preset.
+  const x264 = x264For(s.transcodeQuality ?? 'auto');
+  const preset = opts.segmentLength ? x264.preset : s.backgroundPreset || 'veryfast';
+  // «Maskinvarekoding» off: decode on the GPU, encode with libx264 (frames are copied back to system memory automatically).
+  const accel = s.hwAccel !== 'none' && s.hwEncoding === false ? 'decodeOnly' : s.hwAccel;
+  if (accel === 'decodeOnly') {
+    if (s.hwAccel === 'vaapi') pre.push('-hwaccel', 'vaapi', '-hwaccel_device', s.vaapiDevice);
+    else if (s.hwAccel === 'qsv') pre.push('-hwaccel', 'qsv');
+    else if (s.hwAccel === 'nvenc') pre.push('-hwaccel', 'cuda');
+    else if (s.hwAccel === 'videotoolbox') pre.push('-hwaccel', 'videotoolbox');
+  }
+  switch (accel === 'decodeOnly' ? 'none' : accel) {
     case 'nvenc':
       if (scale) filters.push(scale);
       filters.push('format=yuv420p');
@@ -173,7 +188,7 @@ export function videoEncoderArgs(p: EncodePlan, opts: { forceKeyframesAt?: numbe
     default:
       if (scale) filters.push(scale);
       filters.push('format=yuv420p');
-      enc.push('-c:v', 'libx264', '-preset', 'veryfast', '-profile:v', 'high', '-level:v', '4.1', '-crf', '21');
+      enc.push('-c:v', 'libx264', '-preset', preset, '-profile:v', 'high', '-level:v', '4.1', '-crf', String(x264.crf));
       if (s.transcodeThreads > 0) enc.push('-threads', String(s.transcodeThreads));
   }
   enc.push('-b:v', `${kbps}k`, '-maxrate', `${Math.round(kbps * 1.4)}k`, '-bufsize', `${kbps * 2}k`, ...kf);
@@ -183,4 +198,11 @@ export function videoEncoderArgs(p: EncodePlan, opts: { forceKeyframesAt?: numbe
 export function audioEncoderArgs(p: EncodePlan): string[] {
   if (p.audioCopy) return ['-c:a', 'copy'];
   return ['-c:a', 'aac', '-b:a', `${p.audioBitrate}k`, '-ac', String(p.audioChannels)];
+}
+
+/** HDR → SDR filter chain for the chosen algorithm. bt2390 needs jellyfin-ffmpeg's tonemapx; otherwise hable is used. */
+export function toneMapFilters(algorithm: string | undefined): string[] {
+  if (algorithm === 'bt2390' && hasFilter('tonemapx')) return ['tonemapx=tonemap=bt2390:desat=0:peak=100:t=bt709:m=bt709:p=bt709:format=yuv420p'];
+  const alg = algorithm === 'reinhard' || algorithm === 'mobius' ? algorithm : 'hable';
+  return ['zscale=t=linear:npl=100', 'format=gbrpf32le', 'zscale=p=bt709', `tonemap=tonemap=${alg}:desat=0`, 'zscale=t=bt709:m=bt709:r=tv', 'format=yuv420p'];
 }

@@ -1,6 +1,8 @@
 import { all, get, json } from './db.js';
 import type { ItemRow } from './metadata/matcher.js';
 import { summary, detail, nextUpFor } from './items.js';
+import { getSettings } from './settings.js';
+import { cwCutoff, filterNextUp } from './admin/playRules.js';
 
 type Summary = ReturnType<typeof summary>;
 
@@ -68,12 +70,15 @@ export function similarTo(userId: string, item: ItemRow, limit = 20): ItemRow[] 
 export function home(userId: string) {
   const sum = (rows: ItemRow[]) => rows.map((r) => summary(r, userId));
 
+  // «Fortsett å se»-regler (Biblioteker › Innstillinger): uker tilbake, maks antall, sesongpremierer
+  const rules = getSettings();
+  const cutoff = cwCutoff(rules);
   const continueWatching = sum(
     all<ItemRow>(
       `SELECT i.* FROM user_data ud JOIN items i ON i.id = ud.item_id
-       WHERE ud.user_id = ? AND ud.played = 0 AND ud.position > 30 AND i.type IN ('movie','episode')
-       ORDER BY ud.last_played_at DESC LIMIT 20`,
-      userId,
+       WHERE ud.user_id = ? AND ud.played = 0 AND ud.position > 30 AND i.type IN ('movie','episode') AND ud.last_played_at >= ?
+       ORDER BY ud.last_played_at DESC LIMIT ?`,
+      userId, cutoff, rules.cwMaxItems,
     ),
   );
   const cwShows = new Set(continueWatching.map((c) => c.showId).filter(Boolean));
@@ -81,16 +86,16 @@ export function home(userId: string) {
   const recentShowIds = all<{ show_id: string; last: string }>(
     `SELECT e.show_id, MAX(ud.last_played_at) AS last FROM user_data ud JOIN items e ON e.id = ud.item_id
      WHERE ud.user_id = ? AND e.type = 'episode' AND ud.last_played_at IS NOT NULL
-     GROUP BY e.show_id ORDER BY last DESC LIMIT 30`,
-    userId,
+     GROUP BY e.show_id HAVING last >= ? ORDER BY last DESC LIMIT 60`,
+    userId, cutoff,
   );
-  const nextUp: Summary[] = [];
+  const candidates: Summary[] = [];
   for (const r of recentShowIds) {
     if (cwShows.has(r.show_id)) continue;
     const n = nextUpFor(userId, r.show_id);
-    if (n && !n.resume) nextUp.push(summary(n.item, userId));
-    if (nextUp.length >= 20) break;
+    if (n && !n.resume) candidates.push(summary(n.item, userId));
   }
+  const nextUp = filterNextUp(candidates, rules, { continueCount: continueWatching.length });
 
   const recentMovies = sum(all<ItemRow>("SELECT * FROM items WHERE type = 'movie' ORDER BY added_at DESC LIMIT 24"));
   const recentShows = sum(

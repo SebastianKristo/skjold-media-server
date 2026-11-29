@@ -65,6 +65,8 @@ export interface CloudRemote {
   hostname: string | null;
   url: string | null;
   tunnelId: string | null;
+  /** why Skjold Cloud didn't turn remote access on ({ enabled: false, error }) */
+  error?: string | null;
 }
 
 export interface CloudAccount {
