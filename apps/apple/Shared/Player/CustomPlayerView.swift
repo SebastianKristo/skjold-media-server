@@ -186,6 +186,7 @@ struct CustomPlayerView: View {
 
             skipButton
         }
+        .background { keyboardShortcuts }
         .preferredColorScheme(.dark)
         .persistentSystemOverlays(.hidden)
         .animation(.easeInOut(duration: 0.22), value: controlsVisible)
@@ -314,6 +315,27 @@ struct CustomPlayerView: View {
                 scrubTime = nil
                 scheduleHide()
             }
+            .overlay(alignment: .topLeading) {
+                if let scrub = scrubTime, let trickplay = controller.info?.trickplay {
+                    GeometryReader { geo in
+                        let thumbWidth: CGFloat = sizeClass == .regular ? 240 : 170
+                        let x = geo.size.width * min(max(scrub / duration, 0), 1)
+                        VStack(spacing: 6) {
+                            TrickplayThumbnail(trickplay: trickplay, time: scrub, width: thumbWidth)
+                            Text(Format.clock(scrub))
+                                .font(.system(size: 15, weight: .semibold))
+                                .monospacedDigit()
+                        }
+                        .padding(5)
+                        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.75)))
+                        .fixedSize()
+                        .position(x: min(max(x, thumbWidth / 2 + 6), geo.size.width - thumbWidth / 2 - 6),
+                                  y: -(thumbWidth * trickplay.height / max(trickplay.width, 1)) / 2 - 30)
+                    }
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                }
+            }
             Text("-" + Format.clock(max(0, duration - time)))
                 .monospacedDigit()
                 .frame(minWidth: 64, alignment: .trailing)
@@ -358,6 +380,34 @@ struct CustomPlayerView: View {
             .transition(.opacity.combined(with: .move(edge: .trailing)))
             .animation(.spring(duration: 0.35), value: controlsVisible)
         }
+    }
+
+    // MARK: Hardware keyboard (iPad)
+
+    /// Space = spill/pause, ← / → = 10 s, ⇧← / ⇧→ = 60 s, Esc = lukk, C = undertekster.
+    private var keyboardShortcuts: some View {
+        ZStack {
+            Button("Spill av / pause") {
+                controller.togglePlayPause()
+                showControls(autoHide: true)
+            }
+            .keyboardShortcut(.space, modifiers: [])
+            Button("Tilbake 10 sekunder") { skip(-10) }.keyboardShortcut(.leftArrow, modifiers: [])
+            Button("Frem 10 sekunder") { skip(10) }.keyboardShortcut(.rightArrow, modifiers: [])
+            Button("Tilbake 1 minutt") { skip(-60) }.keyboardShortcut(.leftArrow, modifiers: .shift)
+            Button("Frem 1 minutt") { skip(60) }.keyboardShortcut(.rightArrow, modifiers: .shift)
+            Button("Lukk") { onClose() }.keyboardShortcut(.escape, modifiers: [])
+            Button("Undertekster") { showOptions = true }.keyboardShortcut("c", modifiers: [])
+        }
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+    }
+
+    private func skip(_ seconds: Double) {
+        let target = min(max(0, controller.currentTime + seconds), max(controller.totalDuration - 1, 0))
+        controller.seek(to: target)
+        showControls(autoHide: true)
     }
 
     // MARK: Pieces
@@ -407,6 +457,42 @@ struct CustomPlayerView: View {
             try? await Task.sleep(for: .seconds(4))
             guard !Task.isCancelled, !controller.isPaused, !showOptions, scrubTime == nil else { return }
             controlsVisible = false
+        }
+    }
+}
+
+/// One trickplay thumbnail cropped out of its sheet.
+struct TrickplayThumbnail: View {
+    @Environment(AppModel.self) private var model
+    let trickplay: Trickplay
+    let time: Double
+    let width: CGFloat
+
+    @State private var sheet: PlatformImage?
+    @State private var loadedPath: String?
+
+    var body: some View {
+        let pos = trickplay.position(at: time)
+        let path = trickplay.sheetPath(pos.sheet)
+        let height = width * CGFloat(trickplay.height / max(trickplay.width, 1))
+        ZStack(alignment: .topLeading) {
+            Color.black
+            if let sheet, loadedPath == path {
+                Image(platformImage: sheet)
+                    .resizable()
+                    .interpolation(.medium)
+                    .frame(width: width * CGFloat(trickplay.columns), height: height * CGFloat(trickplay.rows))
+                    .offset(x: -width * CGFloat(pos.column), y: -height * CGFloat(pos.row))
+            }
+        }
+        .frame(width: width, height: height, alignment: .topLeading)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .task(id: path) {
+            guard let url = model.api.url(path) else { return }
+            if let image = await ImagePipeline.shared.image(for: url) {
+                sheet = image
+                loadedPath = path
+            }
         }
     }
 }

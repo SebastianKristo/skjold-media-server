@@ -12,6 +12,13 @@ import { createSession, getSession, destroySession, masterPlaylist, mediaPlaylis
 import type { AudioInfo, VideoInfo } from '../library/probe.js';
 import { notFound, badRequest, newId, now } from '../util/misc.js';
 import { queueDetectionForItem } from '../segments/detect.js';
+import { trickplayInfo, trickplaySheet, queueTrickplay } from '../trickplay.js';
+
+function trickplayFor(itemId: string) {
+  const info = trickplayInfo(itemId);
+  if (!info) queueTrickplay([itemId]);
+  return info;
+}
 
 const MIME: Record<string, string> = {
   mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', mkv: 'video/x-matroska', webm: 'video/webm',
@@ -92,6 +99,15 @@ function pickSubtitle(
 export default async function playbackRoutes(app: FastifyInstance) {
   app.get('/api/qualities', async () => QUALITIES);
 
+  // Trickplay sheets – public like images (item ids are unguessable).
+  app.get<{ Params: { itemId: string; width: string; file: string } }>('/api/trickplay/:itemId/:width/:file', async (req, reply) => {
+    const index = Number(req.params.file.replace(/\.jpg$/i, ''));
+    const file = trickplaySheet(req.params.itemId, Number(req.params.width), index);
+    if (!file) throw notFound();
+    reply.header('Cache-Control', 'private, max-age=86400');
+    return reply.type('image/jpeg').send(fs.createReadStream(file));
+  });
+
   app.post<{
     Params: { id: string };
     Body: { mediaSourceId?: string; quality?: string; startPosition?: number; audioIndex?: number; subtitleId?: string | null; burnSubtitles?: boolean; device?: DeviceProfile };
@@ -154,6 +170,7 @@ export default async function playbackRoutes(app: FastifyInstance) {
       nextEpisode: next ? summary(next, req.user.id) : null,
       transcodeReasons: p.reason,
       trickplayUrl: null,
+      trickplay: trickplayFor(item.id),
     };
   });
 

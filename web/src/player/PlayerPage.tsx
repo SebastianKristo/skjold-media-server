@@ -723,7 +723,7 @@ function Player({ itemId }: { itemId: string }) {
       </header>
 
       <div className="player__bottom">
-        <Scrubber current={time} duration={duration} buffered={buffered} segments={segments} onSeek={seek} onScrubbing={setScrubbing} />
+        <Scrubber current={time} duration={duration} buffered={buffered} segments={segments} onSeek={seek} onScrubbing={setScrubbing} trickplay={info?.trickplay ?? null} />
         <div className="player__bar">
           <div className="player__group">
             <button className="pbtn" onClick={togglePlay} aria-label={playing ? 'Pause' : 'Spill av'} title={playing ? 'Pause (mellomrom)' : 'Spill av (mellomrom)'}>

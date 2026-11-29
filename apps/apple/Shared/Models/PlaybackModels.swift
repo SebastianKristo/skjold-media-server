@@ -68,11 +68,13 @@ struct PlaybackInfo: Decodable, Sendable {
     /// Human readable (Norwegian) reasons for transcoding.
     var transcodeReasons: [String]
     var trickplayUrl: String?
+    /// Thumbnail sheets for scrubbing previews (nil until the server has generated them).
+    var trickplay: Trickplay?
 
     enum CodingKeys: String, CodingKey {
         case sessionId, method, url, isHls, duration, startPosition, mediaSourceId, quality, audioTracks,
              subtitleTracks, selectedAudioIndex, selectedSubtitleId, subtitleBurnedIn, segments, nextEpisode,
-             transcodeReasons, trickplayUrl
+             transcodeReasons, trickplayUrl, trickplay
     }
 
     init(from decoder: Decoder) throws {
@@ -94,6 +96,7 @@ struct PlaybackInfo: Decodable, Sendable {
         nextEpisode = c.optional(.nextEpisode)
         transcodeReasons = c.value(.transcodeReasons, [])
         trickplayUrl = c.optional(.trickplayUrl)
+        trickplay = c.optional(.trickplay)
     }
 
     var methodLabel: String {
@@ -123,4 +126,28 @@ struct PlayRequest: Codable, Hashable, Sendable, Identifiable {
     var nonce = UUID()
 
     var id: UUID { nonce }
+}
+
+
+/// Trickplay sheet layout (see docs/API.md «Trickplay»).
+struct Trickplay: Codable, Hashable, Sendable {
+    var interval: Double
+    var width: Double
+    var height: Double
+    var columns: Int
+    var rows: Int
+    var count: Int
+    var sheetUrl: String
+
+    /// Sheet index and the column/row of the thumbnail for a time.
+    func position(at seconds: Double) -> (sheet: Int, column: Int, row: Int) {
+        let index = min(max(0, Int(seconds / max(interval, 1))), max(0, count - 1))
+        let perSheet = max(1, columns * rows)
+        let inSheet = index % perSheet
+        return (index / perSheet, inSheet % max(columns, 1), inSheet / max(columns, 1))
+    }
+
+    func sheetPath(_ sheet: Int) -> String {
+        sheetUrl.replacingOccurrences(of: "{index}", with: String(sheet))
+    }
 }

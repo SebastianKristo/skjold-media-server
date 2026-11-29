@@ -314,6 +314,19 @@ export interface PlaybackInfo {
   /** Human readable (Norwegian), e.g. "lydkodek dts støttes ikke". */
   transcodeReasons?: string[];
   trickplayUrl: string | null;
+  /** Thumbnail sheets for scrubbing previews (null until generated). */
+  trickplay?: Trickplay | null;
+}
+
+export interface Trickplay {
+  interval: number;
+  width: number;
+  height: number;
+  columns: number;
+  rows: number;
+  count: number;
+  /** Template with {index}, e.g. "/api/trickplay/<id>/320/{index}.jpg". */
+  sheetUrl: string;
 }
 
 export interface ProgressReport {

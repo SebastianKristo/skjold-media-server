@@ -1,5 +1,6 @@
 import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
-import type { MediaSegment } from '../api/types';
+import type { MediaSegment, Trickplay } from '../api/types';
+import { API_BASE } from '../api/client';
 import { formatClock } from '../utils/format';
 
 interface Props {
@@ -9,10 +10,30 @@ interface Props {
   segments: MediaSegment[];
   onSeek: (t: number) => void;
   onScrubbing?: (active: boolean) => void;
+  trickplay?: Trickplay | null;
+}
+
+/** Background style that shows the trickplay thumbnail for time `t`. */
+function trickplayStyle(tp: Trickplay, t: number, scale: number) {
+  const i = Math.min(tp.count - 1, Math.max(0, Math.floor(t / tp.interval)));
+  const perSheet = tp.columns * tp.rows;
+  const sheet = Math.floor(i / perSheet);
+  const inSheet = i % perSheet;
+  const col = inSheet % tp.columns;
+  const row = Math.floor(inSheet / tp.columns);
+  const w = tp.width * scale;
+  const h = tp.height * scale;
+  return {
+    width: w,
+    height: h,
+    backgroundImage: `url("${API_BASE}${tp.sheetUrl.replace('{index}', String(sheet))}")`,
+    backgroundSize: `${tp.columns * w}px ${tp.rows * h}px`,
+    backgroundPosition: `${-col * w}px ${-row * h}px`,
+  };
 }
 
 /** Seek bar with buffered range, hover time tooltip, segment markers; seeks on release. */
-export function Scrubber({ current, duration, buffered, segments, onSeek, onScrubbing }: Props) {
+export function Scrubber({ current, duration, buffered, segments, onSeek, onScrubbing, trickplay }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const [hover, setHover] = useState<number | null>(null);
   const [drag, setDrag] = useState<number | null>(null);
@@ -88,8 +109,9 @@ export function Scrubber({ current, duration, buffered, segments, onSeek, onScru
       </div>
       <div className="scrub__thumb" style={{ left: pct(shown) }} />
       {tip != null && (
-        <div className="scrub__tip" style={{ left: pct(tip) }}>
-          {formatClock(tip)}
+        <div className={`scrub__tip ${trickplay ? 'scrub__tip--preview' : ''}`} style={{ left: pct(tip) }}>
+          {trickplay && <div className="scrub__preview" style={trickplayStyle(trickplay, tip, 0.75)} aria-hidden="true" />}
+          <span>{formatClock(tip)}</span>
         </div>
       )}
     </div>

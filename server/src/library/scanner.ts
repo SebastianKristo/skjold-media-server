@@ -131,6 +131,8 @@ export async function scanLibrary(lib: LibraryRow, full: boolean, progress: Prog
   // Segment detection for seasons that changed
   const { queueSegmentDetectionForLibrary } = await import('../segments/detect.js');
   queueSegmentDetectionForLibrary(lib.id, [...changedItems]);
+  const { queueTrickplay } = await import('../trickplay.js');
+  queueTrickplay([...changedItems]);
 }
 
 function upsertMovie(lib: LibraryRow, root: string, file: string): string {
