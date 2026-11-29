@@ -19,6 +19,8 @@ import { jf, jfFetch, ticks, seconds } from './client.js';
 import { jfUser, jfUserToken, deviceIdFor } from './users.js';
 import { audioStreams, audioTrack, subtitleTracks, summary, containerOf, type Dto } from './map.js';
 import { getDto, playableDto, nextEpisodeOf, segmentsFor, forgetItem, itemById } from './items.js';
+import { engineVtt } from './subtitles.js';
+import { castRequest, castDevice, castResponse, CAST_KEEPALIVE_MS } from '../../playback/cast.js';
 
 interface PlaySession {
   key: string;
@@ -40,6 +42,8 @@ interface PlaySession {
   markedPlayed: boolean;
   title: string;
   allowIds: Set<string>;
+  /** Cast sessions (and queued cast episodes) live longer than 10 min without requests. */
+  keepAliveMs?: number;
 }
 
 const sessions = new Map<string, PlaySession>();
@@ -87,7 +91,7 @@ const IMAGE_SUB_FORMATS = ['pgssub', 'pgs', 'dvdsub', 'dvd_subtitle', 'dvbsub', 
 const HLS_AUDIO = ['aac', 'mp3', 'ac3', 'eac3'];
 
 /** Skjold DeviceProfile + quality → Jellyfin DeviceProfile. */
-export function jellyfinProfile(device: DeviceProfile, quality: Quality) {
+export function jellyfinProfile(device: DeviceProfile, quality: Quality, opts: { hlsSubtitles?: boolean } = {}) {
   const vc = device.videoCodecs.map((c) => c.toLowerCase());
   const ac = device.audioCodecs.map((c) => c.toLowerCase());
   const maxBitrate = quality.videoBitrate ? (quality.videoBitrate + (quality.audioBitrate ?? 128)) * 1000 : 200_000_000;
@@ -120,12 +124,14 @@ export function jellyfinProfile(device: DeviceProfile, quality: Quality) {
         MinSegments: 1,
         BreakOnNonKeyFrames: true,
         CopyTimestamps: false,
-        EnableSubtitlesInManifest: false,
+        // Casting: text subtitles as WebVTT renditions in the manifest (SubtitleMethod=Hls) – the TV can't see the app's overlay
+        EnableSubtitlesInManifest: !!opts.hlsSubtitles,
       },
     ],
     ContainerProfiles: [],
     CodecProfiles: codecProfiles,
     SubtitleProfiles: [
+      ...(opts.hlsSubtitles ? TEXT_SUB_FORMATS.map((f) => ({ Format: f, Method: 'Hls' })) : []),
       ...TEXT_SUB_FORMATS.map((f) => ({ Format: f, Method: 'External' })),
       ...IMAGE_SUB_FORMATS.map((f) => ({ Format: f, Method: 'Encode' })),
     ],
@@ -215,18 +221,20 @@ export function endSession(key: string) {
 
 setInterval(() => {
   const t = Date.now();
-  for (const s of sessions.values()) if (t - s.lastAccess > 10 * 60_000) endSession(s.key);
+  for (const s of sessions.values()) if (t - s.lastAccess > (s.keepAliveMs ?? 10 * 60_000)) endSession(s.key);
 }, 60_000).unref();
 
 async function playback(req: FastifyRequest, itemId: string) {
   const b = (req.body ?? {}) as {
     mediaSourceId?: string; quality?: string; startPosition?: number; audioIndex?: number; subtitleId?: string | null; burnSubtitles?: boolean; device?: DeviceProfile;
+    castTarget?: 'chromecast' | 'airplay'; subtitleDelivery?: 'sidecar' | 'hls'; sameNetwork?: boolean; castQueued?: boolean;
   };
   const userId = req.user.id;
   const d = await playableDto(userId, itemId);
   const ms0: Dto | undefined = b.mediaSourceId ? d.MediaSources?.find((m: Dto) => m.Id === b.mediaSourceId) : d.MediaSources?.[0];
   if (!ms0) throw notFound('Ingen mediefil');
-  const device: DeviceProfile = { ...DEFAULT_PROFILE, ...(b.device ?? {}) };
+  const cast = castRequest(b);
+  const device: DeviceProfile = castDevice(b.device, cast, DEFAULT_PROFILE);
   const quality = qualityById(b.quality);
   const prefs = req.user.preferences;
 
@@ -243,6 +251,9 @@ async function playback(req: FastifyRequest, itemId: string) {
   if (b.subtitleId === undefined) selected = pickSubtitle(subs, prefs, audioRel !== null ? audio[audioRel]?.language ?? null : null);
   else if (b.subtitleId) selected = subs.find((s) => s.id === b.subtitleId) ?? null;
   const burn = !!selected && !selected.textBased;
+  // subtitleDelivery 'hls': the selected text subtitle (and the other text tracks) go into the manifest – SubtitleMethod=Hls.
+  // Image subtitles stay SubtitleMethod=Encode (burned in), which also forces a transcode.
+  const hlsSubs = cast.hlsSubtitles && !!selected && selected.textBased;
   const otherAudio = audio.length > 1 && audioRel !== defaultAudio;
 
   const userToken = await jfUserToken(userId);
@@ -250,12 +261,13 @@ async function playback(req: FastifyRequest, itemId: string) {
   const uid = await jfUser(userId);
   const body = {
     UserId: uid,
-    DeviceProfile: jellyfinProfile(device, quality),
+    DeviceProfile: jellyfinProfile(device, quality, { hlsSubtitles: hlsSubs }),
     MaxStreamingBitrate: jellyfinProfile(device, quality).MaxStreamingBitrate,
     AudioStreamIndex: audioRel !== null ? audio[audioRel]!.jfIndex : undefined,
-    SubtitleStreamIndex: burn ? selected!.streamIndex : -1,
+    SubtitleStreamIndex: burn || hlsSubs ? selected!.streamIndex : -1,
     MediaSourceId: ms0.Id,
-    EnableDirectPlay: !burn && !otherAudio,
+    // A TV receiver gets HLS (capability URL, no auth headers) – never the raw file
+    EnableDirectPlay: !burn && !otherAudio && !cast.target,
     EnableDirectStream: true,
     EnableTranscoding: true,
     AllowVideoStreamCopy: true,
@@ -307,10 +319,11 @@ async function playback(req: FastifyRequest, itemId: string) {
   const startPosition = Math.max(0, Math.min(Number(b.startPosition) || 0, Math.max(0, runtime - 5)));
   sessions.set(key, {
     key, userId, itemId: d.Id, mediaSourceId: ms.Id, playSessionId: info.PlaySessionId, deviceId, deviceName: device.name, method, reasons,
-    audioJf: body.AudioStreamIndex ?? null, subJf: burn ? selected!.streamIndex : null, runtime, position: startPosition, lastAccess: Date.now(),
+    audioJf: body.AudioStreamIndex ?? null, subJf: burn || hlsSubs ? selected!.streamIndex : null, runtime, position: startPosition, lastAccess: Date.now(),
     started: false, stopped: false, markedPlayed: false,
     title: d.Type === 'Episode' ? `${d.SeriesName ?? ''} – ${d.Name}` : d.Name,
     allowIds: new Set([d.Id, ms.Id].map((x) => x.toLowerCase())),
+    keepAliveMs: cast.target ? CAST_KEEPALIVE_MS : undefined,
   });
   const [segments, next] = await Promise.all([segmentsFor(d.Id), nextEpisodeOf(userId, d).catch(() => null)]);
   req.log.info({ item: d.Name, method, reasons }, 'playback (jellyfin)');
@@ -333,6 +346,12 @@ async function playback(req: FastifyRequest, itemId: string) {
     transcodeReasons: reasons,
     trickplayUrl: null,
     trickplay: trickplayFor(d, ms.Id),
+    ...castResponse(req, { ...cast, hlsSubtitles: hlsSubs }, {
+      url,
+      isHls: method !== 'direct',
+      subtitles: subs.filter((t) => t.textBased)
+        .map((t) => ({ id: t.id, language: t.language, title: t.title, forced: t.forced, path: `/api/engine/s/${key}/skjold-subs/${t.id}.vtt` })),
+    }),
   };
 }
 
@@ -392,6 +411,14 @@ export function registerPlayback(app: FastifyInstance) {
     const s = sessions.get(req.params.key);
     if (!s) throw notFound('Avspillingsøkten er utløpt');
     const rest = req.params['*'] ?? '';
+    // Sidecar WebVTT for cast receivers (Skjold edits/offset applied), only for this session's media source
+    const sub = /^skjold-subs\/(js_([0-9a-f]{32})_[ex][0-9a-f]+)\.vtt$/i.exec(rest);
+    if (sub) {
+      if (!s.allowIds.has(sub[2]!.toLowerCase())) throw notFound();
+      s.lastAccess = Date.now();
+      reply.header('Cache-Control', 'private, no-cache');
+      return reply.type('text/vtt; charset=utf-8').send(await engineVtt(sub[1]!));
+    }
     const m = /^videos\/([0-9a-f-]{32,36})\/[\w./-]+$/i.exec(rest);
     if (!m || rest.includes('..') || !s.allowIds.has(m[1]!.replace(/-/g, '').toLowerCase())) throw notFound();
     s.lastAccess = Date.now();

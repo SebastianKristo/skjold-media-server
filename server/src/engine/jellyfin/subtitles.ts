@@ -269,4 +269,11 @@ export function registerSubtitles() {
   });
 }
 
+/** WebVTT with Skjold's edits + offset, for cast receivers (served under the playback session's capability path). */
+export async function engineVtt(id: string): Promise<string> {
+  if (!isEngineSub(id)) throw notFound();
+  const r = await resolve(id);
+  return toVtt(await loadCues(r), r.state?.offset_ms ?? 0);
+}
+
 export { dropCache };
