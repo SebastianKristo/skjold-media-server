@@ -35,11 +35,12 @@ export interface Passkey {
 }
 export type SkjoldIdLink =
   | { linked: false }
-  | { linked: true; issuer: string; sub: string; email: string | null; name: string | null; createdAt: string; lastLoginAt: string | null };
+  | { linked: true; issuer: string; sub: string; email: string | null; name: string | null; picture: string | null; createdAt: string; lastLoginAt: string | null };
 
 export interface SkjoldIdSettings {
   skjoldIdIssuer: string;
   skjoldIdClientId: string;
+  /** Write-only: GET /api/settings never returns it, only `skjoldIdHasSecret`. */
   skjoldIdClientSecret: string;
   skjoldIdAutoCreateUsers: boolean;
   skjoldIdLabel: string;
@@ -79,8 +80,9 @@ export const pwless = {
     request<{ url: string }>('/api/auth/skjold/start', { query: { link: 1, redirect, format: 'json' } }),
   skjoldLink: () => request<SkjoldIdLink>('/api/auth/skjold/link'),
   skjoldUnlink: () => request<{ ok: true }>('/api/auth/skjold/link', { method: 'DELETE' }),
-  skjoldConfig: () => request<{ redirectUri: string; enabled: boolean; label: string }>('/api/auth/skjold/config'),
-  skjoldTest: () => request<{ ok: true; issuer: string }>('/api/auth/skjold/test', { method: 'POST' }),
+  skjoldConfig: () =>
+    request<{ redirectUri: string; redirectUriAllowed: boolean; defaultIssuer: string; enabled: boolean; label: string }>('/api/auth/skjold/config'),
+  skjoldTest: () => request<{ ok: true; issuer: string; keys: string[] }>('/api/auth/skjold/test', { method: 'POST' }),
 
   // Exchange codes
   exchange: (code: string, deviceName: string, deviceType: string) =>

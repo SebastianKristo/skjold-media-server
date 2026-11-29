@@ -17,8 +17,9 @@ import passwordlessRoutes, { PASSWORDLESS_PUBLIC } from './routes/passwordless.j
 import { startReaper } from './playback/hls.js';
 import { resumeDownloads } from './downloads.js';
 import { scanLibraryTask, watchLibraries } from './library/scanner.js';
+import { installEngine, engineActive } from './engine/index.js';
 
-const PUBLIC = [/^\/api\/health$/, /^\/api\/system\/info$/, /^\/api\/setup$/, /^\/api\/auth\/login$/, /^\/api\/hls\//, /^\/api\/images\//, /^\/api\/trickplay\//, PASSWORDLESS_PUBLIC];
+const PUBLIC = [/^\/api\/health$/, /^\/api\/system\/info$/, /^\/api\/setup$/, /^\/api\/auth\/login$/, /^\/api\/hls\//, /^\/api\/images\//, /^\/api\/trickplay\//, /^\/api\/engine\/s\//, PASSWORDLESS_PUBLIC];
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL ?? 'info', transport: undefined },
@@ -62,6 +63,9 @@ app.setErrorHandler((err: any, req, reply) => {
   reply.code(status).send({ error: err.message ?? 'Serverfeil' });
 });
 
+// Medie-motor (Jellyfin) – must come before the routes so its interception hook applies to them
+await installEngine(app);
+
 await app.register(authRoutes);
 await app.register(libraryRoutes);
 await app.register(playbackRoutes);
@@ -103,16 +107,17 @@ if (config.initialLibraries && !get('SELECT id FROM libraries LIMIT 1')) {
 
 startReaper();
 resumeDownloads();
-let stopWatch = config.watchFs ? watchLibraries() : () => {};
+// Builtin scanning only runs with the builtin engine (Jellyfin scans and watches its own libraries)
+let stopWatch = config.watchFs && !engineActive() ? watchLibraries() : () => {};
 
 // Periodic rescans
-const libs = () => all<{ id: string }>('SELECT id FROM libraries');
+const libs = () => (engineActive() ? [] : all<{ id: string }>('SELECT id FROM libraries'));
 setTimeout(() => libs().forEach((l) => scanLibraryTask(l.id)), 5_000).unref();
 if (config.scanIntervalHours > 0) {
   setInterval(() => {
     libs().forEach((l) => scanLibraryTask(l.id));
     stopWatch();
-    stopWatch = config.watchFs ? watchLibraries() : () => {};
+    stopWatch = config.watchFs && !engineActive() ? watchLibraries() : () => {};
   }, config.scanIntervalHours * 3600_000).unref();
 }
 

@@ -5,6 +5,7 @@ import { getSettings, updateSettings } from '../settings.js';
 import { config } from '../config.js';
 import { HttpError } from '../util/misc.js';
 import { authFlags } from './passwordless.js';
+import { engineInfo } from '../engine/state.js';
 
 export function isRemoteRequest(cfIp: string | undefined, ip: string) {
   if (cfIp) return true;
@@ -29,6 +30,7 @@ export default async function authRoutes(app: FastifyInstance) {
       // true when the client reached us through Cloudflare / the internet – clients may pick a lower default quality
       isRemote: isRemoteRequest(req.headers['cf-connecting-ip'] as string | undefined, req.ip),
       auth: authFlags(),
+      engine: engineInfo(),
     };
   });
 

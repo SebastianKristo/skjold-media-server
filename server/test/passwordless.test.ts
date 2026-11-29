@@ -138,3 +138,36 @@ test('rate limit', () => {
   assert.throws(() => core.rateLimit('k', 3, 1000, 10), /For mange/);
   core.rateLimit('k', 3, 1000, 1001); // new window
 });
+
+test('Skjold-hjem redirect URI rules', async () => {
+  const { redirectUriAllowed } = await import('../src/passwordless/skjoldId.js');
+  const ok = (u: string) => redirectUriAllowed(u);
+  assert.ok(ok('https://media.example.no/api/auth/skjold/callback'));
+  assert.ok(ok('http://localhost:7979/api/auth/skjold/callback'));
+  assert.ok(ok('http://192.168.1.20:7979/api/auth/skjold/callback'));
+  assert.ok(ok('http://10.0.0.5/api/auth/skjold/callback'));
+  assert.ok(ok('http://nas.local:7979/api/auth/skjold/callback'));
+  assert.ok(ok('http://nas.lan/api/auth/skjold/callback'));
+  assert.ok(ok('http://nas:7979/api/auth/skjold/callback'));
+  assert.ok(!ok('http://media.example.no/api/auth/skjold/callback'));
+  assert.ok(!ok('http://8.8.8.8/api/auth/skjold/callback'));
+  assert.ok(!ok('https://media.example.no/cb#frag'));
+  assert.ok(!ok('skjold://auth'));
+});
+
+test('Skjold-ID is enabled only with client ID and secret; secret never returned', async () => {
+  const { skjoldIdFlags } = await import('../src/passwordless/skjoldId.js');
+  const { updateSettings, maskedSettings, getSettings } = await import('../src/settings.js');
+  assert.equal(getSettings().skjoldIdIssuer, 'https://hjem.skjold-lab.com');
+  assert.equal(skjoldIdFlags().enabled, false);
+  updateSettings({ skjoldIdClientId: 'skjold_abc' });
+  assert.equal(skjoldIdFlags().enabled, false);
+  updateSettings({ skjoldIdClientSecret: 'skh_hemmelig' });
+  assert.equal(skjoldIdFlags().enabled, true);
+  const m = maskedSettings();
+  assert.equal(m.skjoldIdHasSecret, true);
+  assert.ok(!('skjoldIdClientSecret' in m));
+  assert.ok(!JSON.stringify(m).includes('skh_hemmelig'));
+  updateSettings({ skjoldIdClientSecret: '••••••••' }); // masked echo leaves it unchanged
+  assert.equal(getSettings().skjoldIdClientSecret, 'skh_hemmelig');
+});

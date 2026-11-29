@@ -20,7 +20,7 @@ import {
   startDeviceLogin,
 } from '../passwordless/core.js';
 import { deletePasskey, listPasskeys, loginOptions, registrationOptions, renamePasskey, verifyLogin, verifyRegistration } from '../passwordless/passkeys.js';
-import { callbackUrl, handleCallback, linkStatus, skjoldIdFlags, startSkjoldId, testSkjoldId, unlink } from '../passwordless/skjoldId.js';
+import { DEFAULT_ISSUER, callbackUrl, handleCallback, redirectUriAllowed, linkStatus, skjoldIdFlags, startSkjoldId, testSkjoldId, unlink } from '../passwordless/skjoldId.js';
 
 /** Public (no token) endpoints of this module – merged into the PUBLIC list in index.ts. */
 export const PASSWORDLESS_PUBLIC = /^\/api\/auth\/(device\/(start|poll|qr\.svg)|passkey\/login\/(options|verify)|skjold\/(start|callback)|exchange)$/;
@@ -134,7 +134,8 @@ export default async function passwordlessRoutes(app: FastifyInstance) {
   app.delete('/api/auth/skjold/link', async (req) => unlink(req.user.id));
   app.get('/api/auth/skjold/config', async (req) => {
     requireAdmin(req);
-    return { redirectUri: callbackUrl(req), ...skjoldIdFlags() };
+    const redirectUri = callbackUrl(req);
+    return { redirectUri, redirectUriAllowed: redirectUriAllowed(redirectUri), defaultIssuer: DEFAULT_ISSUER, ...skjoldIdFlags() };
   });
   app.post('/api/auth/skjold/test', async (req) => {
     requireAdmin(req);

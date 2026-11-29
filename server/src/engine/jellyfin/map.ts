@@ -186,7 +186,24 @@ export interface SubState {
   source: string | null;
 }
 
-export function subtitleTracks(itemId: string, ms: Dto) {
+export interface SubtitleTrack {
+  id: string;
+  language: string | null;
+  title: string | null;
+  format: string;
+  source: 'embedded' | 'external' | 'downloaded' | 'uploaded';
+  forced: boolean;
+  default: boolean;
+  hearingImpaired: boolean;
+  textBased: boolean;
+  offsetMs: number;
+  edited: boolean;
+  streamIndex: number;
+  url: string | null;
+  itemId: string;
+}
+
+export function subtitleTracks(itemId: string, ms: Dto): SubtitleTrack[] {
   const streams = (ms.MediaStreams ?? []).filter((s: Dto) => s.Type === 'Subtitle');
   if (!streams.length) return [];
   const state = new Map(

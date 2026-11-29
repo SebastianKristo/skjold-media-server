@@ -181,3 +181,9 @@
 .pwless-list .form {
   padding: var(--s3) 0 var(--s4);
 }
+.pwless-avatar {
+  border-radius: 50%;
+  vertical-align: -5px;
+  margin-right: var(--s2);
+  object-fit: cover;
+}

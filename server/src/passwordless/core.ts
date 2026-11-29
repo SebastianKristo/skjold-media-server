@@ -48,6 +48,9 @@ db.exec(`
   );
   CREATE INDEX IF NOT EXISTS skjold_id_links_user ON skjold_id_links(user_id);
 `);
+// Columns added after the first version of these tables.
+const linkCols = (db.prepare('PRAGMA table_info(skjold_id_links)').all() as { name: string }[]).map((c) => c.name);
+if (!linkCols.includes('picture')) db.exec('ALTER TABLE skjold_id_links ADD COLUMN picture TEXT');
 
 export const sha256 = (s: string) => crypto.createHash('sha256').update(s).digest('base64url');
 

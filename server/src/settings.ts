@@ -44,7 +44,7 @@ const defaults: Settings = {
   transcodeThreads: 0,
   segmentDetection: true,
   subtitleLanguages: 'nor,eng',
-  skjoldIdIssuer: process.env.SKJOLD_ID_ISSUER ?? '',
+  skjoldIdIssuer: process.env.SKJOLD_ID_ISSUER || 'https://hjem.skjold-lab.com',
   skjoldIdClientId: process.env.SKJOLD_ID_CLIENT_ID ?? '',
   skjoldIdClientSecret: process.env.SKJOLD_ID_CLIENT_SECRET ?? '',
   skjoldIdAutoCreateUsers: false,
@@ -97,5 +97,8 @@ export function updateSettings(patch: Partial<Settings>) {
 export function maskedSettings() {
   const s: any = { ...getSettings() };
   for (const k of SECRET_KEYS) if (s[k]) s[k] = '••••••••';
+  // Skjold-ID client secret is never sent back, only whether one is stored.
+  s.skjoldIdHasSecret = !!s.skjoldIdClientSecret;
+  delete s.skjoldIdClientSecret;
   return s;
 }

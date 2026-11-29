@@ -141,8 +141,23 @@ export async function waitForJellyfin(url: string, timeoutMs = 180_000): Promise
   let last: unknown;
   while (Date.now() < until) {
     try {
+      // While Jellyfin migrates / starts it serves a 503 "Jellyfin Startup" page – wait for the real API.
       const res = await fetch(`${url}/System/Info/Public`, { signal: AbortSignal.timeout(3000) });
-      if (res.ok) return (await res.json()) as any;
+      if (res.ok && (res.headers.get('content-type') ?? '').includes('json')) {
+        const info = (await res.json()) as any;
+        if (info?.Id && info?.Version) {
+          // The startup wizard endpoints answer a little after /System/Info/Public
+          if (!info.StartupWizardCompleted) {
+            const probe = await fetch(`${url}/Startup/Configuration`, { signal: AbortSignal.timeout(3000) }).catch(() => null);
+            if (!probe || probe.status === 503) {
+              last = 'startup';
+              await sleep(1000);
+              continue;
+            }
+          }
+          return info;
+        }
+      }
       last = res.status;
     } catch (e) {
       last = e;

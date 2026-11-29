@@ -218,7 +218,10 @@ function SkjoldIdAccountSection() {
       {error && <ErrorState error={error} onRetry={reload} />}
       <div className="setting-row">
         <div className="setting-row__text">
-          <div className="setting-row__label">{system?.auth?.skjoldId?.label || 'Logg inn med Skjold'}</div>
+          <div className="setting-row__label">
+            {data?.linked && data.picture && <img src={data.picture} alt="" width={22} height={22} className="pwless-avatar" referrerPolicy="no-referrer" />}
+            {system?.auth?.skjoldId?.label || 'Logg inn med Skjold'}
+          </div>
           <div className="setting-row__hint">
             {data?.linked
               ? `Koblet til ${data.name || data.email || data.sub}${data.email && data.name ? ` (${data.email})` : ''} · ${formatRelative(data.createdAt) ?? ''}`
@@ -248,7 +251,7 @@ const SKJOLD_KEYS: (keyof SkjoldIdSettings)[] = ['skjoldIdIssuer', 'skjoldIdClie
 /** Rendered inside the Server panel's <form>: uses type="button" everywhere and saves its own fields. */
 export function SkjoldIdServerSettings() {
   const notify = useToast();
-  const settings = useAsync(() => api.settings() as Promise<ServerSettings & Partial<SkjoldIdSettings>>, []);
+  const settings = useAsync(() => api.settings() as Promise<ServerSettings & Partial<SkjoldIdSettings> & { skjoldIdHasSecret?: boolean }>, []);
   const config = useAsync(() => pwless.skjoldConfig(), []);
   const [form, setForm] = useState<SkjoldIdSettings | null>(null);
   const [dirty, setDirty] = useState<Set<keyof SkjoldIdSettings>>(new Set());
@@ -260,7 +263,7 @@ export function SkjoldIdServerSettings() {
     setForm({
       skjoldIdIssuer: d.skjoldIdIssuer ?? '',
       skjoldIdClientId: d.skjoldIdClientId ?? '',
-      skjoldIdClientSecret: d.skjoldIdClientSecret ?? '',
+      skjoldIdClientSecret: '', // never returned – only skjoldIdHasSecret
       skjoldIdAutoCreateUsers: !!d.skjoldIdAutoCreateUsers,
       skjoldIdLabel: d.skjoldIdLabel ?? 'Logg inn med Skjold',
       skjoldIdScopes: d.skjoldIdScopes ?? 'openid profile email',
@@ -297,7 +300,7 @@ export function SkjoldIdServerSettings() {
     setBusy('test');
     try {
       const r = await pwless.skjoldTest();
-      notify(`Kontakt med ${r.issuer} – OIDC-oppdagelse OK`, 'success');
+      notify(`Kontakt med ${r.issuer} – oppdagelse og nøkler OK (${r.keys.join(', ')})`, 'success');
     } catch (e) {
       notify(errorMessage(e), 'error');
     } finally {
@@ -338,14 +341,21 @@ export function SkjoldIdServerSettings() {
         <span className={`pill ${config.data?.enabled ? 'pill--accent' : ''}`}>{config.data?.enabled ? 'Aktiv' : 'Ikke satt opp'}</span>
       </div>
       <p className="field__hint">
-        Lar brukere logge inn med Skjold-kontoen sin via OpenID Connect (kode + PKCE). Knappen vises på innloggingen først når utsteder og
-        klient-ID er fylt inn. Utstederen må ha OIDC-oppdagelse (<span className="mono">/.well-known/openid-configuration</span>), støtte PKCE
-        (S256) og levere <span className="mono">sub</span> (helst også <span className="mono">email</span> og <span className="mono">name</span>).
+        Lar brukere logge inn med Skjold-kontoen sin (Skjold-hjem) via OpenID Connect med PKCE. Opprett en klient på{' '}
+        <a href="https://hjem.skjold-lab.com/konto" target="_blank" rel="noreferrer">
+          hjem.skjold-lab.com/konto
+        </a>{' '}
+        → «Tilkoblede apper» → «Dine apper», registrer omdirigerings-URI-en under og lim inn klient-ID og hemmelighet her. Knappen vises på
+        innloggingen først når begge er lagret.
       </p>
-      {text('skjoldIdIssuer', 'Utsteder (issuer)', { placeholder: 'https://hjem.skjold-lab.com', hint: 'Skjold-hjem (https://hjem.skjold-lab.com) har ikke OIDC ennå – la feltet stå tomt til det er klart.' })}
+      {text('skjoldIdIssuer', 'Utsteder (issuer)', { placeholder: config.data?.defaultIssuer ?? 'https://hjem.skjold-lab.com', hint: 'Standard er Skjold-hjem. Endre bare hvis du bruker en annen OIDC-utsteder.' })}
       <div className="form__row">
-        {text('skjoldIdClientId', 'Klient-ID')}
-        {text('skjoldIdClientSecret', 'Klienthemmelighet', { secret: true, hint: 'Valgfri – tom = offentlig klient med PKCE.' })}
+        {text('skjoldIdClientId', 'Klient-ID', { placeholder: 'skjold_…' })}
+        {text('skjoldIdClientSecret', 'Klienthemmelighet', {
+          secret: true,
+          placeholder: settings.data?.skjoldIdHasSecret ? 'Lagret – skriv inn for å bytte' : 'skh_…',
+          hint: settings.data?.skjoldIdHasSecret ? 'En hemmelighet er lagret. Den vises aldri igjen.' : 'Påkrevd. Vises bare én gang i Skjold-hjem.',
+        })}
       </div>
       <label className="field">
         <span className="field__label">Omdirigerings-URI (registreres hos Skjold-ID)</span>
@@ -356,6 +366,12 @@ export function SkjoldIdServerSettings() {
           </button>
         </div>
         <span className="field__hint">Bruker «Ekstern adresse» når den er satt. Registrer nøyaktig denne adressen som redirect URI for klienten.</span>
+        {config.data && !config.data.redirectUriAllowed && (
+          <span className="form__error">
+            Skjold-hjem godtar bare https, eller http til en lokal adresse. Sett «Ekstern adresse» til en https-adresse (f.eks. Cloudflare
+            Tunnel).
+          </span>
+        )}
       </label>
       <div className="form__row">
         {text('skjoldIdLabel', 'Knappetekst', { placeholder: 'Logg inn med Skjold' })}

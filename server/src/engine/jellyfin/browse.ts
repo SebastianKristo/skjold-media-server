@@ -459,7 +459,7 @@ export function registerBrowse() {
     const fields = ((req.body as any)?.fields ?? []) as string[];
     const d = await getDto(uid(req), p.id!, { fresh: true, fields: [...DETAIL_FIELDS, 'Tags'] });
     const remove = new Set(fields.map((f) => LOCK_FIELDS[f]).filter(Boolean));
-    const body = { ...d, LockedFields: (d.LockedFields ?? []).filter((f: string) => !remove.has(f)) };
+    const body: Dto = { ...d, LockedFields: (d.LockedFields ?? []).filter((f: string) => !remove.has(f)) };
     delete body.MediaSources;
     delete body.UserData;
     await jf('POST', `/Items/${d.Id}`, { body });

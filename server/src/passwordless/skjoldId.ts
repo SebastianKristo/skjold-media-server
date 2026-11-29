@@ -1,5 +1,7 @@
-// «Logg inn med Skjold» – a generic server-side OIDC client (authorization code + PKCE S256 + state + nonce).
-// The issuer (Skjold-ID / Skjold-hjem, or any standards-compliant OIDC provider) is configured by the admin.
+// «Logg inn med Skjold» – server-side OIDC client (authorization code + PKCE S256 + state + nonce) against Skjold-hjem
+// (https://hjem.skjold-lab.com) or any standards-compliant issuer configured by the admin.
+// Contract (Skjold-hjem): discovery, ES256-signed id_token (JWKS /.well-known/jwks.json), iss in the authorization response,
+// client_secret_basic|post, single-use 2-min codes, no refresh token, no end_session_endpoint.
 import crypto from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import * as oidc from 'openid-client';
@@ -10,12 +12,16 @@ import { HttpError, now } from '../util/misc.js';
 import { createExchangeCode, publicBase, requestOrigin, validateRedirect, withParams, originOf } from './core.js';
 
 const STATE_TTL_MS = 10 * 60_000;
+export const DEFAULT_ISSUER = 'https://hjem.skjold-lab.com';
 export const CALLBACK_PATH = '/api/auth/skjold/callback';
 export const NOT_LINKED_MESSAGE = 'Kontoen er ikke koblet til en bruker – logg inn og koble den under Konto';
 
+const issuerSetting = () => (getSettings().skjoldIdIssuer?.trim() || DEFAULT_ISSUER).replace(/\/+$/, '');
+
+/** Enabled only when client ID and secret are set (the issuer defaults to Skjold-hjem). */
 export function skjoldIdEnabled() {
   const s = getSettings();
-  return !!(s.skjoldIdIssuer?.trim() && s.skjoldIdClientId?.trim());
+  return !!(issuerSetting() && s.skjoldIdClientId?.trim() && s.skjoldIdClientSecret?.trim());
 }
 
 export function skjoldIdFlags() {
@@ -24,14 +30,58 @@ export function skjoldIdFlags() {
 
 export const callbackUrl = (req: FastifyRequest) => `${publicBase(req)}${CALLBACK_PATH}`;
 
+/** Skjold-hjem accepts https redirect URIs, or http to a local address (private IP, *.local, *.lan, localhost, dot-less host). */
+export function redirectUriAllowed(uri: string): boolean {
+  let u: URL;
+  try {
+    u = new URL(uri);
+  } catch {
+    return false;
+  }
+  if (u.hash) return false;
+  if (u.protocol === 'https:') return true;
+  if (u.protocol !== 'http:') return false;
+  const h = u.hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return (
+    h === 'localhost' ||
+    h.endsWith('.localhost') ||
+    h.endsWith('.local') ||
+    h.endsWith('.lan') ||
+    (!h.includes('.') && !h.includes(':')) ||
+    /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/.test(h) ||
+    h === '::1' ||
+    /^f[cd]/.test(h) ||
+    /^fe80/.test(h)
+  );
+}
+
+/**
+ * fetch used for every server-to-server call (discovery, JWKS, token, userinfo). Cloudflare Access in front of the issuer
+ * may answer with an HTML login page instead of JSON – detect that and fail with a clear Norwegian message.
+ */
+const jsonOnlyFetch: oidc.CustomFetch = async (url, options) => {
+  const res = await fetch(url, options as RequestInit);
+  const type = res.headers.get('content-type') ?? '';
+  if (!/json|jwt/i.test(type)) {
+    const path = new URL(url).pathname;
+    throw new HttpError(
+      502,
+      `Skjold-hjem svarte ikke med JSON på ${path} (HTTP ${res.status}${type ? `, ${type.split(';')[0]}` : ''}) – Cloudflare Access må slippe gjennom /oauth/token og /.well-known/`,
+    );
+  }
+  return res;
+};
+
 let cached: { key: string; at: number; config: oidc.Configuration } | null = null;
 
-/** Discover the issuer (cached 1 h). Throws a Norwegian HttpError when it can't be reached or isn't OIDC. */
+/** Discover the issuer (cached 1 h). Throws a Norwegian HttpError when it can't be reached or isn't usable. */
 export async function oidcConfig(force = false): Promise<oidc.Configuration> {
   const s = getSettings();
-  if (!skjoldIdEnabled()) throw new HttpError(400, 'Logg inn med Skjold er ikke satt opp på denne serveren');
-  const issuer = s.skjoldIdIssuer.trim().replace(/\/+$/, '');
-  const key = [issuer, s.skjoldIdClientId, s.skjoldIdClientSecret].join('\n');
+  if (!skjoldIdEnabled()) throw new HttpError(400, 'Logg inn med Skjold er ikke satt opp på denne serveren (mangler klient-ID eller hemmelighet)');
+  const issuer = issuerSetting();
+  const clientId = s.skjoldIdClientId.trim();
+  const secret = s.skjoldIdClientSecret.trim();
+  const key = [issuer, clientId, secret].join('\n');
   if (!force && cached && cached.key === key && Date.now() - cached.at < 3600_000) return cached.config;
   let url: URL;
   try {
@@ -39,33 +89,45 @@ export async function oidcConfig(force = false): Promise<oidc.Configuration> {
   } catch {
     throw new HttpError(400, 'Skjold-ID-utstederen er ikke en gyldig adresse');
   }
-  const secret = s.skjoldIdClientSecret?.trim();
+  const insecure = url.protocol === 'http:';
   try {
-    const config = await oidc.discovery(
-      url,
-      s.skjoldIdClientId.trim(),
-      secret || undefined,
-      secret ? oidc.ClientSecretPost(secret) : oidc.None(),
-      { execute: url.protocol === 'http:' ? [oidc.allowInsecureRequests] : [], timeout: 10 },
-    );
-    if (!config.serverMetadata().supportsPKCE()) throw new Error('utstederen støtter ikke PKCE (S256)');
+    const discovered = await oidc.discovery(url, clientId, secret, oidc.ClientSecretPost(secret), {
+      [oidc.customFetch]: jsonOnlyFetch,
+      execute: insecure ? [oidc.allowInsecureRequests] : [],
+      timeout: 10,
+    });
+    const meta = discovered.serverMetadata();
+    if (!meta.supportsPKCE()) throw new HttpError(502, 'Skjold-ID-utstederen oppgir ikke støtte for PKCE (S256)');
+    if (!meta.jwks_uri) throw new HttpError(502, 'Skjold-ID-utstederen mangler jwks_uri – kan ikke verifisere id_token');
+    // Verify the id_token signature against the issuer's JWKS (ES256 for Skjold-hjem; else the first advertised algorithm).
+    const algs = meta.id_token_signing_alg_values_supported ?? [];
+    const alg = algs.includes('ES256') ? 'ES256' : (algs[0] ?? 'RS256');
+    const config = new oidc.Configuration(meta, clientId, { client_secret: secret, id_token_signed_response_alg: alg }, oidc.ClientSecretPost(secret));
+    config[oidc.customFetch] = jsonOnlyFetch;
+    if (insecure) oidc.allowInsecureRequests(config);
+    oidc.enableNonRepudiationChecks(config);
     cached = { key, at: Date.now(), config };
     return config;
   } catch (e) {
-    const err = e as Error & { code?: string };
-    if (err instanceof HttpError) throw err;
-    throw new HttpError(
-      502,
-      `Fikk ikke kontakt med Skjold-ID (${issuer}). Sjekk at utstederen har OIDC-oppdagelse på /.well-known/openid-configuration. (${err.message})`,
-    );
+    if (e instanceof HttpError) throw e;
+    throw new HttpError(502, `Fikk ikke kontakt med Skjold-ID (${issuer}): ${(e as Error).message}. Sjekk at ${issuer}/.well-known/openid-configuration svarer.`);
   }
 }
 
-/** For the admin «Test tilkobling» button. */
+/** For the admin «Test tilkobling» button: discovery + JWKS. */
 export async function testSkjoldId() {
   const config = await oidcConfig(true);
   const m = config.serverMetadata();
-  return { ok: true, issuer: m.issuer, authorizationEndpoint: m.authorization_endpoint ?? null, tokenEndpoint: m.token_endpoint ?? null };
+  const jwksRes = await jsonOnlyFetch(m.jwks_uri!, { method: 'GET', headers: { accept: 'application/json' } } as any);
+  const jwks = (await jwksRes.json()) as { keys?: { kid?: string; alg?: string }[] };
+  if (!jwks.keys?.length) throw new HttpError(502, 'JWKS fra Skjold-ID inneholder ingen nøkler');
+  return {
+    ok: true,
+    issuer: m.issuer,
+    authorizationEndpoint: m.authorization_endpoint ?? null,
+    tokenEndpoint: m.token_endpoint ?? null,
+    keys: jwks.keys.map((k) => `${k.kid ?? '?'} (${k.alg ?? '?'})`),
+  };
 }
 
 function allowedOrigins(req: FastifyRequest) {
@@ -131,6 +193,8 @@ function uniqueUsername(claims: Record<string, unknown>) {
   return name;
 }
 
+const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null);
+
 /** Handle the OIDC callback. Always resolves to a redirect location (errors are passed as `?error=`). */
 export async function handleCallback(req: FastifyRequest): Promise<string> {
   const q = req.query as Record<string, string | undefined>;
@@ -145,8 +209,12 @@ export async function handleCallback(req: FastifyRequest): Promise<string> {
   }
   try {
     const config = await oidcConfig();
+    const issuer = config.serverMetadata().issuer;
+    // RFC 9207: the authorization response names its issuer – it must be ours (mix-up protection).
+    if (q.iss !== undefined && q.iss !== issuer) throw new HttpError(400, 'Svaret kom fra en annen utsteder enn Skjold-ID (iss stemmer ikke)');
     const current = new URL(row.redirect_uri);
     current.search = new URL(req.url, 'http://x').search;
+    // Validates state, PKCE, iss/aud/exp/iat/nonce and (non-repudiation) the id_token signature against the JWKS.
     const tokens = await oidc.authorizationCodeGrant(config, current, {
       pkceCodeVerifier: row.code_verifier,
       expectedState: row.state,
@@ -155,16 +223,39 @@ export async function handleCallback(req: FastifyRequest): Promise<string> {
     });
     const claims = tokens.claims() as Record<string, unknown> | undefined;
     if (!claims?.sub) throw new HttpError(400, 'Skjold-ID returnerte ingen bruker-ID (sub)');
-    const issuer = String(claims.iss ?? config.serverMetadata().issuer);
+    if (claims.iss !== issuer) throw new HttpError(400, 'id_token er utstedt av en annen utsteder');
     const sub = String(claims.sub);
-    const email = typeof claims.email === 'string' ? claims.email : null;
-    const name = typeof claims.name === 'string' ? claims.name : null;
+    let email = str(claims.email);
+    let name = str(claims.name);
+    let picture = str(claims.picture);
+    if ((!email || !name) && tokens.access_token) {
+      try {
+        const info = (await oidc.fetchUserInfo(config, tokens.access_token, sub)) as Record<string, unknown>;
+        email ??= str(info.email);
+        name ??= str(info.name);
+        picture ??= str(info.picture);
+        claims.email ??= info.email;
+        claims.name ??= info.name;
+      } catch (e) {
+        req.log.warn({ err: e }, 'Skjold-ID userinfo failed');
+      }
+    }
+    if (picture && !/^https:\/\//i.test(picture)) picture = null;
     const link = get<{ user_id: string }>('SELECT user_id FROM skjold_id_links WHERE issuer = ? AND sub = ?', issuer, sub);
 
     if (row.link_user_id) {
       if (link && link.user_id !== row.link_user_id) throw new HttpError(409, 'Denne Skjold-kontoen er allerede koblet til en annen bruker');
       run('DELETE FROM skjold_id_links WHERE user_id = ? AND issuer = ?', row.link_user_id, issuer);
-      run('INSERT INTO skjold_id_links (issuer, sub, user_id, email, name, created_at) VALUES (?, ?, ?, ?, ?, ?)', issuer, sub, row.link_user_id, email, name, now());
+      run(
+        'INSERT INTO skjold_id_links (issuer, sub, user_id, email, name, picture, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+        issuer,
+        sub,
+        row.link_user_id,
+        email,
+        name,
+        picture,
+        now(),
+      );
       return back({ linked: '1' });
     }
 
@@ -172,22 +263,41 @@ export async function handleCallback(req: FastifyRequest): Promise<string> {
     if (!userId) {
       if (!getSettings().skjoldIdAutoCreateUsers) throw new HttpError(403, NOT_LINKED_MESSAGE);
       userId = createUser(uniqueUsername(claims), crypto.randomBytes(32).toString('base64url'), false);
-      run('INSERT INTO skjold_id_links (issuer, sub, user_id, email, name, created_at) VALUES (?, ?, ?, ?, ?, ?)', issuer, sub, userId, email, name, now());
+      run('INSERT INTO skjold_id_links (issuer, sub, user_id, email, name, picture, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', issuer, sub, userId, email, name, picture, now());
     }
-    run('UPDATE skjold_id_links SET last_login_at = ?, email = COALESCE(?, email), name = COALESCE(?, name) WHERE issuer = ? AND sub = ?', now(), email, name, issuer, sub);
+    run(
+      'UPDATE skjold_id_links SET last_login_at = ?, email = COALESCE(?, email), name = COALESCE(?, name), picture = COALESCE(?, picture) WHERE issuer = ? AND sub = ?',
+      now(),
+      email,
+      name,
+      picture,
+      issuer,
+      sub,
+    );
     return back({ code: createExchangeCode(userId).code });
   } catch (e) {
     req.log.warn({ err: e }, 'Skjold-ID callback failed');
-    return back({ error: e instanceof HttpError ? e.message : `Innlogging med Skjold feilet: ${(e as Error).message}` });
+    return back({ error: e instanceof HttpError ? e.message : `Innlogging med Skjold feilet: ${describe(e)}` });
   }
 }
 
+/** Short Norwegian description of openid-client / oauth4webapi errors. */
+function describe(e: unknown): string {
+  const err = e as { code?: string; error?: string; error_description?: string; message?: string; cause?: unknown };
+  if (err?.error === 'invalid_grant') return 'koden er ugyldig eller utløpt (gyldig i 2 min, kan brukes én gang) – prøv igjen';
+  if (err?.error === 'invalid_client') return 'klient-ID eller hemmeligheten er feil';
+  if (err?.cause instanceof HttpError) return err.cause.message;
+  return err?.error_description || err?.message || 'ukjent feil';
+}
+
 export function linkStatus(userId: string) {
-  const row = get<{ issuer: string; sub: string; email: string | null; name: string | null; created_at: string; last_login_at: string | null }>(
+  const row = get<{ issuer: string; sub: string; email: string | null; name: string | null; picture: string | null; created_at: string; last_login_at: string | null }>(
     'SELECT * FROM skjold_id_links WHERE user_id = ? ORDER BY created_at DESC LIMIT 1',
     userId,
   );
-  return row ? { linked: true, issuer: row.issuer, sub: row.sub, email: row.email, name: row.name, createdAt: row.created_at, lastLoginAt: row.last_login_at } : { linked: false };
+  return row
+    ? { linked: true, issuer: row.issuer, sub: row.sub, email: row.email, name: row.name, picture: row.picture, createdAt: row.created_at, lastLoginAt: row.last_login_at }
+    : { linked: false };
 }
 
 export function unlink(userId: string) {
