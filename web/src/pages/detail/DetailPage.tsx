@@ -31,6 +31,7 @@ import { SegmentsDialog } from './SegmentsDialog';
 import { SiblingStepper } from './SiblingStepper';
 import { SubtitlesDialog } from './SubtitlesDialog';
 import { admin } from '../../api/admin';
+import { MissingEpisodes } from '../../components/arr/MissingEpisodes';
 
 type Dialog = null | 'identify' | 'edit' | 'segments' | 'subtitles' | 'download' | 'rating';
 const BACKDROP_KEY = 'skjold.detailBackdrop';
@@ -547,6 +548,8 @@ function DetailView({ item, reload, setItem }: { item: ItemDetail; reload: () =>
             ))}
           </Shelf>
         )}
+
+        {isShow && <MissingEpisodes item={item} />}
 
         {isSeason && (
           <section className="page season-eps">
