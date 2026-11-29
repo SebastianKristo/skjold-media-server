@@ -113,7 +113,8 @@ async function afterReady() {
   // First switch from builtin (or fresh install): libraries with the same paths + watch state import
   if (!s.jellyfinMigratedAt) {
     const hasBuiltinState = !!get("SELECT 1 FROM user_data WHERE played = 1 OR position > 0 OR favorite = 1 LIMIT 1");
-    queueMigration({ libraries: true, watchState: hasBuiltinState });
+    // Libraries are only created automatically for the bundled Jellyfin (same file system); external: use the button.
+    queueMigration({ libraries: s.jellyfinManaged, watchState: hasBuiltinState });
   }
   await pruneUsers().catch(() => undefined);
   await resumeEngineDownloads(async (itemId, msId) => {
@@ -133,6 +134,7 @@ async function health() {
     engineState.version = info.Version ?? engineState.version;
     engineState.restartRequired = !!info.HasPendingRestart;
     engineState.lastCheckAt = new Date().toISOString();
+    await pruneUsers().catch(() => undefined); // Skjold users deleted since last check
   } catch (e: any) {
     engineState.ready = false;
     engineState.error = String(e?.message ?? e);

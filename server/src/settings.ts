@@ -39,6 +39,17 @@ export interface Settings {
   cloudLastError: string;
   cloudOidcClientId: string; // the skjoldIdClientId filled in by pairing (cleared again on unpair)
   cloudOrigins: string[]; // extra local origins seen while pairing (e.g. http://nas.local:7979)
+  // Automatic remote access through a Skjold domain (docs/SKJOLD-CLOUD.md D) – cloud/tunnel.ts runs cloudflared
+  cloudRemote: CloudRemote | null;
+  cloudTunnelToken: string; // never returned by any GET
+  remoteUrlManual: boolean; // the admin set remoteUrl to something other than cloudRemote.url
+}
+
+export interface CloudRemote {
+  enabled: boolean;
+  hostname: string | null;
+  url: string | null;
+  tunnelId: string | null;
 }
 
 export interface CloudAccount {
@@ -83,13 +94,17 @@ const defaults: Settings = {
   cloudLastError: '',
   cloudOidcClientId: '',
   cloudOrigins: [],
+  cloudRemote: null,
+  cloudTunnelToken: '',
+  remoteUrlManual: false,
 };
 
 /** Written only by the server itself (Skjold Cloud pairing) – ignored in PATCH /api/settings. */
-export const INTERNAL_KEYS: (keyof Settings)[] = ['cloudServerId', 'cloudServerSecret', 'cloudAccount', 'cloudPairedAt', 'cloudLastSyncAt', 'cloudLastError', 'cloudOidcClientId', 'cloudOrigins'];
+export const INTERNAL_KEYS: (keyof Settings)[] = ['cloudServerId', 'cloudServerSecret', 'cloudAccount', 'cloudPairedAt', 'cloudLastSyncAt', 'cloudLastError', 'cloudOidcClientId', 'cloudOrigins',
+  'cloudRemote', 'cloudTunnelToken', 'remoteUrlManual'];
 
 const SECRET_KEYS: (keyof Settings)[] = ['tmdbApiKey', 'openSubtitlesApiKey', 'openSubtitlesPassword', 'skjoldIdClientSecret',
-  'jellyfinApiKey', 'jellyfinManagedApiKey', 'jellyfinAdminPassword', 'cloudServerSecret'];
+  'jellyfinApiKey', 'jellyfinManagedApiKey', 'jellyfinAdminPassword', 'cloudServerSecret', 'cloudTunnelToken'];
 type Listener = (changed: (keyof Settings)[]) => void;
 const listeners = new Set<Listener>();
 
@@ -164,5 +179,6 @@ export function maskedSettings() {
   delete s.skjoldIdClientSecret;
   // Skjold Cloud server secret: never returned either.
   delete s.cloudServerSecret;
+  delete s.cloudTunnelToken;
   return s;
 }

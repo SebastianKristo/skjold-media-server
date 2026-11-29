@@ -343,8 +343,13 @@ Item ids are Jellyfin ids in engine mode. Clients don't change.
 
 | Method | Path | |
 |---|---|---|
-| GET | `/api/engine/status` | `{ mode, running, version, url, managed: boolean }` |
-| POST | `/api/engine/restart` | |
+| GET | `/api/engine/status` | `{ mode, running, version, url, managed: boolean }` + `ready, starting, error, restartRequired, managedAvailable, externalUrl, hasExternalApiKey, serverName, startedAt, migratedAt` |
+| POST | `/api/engine/restart` | managed: restarts the child process; external: `/System/Restart` → status |
+| POST | `/api/engine/configure` | `{ mode?: "builtin"\|"jellyfin", managed?: boolean, url?, apiKey? }` – saves the engine settings and applies them → status |
+| POST | `/api/engine/test` | `{ url, apiKey? }` → `{ ok, version?, serverName?, error? }` (external Jellyfin) |
+| POST | `/api/engine/migrate` | `{ libraries?: bool, watchState?: bool }` – builtin libraries (same paths) and watch state / favourites → Jellyfin, as a task → `{ taskId }` |
+| GET | `/api/engine/log` | `{ lines: string[] }` – last lines from the managed Jellyfin process |
+| GET | `/api/plugins/repositories/suggested` | `{ name, url, description }[]` – official repository + Intro Skipper (`https://intro-skipper.org/manifest.json`) |
 | GET | `/api/plugins` | installed: `{ id, name, version, description, status, canUninstall, hasConfiguration, imageUrl }[]` |
 | GET | `/api/plugins/catalog` | `{ guid, name, category, description, overview, imageUrl, installed, versions: { version, targetAbi, repositoryUrl }[] }[]` |
 | POST | `/api/plugins/install` | `{ guid, name, version?, repositoryUrl? }` |
@@ -352,6 +357,16 @@ Item ids are Jellyfin ids in engine mode. Clients don't change.
 | DELETE | `/api/plugins/:id/:version` | uninstall |
 | GET / PUT | `/api/plugins/:id/configuration` | plugin configuration JSON |
 | GET / PUT | `/api/plugins/repositories` | `{ name, url, enabled }[]` |
+
+Settings (`/api/settings`): `engineMode: "builtin"|"jellyfin"`, `jellyfinManaged: bool`, `jellyfinUrl`, `jellyfinApiKey` (secret, masked).
+Env defaults: `SKJOLD_ENGINE=jellyfin`, `SKJOLD_JELLYFIN_BIN` (default `/jellyfin/jellyfin`), `SKJOLD_JELLYFIN_URL`,
+`SKJOLD_JELLYFIN_API_KEY`, `SKJOLD_JELLYFIN_PORT` (managed, default 8096), `SKJOLD_JELLYFIN_FFMPEG`; values saved from the admin UI win.
+
+Engine-mode notes: every Skjold user gets a hidden Jellyfin user (watch state / favourites live in Jellyfin). HLS from Jellyfin is
+proxied under the capability path `/api/engine/s/<sessionId>/videos/…` (public like `/api/hls/*`; the Jellyfin API key never reaches
+clients). `SubtitleTrack.id` is `js_<mediaSourceId>_<key>`; cue edits and offsets are stored in Skjold. Manual segments
+(`PUT /segments`) are Skjold overrides on top of Jellyfin's media segments (Intro→intro, Outro→credits, Recap, Preview).
+Identify accepts pasted TMDB/IMDb links or ids in `q`; results also carry `providerIds`, `imdbId`, `tvdbId`, `provider`.
 
 ## Trickplay (forhåndsvisning i tidslinjen)
 Thumbnail sheets (JPEG grids) for scrubbing previews. Thumbnail `i` is in sheet `floor(i / (columns*rows))`, at column

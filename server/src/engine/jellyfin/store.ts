@@ -6,13 +6,14 @@ import { db } from '../../db.js';
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS jf_users (
-    user_id TEXT PRIMARY KEY,           -- Skjold user id
-    server_id TEXT NOT NULL,            -- Jellyfin server id the mapping belongs to
+    user_id TEXT NOT NULL,              -- Skjold user id
+    server_id TEXT NOT NULL,            -- Jellyfin server id the mapping belongs to (managed / external can differ)
     jf_user_id TEXT NOT NULL,
     jf_name TEXT NOT NULL,
     jf_password TEXT NOT NULL,
     jf_token TEXT,
-    created_at TEXT NOT NULL
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, server_id)
   );
   CREATE TABLE IF NOT EXISTS jf_segments (
     item_id TEXT NOT NULL, id TEXT NOT NULL, type TEXT NOT NULL, start REAL NOT NULL, "end" REAL NOT NULL,

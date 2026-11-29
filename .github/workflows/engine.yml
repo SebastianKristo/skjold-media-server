@@ -1,0 +1,85 @@
+name: Medie-motor (Jellyfin) e2e
+
+# Builds the real image (Skjold + bundled Jellyfin), starts it with dummy media named after real titles and
+# checks through Skjold's own API that Jellyfin matched them against TMDB, that playback (HLS through Skjold)
+# works and that the plugin catalog is reachable. Needs internet access (TMDB, repo.jellyfin.org).
+
+on:
+  push:
+    branches: [main, 'claude/**']
+    paths: ['server/**', 'Dockerfile', '.github/workflows/engine.yml']
+  pull_request:
+    paths: ['server/**', 'Dockerfile', '.github/workflows/engine.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Unit tests and typecheck
+        working-directory: server
+        run: |
+          npm ci || npm install
+          npm test
+          npm run typecheck
+
+      - name: Dummy media named after real titles
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+          mk() { mkdir -p "$(dirname "$1")"; ffmpeg -v error -y -f lavfi -i "testsrc2=size=1280x720:rate=24" -f lavfi -i "sine=frequency=440:sample_rate=48000" \
+            -t "$2" -map 0:v -map 1:a -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a ac3 "$1"; }
+          mk "e2e-media/movies/The Matrix (1999)/The Matrix (1999).mkv" 30
+          mk "e2e-media/tv/Breaking Bad/Season 01/Breaking Bad - S01E01.mkv" 20
+          mk "e2e-media/tv/Breaking Bad/Season 01/Breaking Bad - S01E02.mkv" 20
+          find e2e-media -type f
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Build image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: skjold:e2e
+          cache-from: type=gha,scope=engine-e2e
+          cache-to: type=gha,scope=engine-e2e,mode=max
+
+      - name: Start Skjold (managed Jellyfin inside)
+        run: |
+          docker run -d --name skjold -p 7979:7979 \
+            -v "$PWD/e2e-media:/media:ro" \
+            -e SKJOLD_LIBRARIES="movies:Filmer:/media/movies;shows:Serier:/media/tv" \
+            skjold:e2e
+          # Jellyfin must not be reachable from outside the container
+          sleep 5
+          if curl -s -m 3 http://127.0.0.1:8096/System/Info/Public; then echo "Jellyfin er eksponert!"; exit 1; fi
+
+      - name: Check engine through the Skjold API
+        run: node server/scripts/engine-e2e.mjs http://127.0.0.1:7979
+
+      - name: Jellyfin listens on localhost only
+        run: |
+          docker exec skjold sh -c 'cat /proc/net/tcp' | awk 'NR>1 && $4=="0A" {print $2}' | tee /tmp/listen
+          # 1F90 = 8096 must only be bound to 0100007F (127.0.0.1)
+          if grep -E ':1F90$' /tmp/listen | grep -v '^0100007F:'; then echo "Jellyfin lytter på mer enn localhost"; exit 1; fi
+
+      - name: Logs
+        if: always()
+        run: |
+          docker logs skjold 2>&1 | tail -n 200 || true
+          docker exec skjold sh -c 'tail -n 150 /config/jellyfin/log/*.log' 2>/dev/null || true
+
+      - name: Stop
+        if: always()
+        run: docker rm -f skjold || true

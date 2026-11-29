@@ -181,3 +181,9 @@
     align-items: stretch;
   }
 }
+.settings-section > .segmented {
+  align-self: flex-start;
+}
+.engine-note {
+  font-size: 14px;
+}

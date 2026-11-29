@@ -16,6 +16,7 @@ export const MANAGED_URL = `http://127.0.0.1:${MANAGED_PORT}`;
 export const MANAGED_BIN = process.env.SKJOLD_JELLYFIN_BIN || '/jellyfin/jellyfin';
 export const MANAGED_DIR = path.join(config.dataDir, 'jellyfin');
 const ADMIN_USER = 'skjold-admin';
+const JEMALLOC = '/usr/lib/jellyfin/libjemalloc.so.2';
 
 function ffmpegPath(): string | null {
   if (process.env.SKJOLD_JELLYFIN_FFMPEG) return process.env.SKJOLD_JELLYFIN_FFMPEG;
@@ -87,7 +88,12 @@ class ManagedJellyfin {
     this.push(`[skjold] starter ${MANAGED_BIN} ${args.join(' ')}`);
     const proc = spawn(MANAGED_BIN, args, {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, JELLYFIN_PublishedServerUrl: '' },
+      env: {
+        ...process.env,
+        JELLYFIN_PublishedServerUrl: '',
+        // The jellyfin/jellyfin image preloads jemalloc; the Skjold image clears it for Node and gives it back to Jellyfin here.
+        ...(fs.existsSync(JEMALLOC) && !process.env.LD_PRELOAD ? { LD_PRELOAD: JEMALLOC } : {}),
+      },
     });
     this.proc = proc;
     proc.stdout?.on('data', (b: Buffer) => this.push(b.toString()));

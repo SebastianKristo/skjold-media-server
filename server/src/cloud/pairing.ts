@@ -8,9 +8,10 @@ import QRCode from 'qrcode';
 import { get, run } from '../db.js';
 import { NO_PASSWORD, createUser, issueToken, publicUser, type UserRow } from '../auth.js';
 import { config } from '../config.js';
-import { getSettings, onSettingsChange, resetSettings, updateSettings, type CloudAccount, type Settings } from '../settings.js';
+import { getSettings, onSettingsChange, resetSettings, updateSettings, type CloudAccount, type CloudRemote, type Settings } from '../settings.js';
 import { HttpError, now } from '../util/misc.js';
 import { CALLBACK_PATH, assertJson, redirectUriAllowed, uniqueUsername } from '../passwordless/skjoldId.js';
+import { startTunnel, stopTunnel, tunnelStatus } from './tunnel.js';
 
 export const INVALID_LINK_MESSAGE = 'Koblingen er ugyldig – koble til på nytt';
 const HEARTBEAT_EVERY_MS = 6 * 3600_000;
@@ -99,6 +100,7 @@ export function serverBody() {
     kind: 'skjold-media',
     name: s.serverName?.trim() || 'Skjold',
     version: config.version,
+    port: config.port,
     urls: { remote, local },
     redirect_uris: [...new Set(redirectUris)],
   };
@@ -288,6 +290,7 @@ async function complete(p: Pairing, d: any) {
   };
   if (p.mode === 'setup' && p.serverName) patch.serverName = p.serverName;
   updateSettings(patch, { internal: true });
+  if (d.remote && typeof d.remote === 'object') applyRemote(d.remote);
 
   if (userId && !linkUser(userId, issuer, account)) p.message = 'Skjold-kontoen er allerede koblet til en annen bruker på denne serveren – den koblingen beholdes';
   p.account = account;
@@ -360,6 +363,7 @@ export function cloudStatus() {
     lastSyncAt: s.cloudLastSyncAt || null,
     lastError: s.cloudLastError || null,
     cloudUrl: cloudBase(),
+    remote: remoteStatus(),
   };
 }
 
@@ -386,7 +390,8 @@ export function heartbeat() {
   return syncing;
 }
 
-const CLOUD_KEYS: (keyof Settings)[] = ['cloudServerId', 'cloudServerSecret', 'cloudAccount', 'cloudPairedAt', 'cloudLastSyncAt', 'cloudLastError', 'cloudOidcClientId', 'cloudOrigins'];
+const CLOUD_KEYS: (keyof Settings)[] = ['cloudServerId', 'cloudServerSecret', 'cloudAccount', 'cloudPairedAt', 'cloudLastSyncAt', 'cloudLastError', 'cloudOidcClientId', 'cloudOrigins',
+  'cloudRemote', 'cloudTunnelToken', 'remoteUrlManual'];
 
 /** A4 DELETE, then forget the credentials and the Skjold-ID client that pairing filled in. */
 export async function unpair() {
@@ -400,7 +405,10 @@ export async function unpair() {
       warning = `${e instanceof Error ? e.message : String(e)} – fjern tjenesten i Skjold-hjem manuelt`;
     }
   }
+  stopTunnel();
   const keys = [...CLOUD_KEYS];
+  // remoteUrl that pairing set automatically goes away with the Skjold domain
+  if (s.cloudRemote?.url && s.remoteUrl === s.cloudRemote.url && !s.remoteUrlManual) keys.push('remoteUrl');
   if (s.cloudOidcClientId && s.skjoldIdClientId === s.cloudOidcClientId) keys.push('skjoldIdIssuer', 'skjoldIdClientId', 'skjoldIdClientSecret');
   resetSettings(keys);
   return { ok: true, ...(warning ? { warning } : {}) };
@@ -414,6 +422,7 @@ export function startCloudSync(log: { warn: (o: unknown, msg?: string) => void }
       .then((st) => st.lastError && log.warn({ cloud: st.lastError }, 'Skjold Cloud heartbeat'))
       .catch((e) => log.warn({ err: e }, 'Skjold Cloud heartbeat failed'));
   };
+  syncTunnel();
   setTimeout(beat, cloudTiming.startupDelayMs).unref();
   setInterval(beat, HEARTBEAT_EVERY_MS).unref();
   let debounce: ReturnType<typeof setTimeout> | undefined;
@@ -424,3 +433,104 @@ export function startCloudSync(log: { warn: (o: unknown, msg?: string) => void }
     debounce.unref();
   });
 }
+
+// ───────────────────────────── Remote access through a Skjold domain (D3)
+
+const REMOTE_NAME = /^[a-z0-9](?:[a-z0-9-]{1,28})[a-z0-9]$/;
+let applyingRemote = false;
+
+/** Store a `remote` object from hjem (A3 poll / remote PUT), set remoteUrl and start or stop cloudflared. */
+export function applyRemote(raw: any) {
+  const s = getSettings();
+  const prev = s.cloudRemote;
+  const url = httpUrl(raw?.url);
+  const remote: CloudRemote = {
+    enabled: raw?.enabled === true,
+    hostname: clip(raw?.hostname, 253),
+    url: url && /^https:\/\//i.test(url) ? url.replace(/\/+$/, '') : null,
+    tunnelId: clip(raw?.tunnel_id, 200),
+  };
+  // A new token only comes when the tunnel was (re)created – otherwise keep the one we have for the same tunnel.
+  const token = clip(raw?.tunnel_token, 8192) ?? (prev?.tunnelId && prev.tunnelId === remote.tunnelId ? s.cloudTunnelToken : '');
+  const patch: Partial<Settings> = { cloudRemote: remote, cloudTunnelToken: token };
+  const autoUrl = !s.remoteUrlManual || !s.remoteUrl?.trim() || s.remoteUrl === prev?.url;
+  if (remote.enabled && remote.url && autoUrl) {
+    patch.remoteUrl = remote.url;
+    patch.remoteUrlManual = false;
+  } else if (!remote.enabled && prev?.url && s.remoteUrl === prev.url && !s.remoteUrlManual) {
+    patch.remoteUrl = '';
+  }
+  applyingRemote = true;
+  try {
+    updateSettings(patch, { internal: true });
+  } finally {
+    applyingRemote = false;
+  }
+  syncTunnel();
+  return remoteStatus();
+}
+
+/** Start cloudflared when paired + remote on + token, stop it otherwise. */
+export function syncTunnel() {
+  const s = getSettings();
+  if (cloudPaired() && s.cloudRemote?.enabled && s.cloudTunnelToken) startTunnel(s.cloudTunnelToken);
+  else stopTunnel();
+}
+
+export function remoteStatus() {
+  const r = getSettings().cloudRemote;
+  const t = tunnelStatus();
+  const enabled = !!r?.enabled;
+  return {
+    enabled,
+    url: r?.url ?? null,
+    hostname: r?.hostname ?? null,
+    status: enabled ? t.status : 'disabled',
+    lastError: enabled ? t.lastError : null,
+  };
+}
+
+/** PUT /api/cloud/remote → hjem PUT /api/cloud/servers/{id}/remote { enabled, name? }. */
+export async function setRemote(body: { enabled?: unknown; name?: unknown }) {
+  if (!cloudPaired()) throw new HttpError(400, 'Serveren er ikke koblet til Skjold Cloud');
+  if (typeof body?.enabled !== 'boolean') throw new HttpError(400, 'enabled må være true eller false');
+  let name: string | undefined;
+  if (body.name !== undefined && body.name !== null && body.name !== '') {
+    name = String(body.name).trim().toLowerCase();
+    if (!REMOTE_NAME.test(name)) throw new HttpError(400, 'Navnet kan bare ha a–z, 0–9 og bindestrek (3–30 tegn, ikke bindestrek først eller sist)');
+  }
+  const s = getSettings();
+  const r = await hjem('PUT', `/api/cloud/servers/${encodeURIComponent(s.cloudServerId)}/remote`, { enabled: body.enabled, ...(name ? { name } : {}) }, {
+    id: s.cloudServerId,
+    secret: s.cloudServerSecret,
+  });
+  if (r.status === 401 || r.status === 403) {
+    updateSettings({ cloudLastError: INVALID_LINK_MESSAGE }, { internal: true });
+    throw new HttpError(409, INVALID_LINK_MESSAGE);
+  }
+  if (r.status < 200 || r.status >= 300) {
+    const d = r.data ?? {};
+    const detail = [d.message, d.error_description, d.error].find((v) => typeof v === 'string' && v) as string | undefined;
+    if (r.status === 409) throw new HttpError(409, detail && detail !== 'conflict' ? detail : 'Adressen er allerede tatt – velg et annet navn');
+    if (r.status === 400 || r.status === 422) throw new HttpError(400, detail || 'Skjold Cloud godtok ikke navnet');
+    throw hjemError(r, 'Kunne ikke endre fjerntilgang');
+  }
+  return applyRemote(r.data?.remote && typeof r.data.remote === 'object' ? r.data.remote : r.data);
+}
+
+// The admin typing their own «Ekstern adresse» wins over the Skjold domain (remoteUrlManual); clearing it hands it back.
+onSettingsChange((changed) => {
+  if (applyingRemote || !changed.includes('remoteUrl')) return;
+  const s = getSettings();
+  const auto = s.cloudRemote?.enabled ? s.cloudRemote.url : null;
+  const manual = !!s.remoteUrl?.trim() && s.remoteUrl.replace(/\/+$/, '') !== auto;
+  if (manual !== s.remoteUrlManual) updateSettings({ remoteUrlManual: manual }, { internal: true });
+  if (!s.remoteUrl?.trim() && auto) {
+    applyingRemote = true;
+    try {
+      updateSettings({ remoteUrl: auto }, { internal: true });
+    } finally {
+      applyingRemote = false;
+    }
+  }
+});

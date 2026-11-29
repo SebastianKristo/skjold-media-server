@@ -235,7 +235,7 @@ export function EngineSettings() {
             <button className="btn btn--secondary btn--sm" onClick={migrate} disabled={!data.ready || !!busy} data-nav>
               {busy === 'migrate' ? <Spinner size={16} /> : 'Flytt biblioteker og visningshistorikk'}
             </button>
-            {data.migratedAt && <span className="muted">Sist flyttet {formatRelative(data.migratedAt)}</span>}
+            {data.migratedAt && <span className="muted engine-note">Sist flyttet {formatRelative(data.migratedAt)}</span>}
           </div>
         </div>
       )}

@@ -20,6 +20,8 @@ import {
   startDeviceLogin,
 } from '../passwordless/core.js';
 import { deletePasskey, listPasskeys, loginOptions, registrationOptions, renamePasskey, verifyLogin, verifyRegistration } from '../passwordless/passkeys.js';
+import { cloudPaired } from '../cloud/pairing.js';
+import { APP_CLIENT_ID } from '../cloud/tokenExchange.js';
 import { DEFAULT_ISSUER, callbackUrl, handleCallback, redirectUriAllowed, linkStatus, skjoldIdFlags, startSkjoldId, testSkjoldId, unlink } from '../passwordless/skjoldId.js';
 
 /** Public (no token) endpoints of this module – merged into the PUBLIC list in index.ts. */
@@ -27,10 +29,10 @@ export const PASSWORDLESS_PUBLIC = /^\/api\/auth\/(device\/(start|poll|qr\.svg)|
 
 /** `auth` flags for GET /api/system/info. */
 export function authFlags() {
-  return { passkeys: true, deviceLogin: true, skjoldId: skjoldIdFlags() };
+  return { passkeys: true, deviceLogin: true, skjoldId: { ...skjoldIdFlags(), appClientId: APP_CLIENT_ID }, cloud: { paired: cloudPaired() } };
 }
 
-function authResponse(userId: string, deviceName?: unknown, deviceType?: unknown) {
+export function authResponse(userId: string, deviceName?: unknown, deviceType?: unknown) {
   const row = get<UserRow>('SELECT * FROM users WHERE id = ?', userId);
   if (!row) throw new HttpError(401, 'Brukeren finnes ikke lenger');
   const clip = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined);

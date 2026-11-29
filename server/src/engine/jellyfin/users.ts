@@ -42,7 +42,7 @@ async function createJfUser(userId: string): Promise<Mapping> {
   } catch {
     /* defaults are fine */
   }
-  run('DELETE FROM jf_users WHERE user_id = ?', userId);
+  run('DELETE FROM jf_users WHERE user_id = ? AND server_id = ?', userId, engineState.serverId ?? '');
   run(
     'INSERT INTO jf_users (user_id, server_id, jf_user_id, jf_name, jf_password, jf_token, created_at) VALUES (?, ?, ?, ?, ?, NULL, ?)',
     userId, engineState.serverId ?? '', created.Id, name, password, now(),
@@ -90,11 +90,11 @@ export async function jfUserToken(userId: string, refresh = false): Promise<stri
     });
     if (!retry.ok) throw new JellyfinError(502, 'Kunne ikke logge inn brukeren i Jellyfin', retry.status, '');
     const tok = ((await retry.json()) as any).AccessToken as string;
-    run('UPDATE jf_users SET jf_token = ? WHERE user_id = ?', tok, userId);
+    run('UPDATE jf_users SET jf_token = ? WHERE user_id = ? AND server_id = ?', tok, userId, m.server_id);
     return tok;
   }
   const tok = ((await res.json()) as any).AccessToken as string;
-  run('UPDATE jf_users SET jf_token = ? WHERE user_id = ?', tok, userId);
+  run('UPDATE jf_users SET jf_token = ? WHERE user_id = ? AND server_id = ?', tok, userId, m.server_id);
   return tok;
 }
 
@@ -103,7 +103,7 @@ export async function pruneUsers() {
   const orphans = all<Mapping>('SELECT * FROM jf_users WHERE user_id NOT IN (SELECT id FROM users)');
   for (const o of orphans) {
     if (o.server_id === engineState.serverId) await jf('DELETE', `/Users/${o.jf_user_id}`).catch(() => undefined);
-    run('DELETE FROM jf_users WHERE user_id = ?', o.user_id);
+    run('DELETE FROM jf_users WHERE user_id = ? AND server_id = ?', o.user_id, o.server_id);
   }
 }
 

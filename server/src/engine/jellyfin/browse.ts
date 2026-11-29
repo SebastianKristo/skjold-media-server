@@ -262,6 +262,8 @@ export function registerBrowse() {
 
   on('GET', '/api/libraries', async (req) => {
     const vfs = (await virtualFolders(true)).filter((v) => v.CollectionType === 'movies' || v.CollectionType === 'tvshows');
+    const tasks = await jf<Dto[]>('GET', '/ScheduledTasks').catch(() => [] as Dto[]);
+    const lastScanAt = tasks.find((t) => t.Key === 'RefreshLibrary')?.LastExecutionResult?.EndTimeUtc ?? null;
     return Promise.all(
       vfs.map(async (v) => {
         const r = await queryItems(uid(req), { parentId: v.ItemId, includeItemTypes: 'Movie,Series', limit: 0, enableTotalRecordCount: true }).catch(() => ({ TotalRecordCount: 0 }));
@@ -271,7 +273,7 @@ export function registerBrowse() {
           type: v.CollectionType === 'tvshows' ? 'shows' : 'movies',
           paths: v.Locations,
           itemCount: r.TotalRecordCount,
-          lastScanAt: null,
+          lastScanAt,
           scanning: v.RefreshStatus === 'Active' || v.RefreshStatus === 'Running',
           scanProgress: v.RefreshProgress ?? null,
         };
