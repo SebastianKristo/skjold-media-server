@@ -78,8 +78,9 @@ const matrix = await until('The Matrix er gjenkjent (TMDB 603)', async () => {
   const hit = r.items.find((i) => /matrix/i.test(i.title));
   if (!hit) return null;
   const d = (await api(`/api/items/${hit.id}`)).data;
-  log(`  ${d.title} (${d.year}) tmdb=${d.externalIds.tmdb} poster=${!!d.posterUrl}`);
-  return d.externalIds.tmdb === 603 && d.posterUrl ? d : null;
+  log(`  ${d.title} (${d.year}) tmdb=${d.externalIds.tmdb} poster=${!!d.posterUrl} cast=${d.cast?.length ?? 0}`);
+  // Jellyfin fills people in a later refresh pass than title/poster – wait for the cast as well
+  return d.externalIds.tmdb === 603 && d.posterUrl && d.cast?.length ? d : null;
 }, 900_000, 10_000);
 assert(matrix.year === 1999, 'år 1999');
 assert(matrix.overview && matrix.overview.length > 20, 'har beskrivelse');
