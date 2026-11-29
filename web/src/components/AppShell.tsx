@@ -176,7 +176,8 @@ function TopBar({
             }
             items={[
               { label: 'Innstillinger', icon: 'settings', onSelect: () => navigate('/settings') },
-              { label: 'Konto', icon: 'user', onSelect: () => navigate('/settings?tab=account') },
+              { label: 'Konto', icon: 'user', onSelect: () => navigate('/settings/konto/konto') },
+              ...(user?.isAdmin ? [{ label: 'Administrer server', icon: 'shield' as const, onSelect: () => navigate('/admin/dashbord') }] : []),
               { label: 'Koble til en enhet', icon: 'link', onSelect: () => navigate('/link') },
               'separator',
               { label: 'Logg ut', icon: 'logout', danger: true, onSelect: () => void logout() },
@@ -392,7 +393,7 @@ function ActivityButton() {
               </div>
             </div>
           ))}
-          <Link to="/settings?tab=tasks" className="popover__more" onClick={() => setOpen(false)}>
+          <Link to="/admin/logger/oppgaver" className="popover__more" onClick={() => setOpen(false)}>
             Vis alle oppgaver
           </Link>
         </div>

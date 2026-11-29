@@ -14,11 +14,12 @@ import { errorMessage, useInterval } from '../utils/hooks';
 import { airplaySupported, castControls, castItem, castTime, chromecastSupported, endCastSession, isCasting, useCast } from './cast';
 import { buildDeviceProfile, isCellular, preferNativeHls, preferredQuality, safeDeviceProfile } from './deviceProfile';
 import { NextEpisodeCard } from './NextEpisodeCard';
+import { clientLog, getWebPrefs, STEP_DOWN, useWebPrefs } from '../utils/webPrefs';
+import { SUB_BG, SUB_SIZE } from '../pages/settings/subtitleStyle';
 import { Scrubber } from './Scrubber';
 import { AudioPanel, QualityPanel, SubtitlePanel, type PanelKind } from './TrackPanel';
 
 const VOLUME_KEY = 'skjold.volume';
-const NEXT_COUNTDOWN = 10;
 const HIDE_AFTER_MS = 3000;
 
 export function PlayerRoute() {
@@ -62,7 +63,14 @@ function Player({ itemId }: { itemId: string }) {
   const [loadingStream, setLoadingStream] = useState(true);
   const cellular = useMemo(isCellular, []);
   const remote = !!system?.isRemote;
-  const [quality, setQuality] = useState<QualityId>(() => preferredQuality(prefs, remote));
+  // Skjold Web › Kvalitet: explicit browser choice, else («Auto») the account preference for home / away
+  const webPrefs = useWebPrefs();
+  const NEXT_COUNTDOWN = webPrefs.nextCountdown || 10;
+  const [quality, setQuality] = useState<QualityId>(() => {
+    const w = getWebPrefs();
+    const pick = remote || cellular ? w.qualityAway : w.qualityHome;
+    return pick === 'auto' ? preferredQuality(prefs, remote) : pick;
+  });
   const [subTracks, setSubTracks] = useState<SubtitleTrack[]>([]);
   const [subtitleId, setSubtitleId] = useState<string | null>(null);
 
@@ -272,6 +280,14 @@ function Player({ itemId }: { itemId: string }) {
       if (!s) return;
       api
         .progress({ itemId, sessionId: s.id, position: lastPosRef.current, paused: event === 'stop' ? true : v?.paused ?? true, event }, keepalive)
+        .then((r) => {
+          // An admin pressed «Stopp» on Aktivitet / Dashbord
+          const res = r as { stopped?: boolean; message?: string } | undefined;
+          if (res?.stopped) {
+            videoRef.current?.pause();
+            setError(res.message ?? 'Avspillingen ble stoppet av administratoren');
+          }
+        })
         .catch(() => undefined);
     },
     [itemId],

@@ -558,7 +558,6 @@ export function ProvidersPage() {
 
 function OpenSubtitlesSheet({ onClose }: { onClose: () => void }) {
   const f = useSettingsForm();
-  const notify = useToast();
   const [test, setTest] = useState<string | null>(null);
   const s = f.form;
   return (
