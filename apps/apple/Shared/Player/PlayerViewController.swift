@@ -146,7 +146,11 @@ final class SkjoldPlayerViewController: AVPlayerViewController, AVPlayerViewCont
             })
         }
         #endif
+        #if os(tvOS)
         contextualActions = actions
+        #else
+        _ = actions // iOS uses CustomPlayerView instead of this controller
+        #endif
 
         let menus = PlayerMenuBuilder.menus(for: controller)
         #if os(tvOS)

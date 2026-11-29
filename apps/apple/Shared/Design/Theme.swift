@@ -194,11 +194,15 @@ extension View {
     /// Lists/forms inside glass sheets and popovers: hide the opaque list background on 26.
     @ViewBuilder
     func skjoldGlassListBackground() -> some View {
-        if #available(iOS 26, macOS 26, tvOS 26, *) {
+        #if os(tvOS)
+        self
+        #else
+        if #available(iOS 26, macOS 26, *) {
             self.scrollContentBackground(.hidden)
         } else {
             self
         }
+        #endif
     }
 
     /// iPhone: the glass tab bar shrinks to a compact pill while scrolling down.
