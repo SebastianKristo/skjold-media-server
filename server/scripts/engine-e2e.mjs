@@ -98,24 +98,69 @@ if (withPhoto) {
   assert(ph.status === 200, `portrett av ${withPhoto.name} → ${ph.status}`);
 }
 
+/** Raw Jellyfin view of an item (GET /api/engine/debug/item/:id) – printed when a check fails. */
+async function dumpEngineItem(id, label) {
+  try {
+    const d = (await api(`/api/engine/debug/item/${id}`)).data;
+    log(`  ---- Jellyfin-diagnose for ${label} (${id}) ----`);
+    for (const [k, v] of Object.entries(d)) {
+      if (v && typeof v === 'object' && 'total' in v && Array.isArray(v.items)) {
+        log(`  ${k}: ${v.total}`);
+        for (const i of v.items.slice(0, 12)) {
+          log(`      ${i.Type} ${i.Id} «${i.Name}» parent=${i.ParentId} series=${i.SeriesId} season=${i.SeasonId} S${i.ParentIndexNumber}E${i.IndexNumber} ${i.LocationType ?? ''} rating=${i.OfficialRating ?? '–'} children=${i.ChildCount ?? '–'}`);
+        }
+      } else {
+        log(`  ${k}: ${JSON.stringify(v).slice(0, 1500)}`);
+      }
+    }
+  } catch (e) {
+    log(`  (diagnose feilet: ${e.message})`);
+  }
+}
+
 // ---- Show with seasons / episodes ----
+let showId = null;
+let dumpedEarly = false;
+const showT0 = Date.now();
 const show = await until('Breaking Bad har sesonger og episoder', async () => {
   const r = (await api('/api/items?type=show&search=Breaking')).data;
   const all = (await api('/api/items?type=show&limit=20')).data;
   const hit = r.items[0];
   log(`  søk «Breaking»: ${r.items.length} treff · alle serier: ${all.items.map((i) => `${i.title} [${i.id.slice(0, 8)} sesonger=${i.childCount}]`).join(', ') || '–'}`);
   if (!hit) return null;
+  showId = hit.id;
   const d = (await api(`/api/items/${hit.id}`)).data;
   const kids = (await api(`/api/items/${hit.id}/children`)).data;
   log(`  ${d.title}: tmdb=${d.externalIds.tmdb} seasons=${d.seasons?.length ?? 'null'} children=${kids.map((k) => `${k.title}(${k.childCount})`).join(', ') || '–'}`);
-  if (!d.seasons?.length) return null;
+  if (!d.seasons?.length) {
+    // Dump once after two minutes as well, so a timeout later still shows how Jellyfin looked early on
+    if (!dumpedEarly && Date.now() - showT0 > 120_000) {
+      dumpedEarly = true;
+      await dumpEngineItem(hit.id, 'Breaking Bad uten sesonger');
+    }
+    return null;
+  }
   const eps = (await api(`/api/items/${d.seasons[0].id}/children`)).data;
   log(`  episoder i ${d.seasons[0].title}: ${eps.length} ep1="${eps[0]?.title}"`);
   return eps.length && d.externalIds.tmdb ? { d, eps } : null;
-}, 600_000, 10_000);
+}, 600_000, 10_000).catch(async (e) => {
+  if (showId) await dumpEngineItem(showId, 'Breaking Bad');
+  throw e;
+});
+assert(show.eps.length === 2, `2 episoder i sesong 1 (${show.eps.map((e) => e.title).join(', ')})`);
 assert(show.d.externalIds.tmdb === 1396, `serien matchet TMDB 1396 (${show.d.externalIds.tmdb})`);
 assert(show.eps[0].seasonNumber === 1 && show.eps[0].episodeNumber === 1, 'S01E01');
 assert(!!show.d.nextUp && show.eps.some((e) => e.id === show.d.nextUp.id), `«Spill av» peker på en episode (${show.d.nextUp?.title})`);
+{
+  // Jellyfin's own series queries must work too (not only Skjold's fallback): no series grouping, keys line up
+  const dbg = (await api(`/api/engine/debug/item/${show.d.id}`)).data;
+  const shows = (dbg.libraries ?? []).filter((l) => l.CollectionType === 'tvshows');
+  assert(shows.length && shows.every((l) => l.EnableAutomaticSeriesGrouping === false), `EnableAutomaticSeriesGrouping av (${shows.map((l) => `${l.Name}=${l.EnableAutomaticSeriesGrouping}`).join(', ')})`);
+  const seasons = dbg['/Shows/{id}/Seasons (bruker)']?.total ?? 0;
+  const episodes = dbg['/Shows/{id}/Episodes (bruker)']?.total ?? 0;
+  if (!(seasons >= 1 && episodes >= 2)) await dumpEngineItem(show.d.id, 'Breaking Bad');
+  assert(seasons >= 1 && episodes >= 2, `Jellyfin /Shows/{id}/Seasons=${seasons} /Shows/{id}/Episodes=${episodes}`);
+}
 
 // ---- Identify search (needs internet access to TMDB) ----
 if (!process.env.E2E_OFFLINE) {

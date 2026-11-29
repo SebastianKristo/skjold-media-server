@@ -167,7 +167,7 @@ private fun TvPasswordLogin(navigator: TvNavigator, onUseCode: (() -> Unit)?) {
         scope.launch {
             try {
                 graph.repo.login(username, password)
-                navigator.toMain()
+                navigator.afterSignIn()
             } catch (e: Throwable) {
                 error = e.userMessage()
             } finally {
@@ -205,7 +205,7 @@ private fun TvCodeLogin(navigator: TvNavigator, onUsePassword: () -> Unit) {
         graph.repo.deviceLogin().collect {
             state = it
             if (it is DeviceLoginState.Waiting) waiting = it
-            if (it is DeviceLoginState.SignedIn) navigator.toMain()
+            if (it is DeviceLoginState.SignedIn) navigator.afterSignIn()
         }
     }
     LaunchedEffect(state) {
@@ -295,7 +295,7 @@ private fun formatTvCountdown(millis: Long): String {
 }
 
 /** Shared onboarding glow (CLAUDE.md rule 3): black, indigo from the left, Skjold amber from the right. */
-private fun Modifier.tvOnboardingGlow(warm: Boolean): Modifier = this
+internal fun Modifier.tvOnboardingGlow(warm: Boolean): Modifier = this
     .background(Color.Black)
     .drawBehind {
         val m = maxOf(size.width, size.height)
@@ -333,7 +333,7 @@ fun TvSetupScreen(navigator: TvNavigator) {
         scope.launch {
             try {
                 graph.repo.setup(username, password, serverName, tmdb)
-                navigator.toMain()
+                navigator.afterSignIn()
             } catch (e: Throwable) {
                 error = e.userMessage()
             } finally {

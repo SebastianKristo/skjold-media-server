@@ -353,17 +353,16 @@ struct PhoneHeader<Leading: View>: View {
 
     private var avatar: some View {
         Menu {
-            if let name = model.user?.username {
+            if let name = model.user?.displayName {
                 Text(name)
+            }
+            if model.profilesEnabled {
+                Button { model.showProfilePicker = true } label: { Label("Bytt profil", systemImage: "person.2.circle") }
             }
             Button { sheet = .downloads } label: { Label("Nedlastinger", systemImage: "arrow.down.circle") }
             Button { sheet = .settings } label: { Label("Innstillinger", systemImage: "gearshape") }
         } label: {
-            Text(initial)
-                .font(.sora(15, .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 40, height: 40)
-                .background(Circle().fill(Brand.card))
+            CurrentProfileAvatar(size: 40)
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
                 .overlay(alignment: .topTrailing) {
                     if !model.network.isConnected {
@@ -373,10 +372,6 @@ struct PhoneHeader<Leading: View>: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel("Profil")
-    }
-
-    private var initial: String {
-        (model.user?.username.first).map { String($0).uppercased() } ?? "S"
     }
 }
 
@@ -675,7 +670,7 @@ private struct LibraryRecommendedSection: View {
         recent = await recentPage?.items ?? []
         topRated = await ratedPage?.items ?? []
         unwatched = await unwatchedPage?.items ?? []
-        episodes = Array(((await calendar)?.days ?? []).reversed().flatMap(\.items).prefix(30))
+        episodes = Array(((await calendar)?.days ?? []).reversed().flatMap(\.libraryItems).prefix(30))
         loaded = true
 
         let genres = ((await genreList) ?? []).sorted { ($0.count ?? 0) > ($1.count ?? 0) }.prefix(4)
@@ -951,6 +946,108 @@ struct DiscoverView: View {
     }
 }
 
+// MARK: - Kalenderkort
+
+/// Calendar card: poster with a time pill («21:00»), PREMIERE and a status dot / «Kommer». Library entries open the
+/// detail page; Sonarr/Radarr entries that are not in the library open the «Last ned» / «Be om» sheet.
+struct CalendarEntryCard: View {
+    @Environment(AppModel.self) private var model
+    let entry: CalendarEntry
+    var width: CGFloat? = PhoneMetrics.posterWidth
+    let onRequest: (CalendarEntry) -> Void
+
+    var body: some View {
+        if entry.isInLibrary {
+            NavigationLink(value: Route.item(entry.librarySummary.id)) { label }
+                .buttonStyle(.plain)
+                .itemContextMenu(entry.librarySummary)
+                .accessibilityLabel(accessibilityText)
+        } else {
+            Button { onRequest(entry) } label: { label }
+                .buttonStyle(.plain)
+                .accessibilityLabel(accessibilityText)
+                .accessibilityHint(model.canRequestDownloads ? "\(model.requestVerb)" : "")
+        }
+    }
+
+    private var label: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            ArtworkView(url: model.api.imageURL(entry.posterUrl, width: ImageWidth.poster), aspectRatio: 2.0 / 3.0,
+                        cornerRadius: PhoneMetrics.posterRadius, placeholderSymbol: entry.type == .movie ? "film" : "tv")
+                .opacity(entry.isInLibrary ? 1 : 0.82)
+                .overlay(alignment: .topLeading) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let time = entry.timeText { CalendarPill(text: time, size: 11) }
+                        if entry.isPremiere { CalendarPill(text: "Premiere", prominent: true) }
+                        if let release = entry.releaseLabel { CalendarPill(text: release) }
+                    }
+                    .padding(8)
+                }
+                .overlay(alignment: .topTrailing) {
+                    if entry.isInLibrary {
+                        PlayedBadge(item: entry.librarySummary).padding(6)
+                    }
+                }
+                .overlay(alignment: .bottomLeading) {
+                    statusView.padding(8)
+                }
+                .overlay(alignment: .bottom) {
+                    if entry.status == .downloading, let progress = entry.progress {
+                        ProgressBar(value: progress).padding(.horizontal, 8).padding(.bottom, 4)
+                    }
+                }
+                .overlay {
+                    RoundedRectangle(cornerRadius: PhoneMetrics.posterRadius, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
+                }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.sora(16, .semibold, relativeTo: .headline))
+                    .foregroundStyle(.primary)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                if let line {
+                    Text(line)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                }
+            }
+        }
+        .frame(width: width, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    @ViewBuilder
+    private var statusView: some View {
+        if entry.isInLibrary {
+            Circle()
+                .fill(Theme.played)
+                .frame(width: 9, height: 9)
+                .overlay(Circle().stroke(Color.black.opacity(0.5), lineWidth: 1))
+                .accessibilityLabel("I biblioteket")
+        } else if entry.status == .upcoming {
+            CalendarPill(text: "Kommer")
+        } else {
+            ArrStatusBadge(status: entry.status, progress: entry.progress)
+        }
+    }
+
+    private var title: String {
+        entry.type == .episode ? (entry.showTitle ?? entry.title) : entry.title
+    }
+
+    private var line: String? {
+        if entry.type == .episode { return PhoneFormat.episodeLine(entry.summary) }
+        let text = [entry.releaseLabel, entry.year.map(String.init)].compactMap { $0 }.joined(separator: " · ")
+        return text.isEmpty ? nil : text
+    }
+
+    private var accessibilityText: String {
+        [title, line, entry.timeText, entry.isPremiere ? "premiere" : nil, entry.status.label].compactMap { $0 }.joined(separator: ", ")
+    }
+}
+
 // MARK: - Kalender
 
 struct CalendarView: View {
@@ -966,6 +1063,8 @@ struct CalendarView: View {
     @State private var days: [CalendarDay] = []
     @State private var loading = true
     @State private var sheet: PhoneSheet?
+    /// A Sonarr/Radarr entry that is not in the library: «Last ned» / «Be om».
+    @State private var requestEntry: CalendarEntry?
 
     private static var calendar: Calendar {
         var c = Calendar(identifier: .iso8601)
@@ -1004,6 +1103,10 @@ struct CalendarView: View {
         }
         .phoneRoot(sheet: $sheet)
         .task(id: "\(isoDay(weekStart))-\(scope.rawValue)-\(model.libraryVersion)") { await load() }
+        .sheet(item: $requestEntry) { entry in
+            ArrCalendarRequestSheet(entry: entry)
+                .environment(model)
+        }
     }
 
     // MARK: Week card
@@ -1071,7 +1174,7 @@ struct CalendarView: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("\(Self.longDay(date)), \(count) episoder")
+        .accessibilityLabel("\(Self.longDay(date)), \(count) utgivelser")
     }
 
     // MARK: Day sections
@@ -1081,14 +1184,14 @@ struct CalendarView: View {
         let items = days.first { $0.date == isoDay(date) }?.items ?? []
         if !items.isEmpty {
             PhoneRow(Self.longDay(date).capitalized(with: Locale(identifier: "nb_NO"))) {
-                ForEach(items) { item in
-                    SiloPosterCard(item: item, leadingPill: item.episodeNumber == 1 ? "Premiere" : nil)
+                ForEach(items) { entry in
+                    CalendarEntryCard(entry: entry) { requestEntry = $0 }
                 }
             }
         } else if !loading && Self.calendar.isDate(date, inSameDayAs: selected) {
             VStack(alignment: .leading, spacing: 6) {
                 PhoneSectionHeader(title: Self.longDay(date).capitalized(with: Locale(identifier: "nb_NO")))
-                Text(scope == .mine ? "Ingen nye episoder fra seriene du følger denne dagen." : "Ingen episoder denne dagen.")
+                Text(scope == .mine ? "Ingen nye episoder fra seriene du følger denne dagen." : "Ingen utgivelser denne dagen.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .padding(.horizontal, PhoneMetrics.gutter)

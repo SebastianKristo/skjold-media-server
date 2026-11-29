@@ -67,8 +67,8 @@ export async function movieByTmdb(tmdbId: number, fresh = false) {
 }
 
 const lookupCache = cached<any[]>(5 * 60_000);
-export const lookupSeries = (term: string) => lookupCache(`s:${term}`, () => arr<ArrSeries[]>('sonarr', 'GET', '/api/v3/series/lookup', { query: { term } }));
-export const lookupMovies = (term: string) => lookupCache(`m:${term}`, () => arr<ArrMovie[]>('radarr', 'GET', '/api/v3/movie/lookup', { query: { term } }));
+export const lookupSeries = (term: string): Promise<ArrSeries[]> => lookupCache(`s:${term}`, () => arr<ArrSeries[]>('sonarr', 'GET', '/api/v3/series/lookup', { query: { term } }));
+export const lookupMovies = (term: string): Promise<ArrMovie[]> => lookupCache(`m:${term}`, () => arr<ArrMovie[]>('radarr', 'GET', '/api/v3/movie/lookup', { query: { term } }));
 
 /** One series by tvdb id: Sonarr's own copy if added, else the lookup result (id 0). */
 export async function resolveSeries(tvdbId: number): Promise<ArrSeries | null> {

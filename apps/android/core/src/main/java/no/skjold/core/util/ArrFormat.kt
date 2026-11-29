@@ -1,8 +1,13 @@
 package no.skjold.core.util
 
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import no.skjold.core.api.SkjoldJson
 import no.skjold.core.model.ArrRequest
 import no.skjold.core.model.ArrRequestStatus
 import no.skjold.core.model.ArrStatus
+import no.skjold.core.model.text
 import java.time.DayOfWeek
 import java.time.Instant
 import java.time.LocalDate
@@ -62,6 +67,50 @@ object ArrLabels {
         ArrRequestStatus.PENDING -> "Forespørselen er sendt til administratoren."
         ArrRequestStatus.DECLINED, ArrRequestStatus.FAILED -> request.message ?: "Forespørselen kunne ikke utføres."
         else -> "Lagt til – nedlastingen starter snart."
+    }
+
+    /** Title of a request: the server's enrichment, else what the payload says. */
+    fun requestTitle(request: ArrRequest): String {
+        request.title?.takeIf { it.isNotBlank() }?.let { t -> return request.year?.let { "$t ($it)" } ?: t }
+        val p = payload(request)
+        val id = when (request.kind) {
+            "movie" -> p?.get("tmdbId").text()?.let { "TMDB $it" }
+            else -> p?.get("tvdbId").text()?.let { "TVDB $it" }
+        }
+        return listOfNotNull(requestKind(request.kind), id).joinToString(" · ")
+    }
+
+    /** «Sesong 1, 2» / «Alle sesonger» / «Kun nye episoder» / «3 episoder». */
+    fun requestDetail(request: ArrRequest): String? {
+        request.subtitle?.takeIf { it.isNotBlank() }?.let { return it }
+        val p = payload(request) ?: return null
+        return when (request.kind) {
+            "show" -> when (val seasons = p["seasons"]) {
+                is JsonArray -> seasons.mapNotNull { it.text() }.let { list ->
+                    if (list.size == 1) "Sesong ${list[0]}" else "Sesong ${list.joinToString(", ")}"
+                }
+                is JsonPrimitive -> when (seasons.content) {
+                    "all" -> "Alle sesonger"
+                    "future" -> "Kun nye episoder"
+                    else -> null
+                }
+                else -> null
+            }
+            "episodes" -> (p["episodes"] as? JsonArray)?.let { eps ->
+                if (eps.size == 1) {
+                    val e = eps[0] as? JsonObject
+                    "S${e?.get("season").text() ?: "?"} E${e?.get("episode").text() ?: "?"}"
+                } else "${eps.size} episoder"
+            }
+            else -> null
+        }
+    }
+
+    /** `payload` may be an object or the JSON text stored in SQLite. */
+    private fun payload(request: ArrRequest): JsonObject? = when (val p = request.payload) {
+        is JsonObject -> p
+        is JsonPrimitive -> runCatching { SkjoldJson.parseToJsonElement(p.content) as? JsonObject }.getOrNull()
+        else -> null
     }
 
     fun releaseKind(kind: String?): String? = when (kind) {

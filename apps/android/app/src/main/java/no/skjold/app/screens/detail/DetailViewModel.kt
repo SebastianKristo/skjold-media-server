@@ -12,7 +12,9 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import no.skjold.core.Skjold
 import no.skjold.core.api.userMessage
+import no.skjold.core.model.ArrEpisode
 import no.skjold.core.model.BaseItem
+import no.skjold.core.model.EpisodeRef
 import no.skjold.core.model.ItemDetail
 import no.skjold.core.model.ItemSummary
 import no.skjold.core.model.ItemType
@@ -30,6 +32,11 @@ data class DetailUiState(
     val similar: List<ItemSummary> = emptyList(),
     val busy: Boolean = false,
     val message: String? = null,
+    /** «Manglende episoder» from Sonarr (docs/ARR.md) – only for shows with a tvdb id when Sonarr is set up. */
+    val missing: List<ArrEpisode> = emptyList(),
+    val missingTvdbId: Long? = null,
+    val missingBusy: Set<String> = emptySet(),
+    val missingRequested: Set<String> = emptySet(),
 )
 
 class DetailViewModel(private val id: String) : ViewModel() {
@@ -75,6 +82,7 @@ class DetailViewModel(private val id: String) : ViewModel() {
                 val initial = keep ?: detail.nextUp?.seasonId?.takeIf { sid -> seasons.any { it.id == sid } } ?: seasons.firstOrNull()?.id
                 _state.update { it.copy(seasons = seasons) }
                 if (initial != null) selectSeason(initial)
+                loadMissing(detail)
             }
             ItemType.SEASON -> {
                 _state.update { it.copy(selectedSeasonId = detail.id) }
@@ -95,6 +103,40 @@ class DetailViewModel(private val id: String) : ViewModel() {
             _state.update { it.copy(episodesLoading = it.episodes.isEmpty()) }
             val episodes = runCatching { repo.children(seasonId) }.getOrNull()
             _state.update { it.copy(episodes = episodes ?: it.episodes, episodesLoading = false) }
+        }
+    }
+
+    private fun loadMissing(detail: ItemDetail) {
+        val tvdb = detail.externalIds.tvdb ?: return
+        if (graph.session.current.arr?.sonarr != true) return
+        viewModelScope.launch {
+            val show = runCatching { repo.arrShow(tvdb) }.getOrNull() ?: return@launch
+            _state.update { it.copy(missing = show.missingEpisodes(), missingTvdbId = tvdb) }
+        }
+    }
+
+    /** «Last ned» for one or all missing episodes. */
+    fun requestMissing(episodes: List<ArrEpisode>, done: (ArrRequestText) -> String) {
+        val tvdb = _state.value.missingTvdbId ?: return
+        val keys = episodes.map { it.code }.toSet()
+        if (keys.isEmpty()) return
+        _state.update { it.copy(missingBusy = it.missingBusy + keys) }
+        viewModelScope.launch {
+            try {
+                val request = repo.requestEpisodes(tvdb, episodes.map { EpisodeRef(it.seasonNumber, it.episodeNumber) })
+                _state.update {
+                    it.copy(
+                        missingRequested = it.missingRequested + keys,
+                        message = done(ArrRequestText(no.skjold.core.util.ArrLabels.requestCreated(request), keys.size)),
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                _state.update { it.copy(message = e.userMessage()) }
+            } finally {
+                _state.update { it.copy(missingBusy = it.missingBusy - keys) }
+            }
         }
     }
 
@@ -174,3 +216,6 @@ class DetailViewModel(private val id: String) : ViewModel() {
         }
     }
 }
+
+/** Server text for a created request + how many episodes it covered. */
+data class ArrRequestText(val serverText: String, val count: Int)

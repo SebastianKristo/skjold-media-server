@@ -165,7 +165,7 @@ fun ArrSearchScreen(initialQuery: String?, navigator: Navigator) {
                 ) {
                     if (r.movies.isNotEmpty() && effectiveFilter != ArrFilter.Shows) {
                         item("movies-header") { GroupTitle(stringResource(R.string.section_movies)) }
-                        items(r.movies, key = { "m-${it.tmdbId}-${it.title}" }) { movie ->
+                        items(r.movies) { movie ->
                             ArrResultRow(
                                 title = movie.title,
                                 subtitle = listOfNotNull(movie.year?.toString()).joinToString(" · "),
@@ -188,7 +188,7 @@ fun ArrSearchScreen(initialQuery: String?, navigator: Navigator) {
                     }
                     if (r.shows.isNotEmpty() && effectiveFilter != ArrFilter.Movies) {
                         item("shows-header") { GroupTitle(stringResource(R.string.section_shows)) }
-                        items(r.shows, key = { "s-${it.tvdbId}-${it.title}" }) { show ->
+                        items(r.shows) { show ->
                             ArrResultRow(
                                 title = show.title,
                                 subtitle = listOfNotNull(

@@ -79,6 +79,11 @@ const PATHS = {
   circle: 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z',
   trailer: 'M3 5h18v14H3zM10 9v6l5-3z',
   dots: 'M5 12h.01M12 12h.01M19 12h.01',
+  calendar: 'M4 6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v14H4zM4 10h16M8 3v4M16 3v4M8 14h.01M12 14h.01M16 14h.01M8 17h.01M12 17h.01',
+  downloadCloud: 'M7 18a5 5 0 0 1-.9-9.9A6 6 0 0 1 17.7 9 4.5 4.5 0 0 1 18 18M12 11v9M8.5 16.5 12 20l3.5-3.5',
+  lock: 'M6 11h12v10H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3',
+  users: 'M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 4a4 4 0 0 1 0 7M18 14a6 6 0 0 1 4 7',
+  backspace: 'M9 5h11a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H9l-6-7zM12 9l6 6M18 9l-6 6',
 } as const;
 
 export type IconName = keyof typeof PATHS;

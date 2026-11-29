@@ -81,7 +81,7 @@ export async function searchArr(userId: string, q: string, type: 'movie' | 'show
       overview: l.overview ?? null,
       network: l.network ?? null,
       officialRating: l.certification || own?.certification || null,
-      seasonCount: (l.seasons ?? []).filter((s) => s.seasonNumber > 0).length || l.statistics?.seasonCount || null,
+      seasonCount: (l.seasons ?? []).filter((s: { seasonNumber: number }) => s.seasonNumber > 0).length || l.statistics?.seasonCount || null,
       showStatus: l.status ?? null,
       posterUrl: arrImageUrl('sonarr', own?.id, own?.images ?? l.images, 'poster', l.remotePoster),
       fanartUrl: arrImageUrl('sonarr', own?.id, own?.images ?? l.images, 'fanart'),

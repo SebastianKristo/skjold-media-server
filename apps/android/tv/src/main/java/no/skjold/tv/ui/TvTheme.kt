@@ -4,6 +4,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -15,22 +17,40 @@ import androidx.tv.material3.darkColorScheme
 
 /** DESIGN.md tokens (TV is always dark). */
 object TvColors {
-    val background = Color(0xFF0B0B0F)
+    val background = Color(0xFF0B0B0C)
     val glass = Color(0xB81C1C20)
     val glassStrong = Color(0xE61C1C20)
     val separator = Color(0x1AFFFFFF)
     val label = Color(0xFFFFFFFF)
     val secondaryLabel = Color(0x9EEBEBF5)
-    val accent = Color(0xFFFFB340)
+    /** Skjold gold (brand/README.md). */
+    val accent = Color(0xFFD9A441)
+    val accentLight = Color(0xFFF0C46A)
+    val red = Color(0xFFE8564A)
     val onAccent = Color(0xFF1A1200)
-    val success = Color(0xFF32D74B)
+    val success = Color(0xFF6FCF7F)
     val placeholder = Color(0xFF1C1C21)
 }
+
+/** Skjold brand typefaces (brand/fonts). */
+val TvSora = FontFamily(
+    Font(no.skjold.tv.R.font.sora_light, FontWeight.Light),
+    Font(no.skjold.tv.R.font.sora_regular, FontWeight.Normal),
+    Font(no.skjold.tv.R.font.sora_semibold, FontWeight.SemiBold),
+    Font(no.skjold.tv.R.font.sora_semibold, FontWeight.Bold),
+)
+
+val TvPlexMono = FontFamily(
+    Font(no.skjold.tv.R.font.plexmono_regular, FontWeight.Normal),
+    Font(no.skjold.tv.R.font.plexmono_medium, FontWeight.Medium),
+)
 
 /** Screen side gutter on TV. */
 val TvGutter = 80.dp
 
-private val TvTypography = Typography(
+private fun TextStyle.sora() = copy(fontFamily = TvSora)
+
+private val TvBaseTypography = Typography(
     displaySmall = TextStyle(fontSize = 44.sp, lineHeight = 52.sp, fontWeight = FontWeight.Bold),
     headlineLarge = TextStyle(fontSize = 34.sp, lineHeight = 41.sp, fontWeight = FontWeight.Bold),
     headlineMedium = TextStyle(fontSize = 28.sp, lineHeight = 34.sp, fontWeight = FontWeight.Bold),
@@ -44,6 +64,23 @@ private val TvTypography = Typography(
     labelMedium = TextStyle(fontSize = 13.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium),
     labelSmall = TextStyle(fontSize = 12.sp, lineHeight = 16.sp, fontWeight = FontWeight.Medium, letterSpacing = 0.04.em),
 )
+
+private val TvTypography = TvBaseTypography.run {
+    copy(
+        displaySmall = displaySmall.sora(),
+        headlineLarge = headlineLarge.sora(),
+        headlineMedium = headlineMedium.sora(),
+        titleLarge = titleLarge.sora(),
+        titleMedium = titleMedium.sora(),
+        titleSmall = titleSmall.sora(),
+        bodyLarge = bodyLarge.sora(),
+        bodyMedium = bodyMedium.sora(),
+        bodySmall = bodySmall.sora(),
+        labelLarge = labelLarge.sora(),
+        labelMedium = labelMedium.sora(),
+        labelSmall = labelSmall.copy(fontFamily = TvPlexMono),
+    )
+}
 
 @Composable
 fun SkjoldTvTheme(content: @Composable () -> Unit) {

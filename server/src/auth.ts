@@ -3,6 +3,7 @@ import type { FastifyRequest } from 'fastify';
 import { get, run, json } from './db.js';
 import { HttpError, newId, now } from './util/misc.js';
 import { avatarUrlFor } from './avatars.js'; // also adds the active/source/display_name/avatar_* columns
+import { profileFields, type ProfileColumns } from './profiles/schema.js'; // also adds the profile columns (docs/PROFILES.md)
 
 export interface Preferences {
   subtitleLanguage: string | null;
@@ -26,7 +27,7 @@ export const defaultPreferences: Preferences = {
   metadataLanguage: 'nb-NO',
 };
 
-export interface UserRow {
+export interface UserRow extends ProfileColumns {
   id: string;
   username: string;
   password_hash: string;
@@ -42,6 +43,8 @@ export interface AuthUser {
   id: string;
   username: string;
   isAdmin: boolean;
+  isKid?: boolean;
+  maxRating?: string | null;
   preferences: Preferences;
   token: string;
 }
@@ -111,6 +114,8 @@ export function publicUser(row: UserRow) {
     /** 'skjold' = created from a Skjold account (Skjold Cloud) */
     source: row.source ?? null,
     active: row.active !== 0,
+    // household profiles: avatar, isKid, maxRating, hasPin, inHousehold
+    ...profileFields(row),
     preferences: { ...defaultPreferences, ...json<Partial<Preferences>>(row.preferences, {}) },
   };
 }

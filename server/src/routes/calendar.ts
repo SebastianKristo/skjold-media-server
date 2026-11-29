@@ -3,12 +3,14 @@ import { all } from '../db.js';
 import { summary } from '../items.js';
 import type { ItemRow } from '../metadata/matcher.js';
 import { HttpError } from '../util/misc.js';
+import { mergeArrCalendar } from '../arr/index.js';
 
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
  * Episode calendar: episodes in the library grouped by air date (premiere_date).
  * `scope=mine` keeps shows the user has watched something from or marked as favourite.
+ * Sonarr/Radarr items are merged in by arr/calendar.ts (docs/ARR.md §2).
  */
 export default async function calendarRoutes(app: FastifyInstance) {
   app.get<{ Querystring: { from?: string; to?: string; scope?: string } }>('/api/calendar', async (req) => {
@@ -36,6 +38,7 @@ export default async function calendarRoutes(app: FastifyInstance) {
       if (!days.has(day)) days.set(day, []);
       days.get(day)!.push({ ...summary(row, req.user.id), premiere: row.episode_number === 1 });
     }
-    return { days: [...days].map(([date, items]) => ({ date, items })) };
+    // + Sonarr episodes / Radarr releases (linked to library items, not duplicated) – shared with the Jellyfin engine
+    return mergeArrCalendar([...days].map(([date, items]) => ({ date, items })), { from, to, scope, userId: req.user.id });
   });
 }

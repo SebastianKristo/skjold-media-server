@@ -105,8 +105,15 @@ final class AppModel {
     /// Sonarr/Radarr is set up on the server (`/api/system/info` → `arr`).
     var arrEnabled: Bool { serverInfo?.arr?.anyEnabled == true }
 
-    /// «Last ned» / «Be om» buttons: arr is set up and the profile is not a kids profile.
-    var canRequestDownloads: Bool { arrEnabled && user?.isKid != true }
+    /// «Last ned» / «Be om» buttons: arr is set up, the profile is not a kids profile, and either the user is an
+    /// admin or the server lets users request content (`arr.requests`).
+    var canRequestDownloads: Bool {
+        guard arrEnabled, user?.isKid != true else { return false }
+        return isAdmin || serverInfo?.arr?.requests == true
+    }
+
+    /// Admins (and auto-approved requests) download right away; others send a request.
+    var requestVerb: String { isAdmin ? "Last ned" : "Be om" }
 
     /// Households: the server supports profiles and this device may switch between them.
     var profilesEnabled: Bool { serverInfo?.profiles?.enabled == true && !profiles.isEmpty }

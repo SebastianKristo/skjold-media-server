@@ -89,18 +89,22 @@ import no.skjold.tv.ui.TvPill
 import no.skjold.tv.ui.TvShelf
 import no.skjold.tv.ui.TvTextField
 
-private enum class TvTab(val label: Int) { Home(R.string.tab_home), Movies(R.string.tab_movies), Shows(R.string.tab_shows), Search(R.string.tab_search), Settings(R.string.settings) }
+private enum class TvTab(val label: Int) {
+    Home(R.string.tab_home), Movies(R.string.tab_movies), Shows(R.string.tab_shows), Calendar(R.string.calendar),
+    Search(R.string.tab_search), Settings(R.string.settings),
+}
 
 @Composable
 fun TvMainScreen(navigator: TvNavigator) {
     var tab by rememberSaveable { mutableStateOf(TvTab.Home) }
     Column(Modifier.fillMaxSize()) {
-        TopNavigation(tab) { tab = it }
+        TopNavigation(tab, onSelect = { tab = it }, onProfile = { navigator.switchProfile() })
         Box(Modifier.fillMaxSize()) {
             when (tab) {
                 TvTab.Home -> TvHome(navigator)
                 TvTab.Movies -> TvLibrary(ItemType.MOVIE, navigator)
                 TvTab.Shows -> TvLibrary(ItemType.SHOW, navigator)
+                TvTab.Calendar -> TvCalendar(navigator)
                 TvTab.Search -> TvSearch(navigator)
                 TvTab.Settings -> TvSettings(navigator)
             }
@@ -109,7 +113,8 @@ fun TvMainScreen(navigator: TvNavigator) {
 }
 
 @Composable
-private fun TopNavigation(selected: TvTab, onSelect: (TvTab) -> Unit) {
+private fun TopNavigation(selected: TvTab, onSelect: (TvTab) -> Unit, onProfile: () -> Unit) {
+    val session by Skjold.graph.session.state.collectAsStateWithLifecycle()
     Row(
         Modifier
             .fillMaxWidth()
@@ -135,6 +140,23 @@ private fun TopNavigation(selected: TvTab, onSelect: (TvTab) -> Unit) {
                 Box(Modifier.fillMaxHeight().padding(horizontal = 18.dp), contentAlignment = Alignment.Center) {
                     Text(stringResource(t.label), style = MaterialTheme.typography.titleSmall)
                 }
+            }
+        }
+        // Avatar → «Hvem ser på?» (household devices, docs/PROFILES.md).
+        val user = session.user
+        if (session.profilesEnabled && session.householdDevice != false && user != null) {
+            Spacer(Modifier.weight(1f))
+            Surface(
+                onClick = onProfile,
+                modifier = Modifier.size(44.dp),
+                shape = ClickableSurfaceDefaults.shape(shape = CircleShape),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.12f),
+                border = ClickableSurfaceDefaults.border(
+                    focusedBorder = androidx.tv.material3.Border(androidx.compose.foundation.BorderStroke(3.dp, Color.White), shape = CircleShape),
+                ),
+                colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
+            ) {
+                TvAvatar(user.displayName, user.avatarUrl, user.avatar, 44.dp)
             }
         }
     }
@@ -488,7 +510,28 @@ private fun TvSettings(navigator: TvNavigator) {
         error?.let { e -> item { Text(e, color = Color(0xFFFF6961), modifier = Modifier.padding(8.dp)) } }
 
         item { SettingsHeader(stringResource(R.string.settings_account)) }
-        item { TvListRow(stringResource(R.string.username), session.user?.username ?: "–", onClick = {}) }
+        item { TvListRow(stringResource(R.string.username), session.user?.displayName ?: "–", onClick = {}) }
+        if (session.profilesEnabled && session.householdDevice != false) {
+            item { TvListRow(stringResource(R.string.switch_profile), onClick = { navigator.switchProfile() }) }
+        }
+        if (session.profilesEnabled && session.isAdmin) {
+            item {
+                TvListRow(
+                    stringResource(R.string.household_device),
+                    if (session.householdDevice != false) on else off,
+                    onClick = {
+                        scope.launch {
+                            try {
+                                graph.repo.setHouseholdDevice(session.householdDevice == false)
+                                error = null
+                            } catch (e: Throwable) {
+                                error = e.userMessage()
+                            }
+                        }
+                    },
+                )
+            }
+        }
         item {
             TvListRow(stringResource(R.string.log_out), onClick = {
                 scope.launch {

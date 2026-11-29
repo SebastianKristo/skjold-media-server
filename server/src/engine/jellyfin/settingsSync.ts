@@ -9,7 +9,8 @@
  *                                  TonemappingAlgorithm, EncodingThreadCount, EncoderPreset, H264Crf/H265Crf, TranscodingTempPath
  *                                  (bundled Jellyfin only – same file system), EnableThrottling / ThrottleDelaySeconds
  *  LibraryOptions (per library)    EnableRealtimeMonitor ← libraryAutoScan, EnableTrickplayImageExtraction /
- *                                  ExtractTrickplayImagesDuringLibraryScan ← trickplayMode, AutomaticallyAddToCollection ← autoCollections
+ *                                  ExtractTrickplayImagesDuringLibraryScan ← trickplayMode, AutomaticallyAddToCollection ← autoCollections,
+ *                                  EnableAutomaticSeriesGrouping = false (bundled Jellyfin; recursive refresh when it was on)
  *  User policy (Skjold users)      EnableVideoPlaybackTranscoding ← !disableVideoTranscoding
  *  ScheduledTasks triggers         RefreshLibrary ← libraryScanIntervalHours; trickplay / chapter images / media segments /
  *                                  cache + transcode cleanup / database optimisation run inside the maintenance window
@@ -72,6 +73,23 @@ export function encodingPatch(s: Settings, managed: boolean): Dto {
   return patch;
 }
 
+/**
+ * LibraryOptions for one library (pure – tested). The bundled Jellyfin always has EnableAutomaticSeriesGrouping off:
+ * with it on, Jellyfin 10.11 orphans a new show's seasons/episodes (series key changes after its first scan, see items.ts).
+ * An external Jellyfin keeps the owner's choice there (items.ts heals affected shows).
+ */
+export function libraryOptionsPatch(o: Dto, s: Settings, managed: boolean): Dto {
+  const next: Dto = {
+    ...o,
+    EnableRealtimeMonitor: s.libraryAutoScan,
+    EnableTrickplayImageExtraction: s.trickplayMode !== 'never',
+    ExtractTrickplayImagesDuringLibraryScan: s.trickplayMode === 'scheduledAndAdded',
+    AutomaticallyAddToCollection: s.autoCollections,
+  };
+  if (managed) next.EnableAutomaticSeriesGrouping = false;
+  return next;
+}
+
 const daily = (start: number, end: number) => ({
   Type: 'DailyTrigger',
   TimeOfDayTicks: start * HOUR_TICKS,
@@ -126,18 +144,21 @@ async function syncNow(): Promise<SyncResult> {
 
   await step('LibraryOptions', async () => {
     const vfs = await jf<Dto[]>('GET', '/Library/VirtualFolders');
+    let rekeyed = 0;
     for (const v of vfs) {
       const o = v.LibraryOptions ?? {};
-      const next = {
-        ...o,
-        EnableRealtimeMonitor: s.libraryAutoScan,
-        EnableTrickplayImageExtraction: s.trickplayMode !== 'never',
-        ExtractTrickplayImagesDuringLibraryScan: s.trickplayMode === 'scheduledAndAdded',
-        AutomaticallyAddToCollection: s.autoCollections,
-      };
-      if (JSON.stringify(next) !== JSON.stringify(o)) await jf('POST', '/Library/VirtualFolders/LibraryOptions', { body: { Id: v.ItemId, LibraryOptions: next } });
+      const next = libraryOptionsPatch(o, s, engineState.managed);
+      if (JSON.stringify(next) === JSON.stringify(o)) continue;
+      await jf('POST', '/Library/VirtualFolders/LibraryOptions', { body: { Id: v.ItemId, LibraryOptions: next } });
+      if (o.EnableAutomaticSeriesGrouping && !next.EnableAutomaticSeriesGrouping) {
+        // Grouping was on: realign the seasons'/episodes' SeriesPresentationUniqueKey with a recursive refresh
+        await jf('POST', `/Items/${v.ItemId}/Refresh`, {
+          query: { recursive: true, metadataRefreshMode: 'Default', imageRefreshMode: 'Default', replaceAllMetadata: false, replaceAllImages: false },
+        });
+        rekeyed++;
+      }
     }
-    return `LibraryOptions (${vfs.length})`;
+    return `LibraryOptions (${vfs.length}${rekeyed ? `, ${rekeyed} uten seriegruppering` : ''})`;
   });
 
   await step('brukerpolicy', async () => {

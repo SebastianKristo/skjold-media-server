@@ -190,6 +190,22 @@ fun SettingsScreen(navigator: Navigator) {
                         Divider()
                         InfoRow(stringResource(R.string.role), stringResource(R.string.administrator))
                     }
+                    if (session.profilesEnabled && session.householdDevice != false) {
+                        Divider()
+                        ActionRow(stringResource(R.string.switch_profile)) { navigator.switchProfile() }
+                    }
+                    if (session.profilesEnabled && session.isAdmin) {
+                        Divider()
+                        SwitchRow(stringResource(R.string.household_device), session.householdDevice == true) { enabled ->
+                            scope.launch {
+                                try {
+                                    graph.repo.setHouseholdDevice(enabled)
+                                } catch (e: Throwable) {
+                                    snackbar.showSnackbar(e.userMessage())
+                                }
+                            }
+                        }
+                    }
                     Divider()
                     ActionRow(stringResource(R.string.change_password)) { showPassword = true }
                     Divider()
@@ -234,6 +250,10 @@ fun SettingsScreen(navigator: Navigator) {
                             color = Skj.colors.secondaryLabel,
                             modifier = Modifier.padding(16.dp),
                         )
+                        if (session.arr != null) {
+                            Divider()
+                            ActionRow(stringResource(R.string.requests)) { navigator.requests() }
+                        }
                         Divider()
                         ActionRow(stringResource(R.string.open_web_admin)) {
                             session.serverUrl?.let { url ->

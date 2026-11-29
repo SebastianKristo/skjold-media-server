@@ -30,6 +30,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -42,6 +43,7 @@ import kotlinx.coroutines.launch
 import no.skjold.app.R
 import no.skjold.app.nav.Navigator
 import no.skjold.app.screens.detail.ConfirmDialog
+import no.skjold.app.ui.components.ChoiceChip
 import no.skjold.app.ui.components.EmptyState
 import no.skjold.app.ui.components.GlassIconButton
 import no.skjold.app.ui.components.GlassSurface
@@ -58,8 +60,37 @@ import no.skjold.core.util.episodeCode
 import no.skjold.core.util.formatBytes
 import java.io.File
 
+private enum class DownloadsTab { Device, Server }
+
+/** «Nedlastinger»: offline copies on this device, and (with Sonarr/Radarr) the server's download queue. */
 @Composable
 fun DownloadsScreen(navigator: Navigator) {
+    val session by Skjold.graph.session.state.collectAsStateWithLifecycle()
+    var tab by rememberSaveable { mutableStateOf(DownloadsTab.Device) }
+    val serverTab = session.arr != null
+    Column(Modifier.fillMaxSize()) {
+        LargeTitle(stringResource(R.string.tab_downloads)) {
+            GlassIconButton(Icons.Rounded.Settings, stringResource(R.string.settings), onClick = { navigator.settings() })
+        }
+        if (serverTab) {
+            Row(
+                Modifier.padding(horizontal = Skj.gutter).padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                ChoiceChip(stringResource(R.string.downloads_on_device), tab == DownloadsTab.Device, { tab = DownloadsTab.Device })
+                ChoiceChip(stringResource(R.string.downloads_on_server), tab == DownloadsTab.Server, { tab = DownloadsTab.Server })
+            }
+        }
+        if (serverTab && tab == DownloadsTab.Server) {
+            ServerDownloads(navigator)
+        } else {
+            DeviceDownloads(navigator)
+        }
+    }
+}
+
+@Composable
+private fun DeviceDownloads(navigator: Navigator) {
     val graph = Skjold.graph
     val scope = rememberCoroutineScope()
     val items by graph.downloads.items.collectAsStateWithLifecycle()
@@ -74,9 +105,6 @@ fun DownloadsScreen(navigator: Navigator) {
         .mapValues { (_, eps) -> eps.sortedWith(compareBy({ it.item.seasonNumber ?: 0 }, { it.item.episodeNumber ?: 0 })) }
 
     Column(Modifier.fillMaxSize()) {
-        LargeTitle(stringResource(R.string.tab_downloads)) {
-            GlassIconButton(Icons.Rounded.Settings, stringResource(R.string.settings), onClick = { navigator.settings() })
-        }
         if (items.isEmpty()) {
             EmptyState(stringResource(R.string.downloads_empty_title), stringResource(R.string.downloads_empty_message), Icons.Rounded.DownloadForOffline)
             return@Column

@@ -22,9 +22,11 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,10 +46,12 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.background
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.delay
 import no.skjold.app.R
 import no.skjold.app.nav.Navigator
 import no.skjold.app.ui.components.EmptyState
+import no.skjold.app.ui.components.GlassIconButton
 import no.skjold.app.ui.components.Img
 import no.skjold.app.ui.components.LargeTitle
 import no.skjold.app.ui.components.PersonCircle
@@ -94,8 +98,19 @@ fun SearchScreen(navigator: Navigator) {
         }
     }
 
+    val session by Skjold.graph.session.state.collectAsStateWithLifecycle()
+    val arr = session.arr
     Column(Modifier.fillMaxSize()) {
-        LargeTitle(stringResource(R.string.tab_search))
+        LargeTitle(stringResource(R.string.tab_search)) {
+            // «Søk og last ned» – Sonarr/Radarr (hidden when the server has none).
+            if (arr != null) {
+                GlassIconButton(
+                    Icons.Rounded.CloudDownload,
+                    stringResource(R.string.arr_search_title),
+                    onClick = { navigator.arrSearch(query.trim().takeIf { it.isNotEmpty() }) },
+                )
+            }
+        }
         Box(Modifier.padding(horizontal = Skj.gutter)) {
             SkjoldTextField(
                 query, { query = it }, stringResource(R.string.search_hint),
@@ -109,7 +124,10 @@ fun SearchScreen(navigator: Navigator) {
             }
             error != null -> EmptyState(error ?: "", null, Icons.Rounded.SearchOff)
             r == null -> GenreGrid(genres) { navigator.genre(ItemType.MOVIE, it.name) }
-            r.isEmpty -> EmptyState(stringResource(R.string.no_results), stringResource(R.string.no_results_for, query), Icons.Rounded.Search)
+            r.isEmpty -> Column {
+                EmptyState(stringResource(R.string.no_results), stringResource(R.string.no_results_for, query), Icons.Rounded.Search)
+                if (arr != null) ArrSearchHint(query) { navigator.arrSearch(query.trim()) }
+            }
             else -> LazyColumn(contentPadding = PaddingValues(bottom = 32.dp)) {
                 item { Shelf(stringResource(R.string.section_movies), r.movies, onClick = { navigator.detail(it.id) }) }
                 item { Shelf(stringResource(R.string.section_shows), r.shows, onClick = { navigator.detail(it.id) }) }
@@ -125,6 +143,9 @@ fun SearchScreen(navigator: Navigator) {
                         }
                     }
                 }
+                if (arr != null) {
+                    item("arr-hint") { ArrSearchHint(query) { navigator.arrSearch(query.trim()) } }
+                }
                 if (r.people.isNotEmpty()) {
                     item {
                         Column {
@@ -138,6 +159,28 @@ fun SearchScreen(navigator: Navigator) {
                     }
                 }
             }
+        }
+    }
+}
+
+/** «Ikke i biblioteket? Søk og last ned «q»». */
+@Composable
+private fun ArrSearchHint(query: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = Skj.gutter, vertical = 16.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Skj.colors.glass)
+            .clickable(onClick = onClick)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(Icons.Rounded.CloudDownload, contentDescription = null, tint = Skj.colors.accent)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(stringResource(R.string.arr_not_in_library), style = MaterialTheme.typography.titleSmall, color = Skj.colors.label)
+            Text(stringResource(R.string.arr_search_for, query.trim()), style = MaterialTheme.typography.bodySmall, color = Skj.colors.secondaryLabel)
         }
     }
 }

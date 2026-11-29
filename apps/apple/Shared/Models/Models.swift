@@ -589,9 +589,12 @@ struct HomeResponse: Codable, Hashable, Sendable {
     var recentShows: [ItemSummary]
     var featured: [ItemDetail]
     var rows: [HomeRow]
+    /// «Populært på serveren» (optional; newer servers).
+    var popular: [ItemSummary]
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        popular = c.value(.popular, [])
         continueWatching = c.value(.continueWatching, [])
         nextUp = c.value(.nextUp, [])
         recentMovies = c.value(.recentMovies, [])

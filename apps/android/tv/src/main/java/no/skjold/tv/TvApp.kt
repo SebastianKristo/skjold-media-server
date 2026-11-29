@@ -24,6 +24,7 @@ import no.skjold.tv.screens.TvLoginScreen
 import no.skjold.tv.screens.TvMainScreen
 import no.skjold.tv.screens.TvPersonScreen
 import no.skjold.tv.screens.TvPlayerScreen
+import no.skjold.tv.screens.TvProfilesScreen
 import no.skjold.tv.screens.TvSetupScreen
 import no.skjold.tv.ui.TvColors
 
@@ -35,6 +36,10 @@ object TvRoutes {
     const val DETAIL = "detail/{id}"
     const val PERSON = "person/{id}"
     const val PLAYER = "player/{id}?start={start}"
+    /** «Hvem ser på?» from the avatar / settings. */
+    const val PROFILES = "profiles"
+    /** «Hvem ser på?» after sign-in / at start of a household device (continues on when there is nothing to pick). */
+    const val PROFILES_START = "profiles-start"
 }
 
 class TvNavigator(private val nav: NavHostController) {
@@ -46,6 +51,17 @@ class TvNavigator(private val nav: NavHostController) {
     fun toLogin() = nav.navigate(TvRoutes.LOGIN) { popUpTo(nav.graph.id) { inclusive = true } }
     fun toConnect() = nav.navigate(TvRoutes.CONNECT) { popUpTo(nav.graph.id) { inclusive = true } }
     fun toSetup() = nav.navigate(TvRoutes.SETUP)
+    fun switchProfile() = nav.navigate(TvRoutes.PROFILES) { launchSingleTop = true }
+
+    /** After sign-in: «Hvem ser på?» on a household device (docs/PROFILES.md – on by default for Android TV). */
+    fun afterSignIn() {
+        val s = Skjold.graph.session.current
+        if (s.profilesEnabled && s.householdDevice != false) {
+            nav.navigate(TvRoutes.PROFILES_START) { popUpTo(nav.graph.id) { inclusive = true } }
+        } else {
+            toMain()
+        }
+    }
     fun toLoginFromConnect() = nav.navigate(TvRoutes.LOGIN)
 
     /** Movies/episodes with [playDirectly] start playback (resuming), everything else opens detail. */
@@ -69,6 +85,7 @@ fun TvApp() {
         when {
             !s.hasServer -> TvRoutes.CONNECT
             !s.isLoggedIn -> TvRoutes.LOGIN
+            s.profilesEnabled && s.householdDevice != false -> TvRoutes.PROFILES_START
             else -> TvRoutes.MAIN
         }
     }
@@ -84,6 +101,8 @@ fun TvApp() {
             composable(TvRoutes.LOGIN) { TvLoginScreen(navigator) }
             composable(TvRoutes.SETUP) { TvSetupScreen(navigator) }
             composable(TvRoutes.MAIN) { TvMainScreen(navigator) }
+            composable(TvRoutes.PROFILES) { TvProfilesScreen(atStart = false, navigator = navigator) }
+            composable(TvRoutes.PROFILES_START) { TvProfilesScreen(atStart = true, navigator = navigator) }
             composable(TvRoutes.DETAIL, arguments = listOf(navArgument("id") { type = NavType.StringType })) {
                 TvDetailScreen(it.arguments?.getString("id").orEmpty(), navigator)
             }

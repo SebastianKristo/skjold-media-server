@@ -93,9 +93,10 @@ private class ServerInterceptor(
         }
         val response = chain.proceed(builder.build())
         // A wrong profile PIN (`POST /api/profiles/:id/switch` → 401 { error: "pin" }) or a non-household device asking
-        // for `/api/profiles` must not sign the device out.
+        // for `/api/profiles` must not sign the device out – nor may a request that still carried the token of the
+        // profile we just switched away from (the server invalidates it on switch).
         val path = request.url.encodedPath
-        if (response.code == 401 && token != null && base != null && request.url.host == base.host &&
+        if (response.code == 401 && token != null && token == session.current.token && base != null && request.url.host == base.host &&
             !path.endsWith("/auth/login") && !path.contains("/api/profiles")
         ) {
             session.notifyUnauthorized()

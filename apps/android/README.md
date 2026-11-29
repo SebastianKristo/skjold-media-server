@@ -96,9 +96,23 @@ most self-hosted servers run plain HTTP on the LAN.
   expanded controller sheet (scrubber, ±10 s, subtitles/audio, *Neste episode*, volume, *Stopp casting*); progress is
   reported for the receiver every 10 s; *Fortsett på telefonen* when casting ends. Android TV has no sender.
 
+* **Kalender** (Home header / profile menu, `GET /api/calendar`): week strip, *Følger / Alle*, day sections with
+  time pill, *PREMIERE* and download status (Sonarr/Radarr entries, docs/ARR.md).
+* **Søk og last ned** (Search header, profile menu; only when `/api/system/info` has `arr`): Sonarr/Radarr lookup
+  with status pills, *Last ned* for movies, request sheet for shows (*Alle / Kun nye / Velg sesonger*, per-episode
+  *Last ned*). Show detail lists *Manglende episoder*. Downloads gets the tabs *På denne enheten / På serveren*
+  (queue with progress every 5 s, own requests). Admin: *Forespørsler* (approve/decline) under Settings › Administrasjon.
+* **Hvem ser på?** (docs/PROFILES.md, only with `profiles.enabled`): start screen on household devices and
+  *Bytt profil* from the avatar menu / settings – round avatars, *BARN* badge, *Legg til profil* (admin), PIN pad.
+  Switching replaces the stored token. Admins can toggle *Del enheten med husstanden*.
+* Skjold brand: gold `#D9A441`, background `#0B0B0C`, Sora + IBM Plex Mono (`res/font`, copied from `brand/`).
+
 ### Android TV (`:tv`)
 * Connect / login / setup with D-pad friendly text fields.
-* Top navigation (Hjem, Filmer, Serier, Søk, Innstillinger).
+* *Hvem ser på?* after sign-in / at start (household devices) and from the avatar in the top bar: focus-scaled
+  round avatars with a light ring, *BARN* badge, *Legg til profil*, on-screen PIN pad (D-pad or number keys).
+* *Kalender* tab: one row of release cards per day, *Følger / Alle*, week switcher.
+* Top navigation (Hjem, Filmer, Serier, Kalender, Søk, Innstillinger).
 * Home: full-screen backdrop of the focused item, rotating hero with *Spill av* (initial focus) / *Mer info*,
   rows of focusable cards (scale 1.08, amber focus ring, glow).
 * Library grids (sort cycling, unwatched filter, paging), search, person page, settings (playback prefs cycle on

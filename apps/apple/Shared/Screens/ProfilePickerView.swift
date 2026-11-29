@@ -218,7 +218,7 @@ struct ProfilePickerView: View {
                 }
             }
         }
-        .focusSection()
+        .skjoldFocusSection()
     }
 
     private func capsule(_ title: String, systemImage: String, action: @escaping () -> Void) -> some View {
@@ -281,7 +281,7 @@ struct ProfilePickerView: View {
             }
             .scrollClipDisabled()
         }
-        .focusSection()
+        .skjoldFocusSection()
     }
 
     @ViewBuilder
@@ -307,7 +307,7 @@ struct ProfilePickerView: View {
     private func profileTile(_ profile: Profile) -> some View {
         let isCurrent = profile.id == model.user?.id
         return Button { select(profile) } label: {
-            ProfileTileLabel(name: profile.name, size: avatarSize) {
+            ProfileTileLabel(name: profile.name, size: avatarSize, isCurrent: isCurrent) {
                 ProfileAvatarView(profile: profile, size: avatarSize)
                     .overlay {
                         if busyId == profile.id {
@@ -412,11 +412,28 @@ struct ProfilePickerView: View {
 private struct ProfileTileLabel<Art: View>: View {
     let name: String
     let size: CGFloat
+    var isCurrent = false
     @ViewBuilder var art: Art
+    @Environment(\.isFocused) private var isFocused
+
+    /// tvOS: light ring around the focused avatar. iOS/macOS: around the profile in use.
+    private var ringed: Bool {
+        #if os(tvOS)
+        isFocused
+        #else
+        isCurrent
+        #endif
+    }
 
     var body: some View {
         VStack(spacing: size * 0.12) {
             art
+                .overlay {
+                    Circle()
+                        .stroke(Color.white.opacity(ringed ? 0.95 : 0), lineWidth: 4)
+                        .padding(-9)
+                        .animation(.spring(duration: 0.25), value: ringed)
+                }
             Text(name)
                 .font(.sora(PickerMetrics.name, .semibold, relativeTo: .headline))
                 .foregroundStyle(.white)
@@ -433,30 +450,16 @@ private struct ProfileTileButtonStyle: ButtonStyle {
     let isCurrent: Bool
 
     func makeBody(configuration: Configuration) -> some View {
-        Body(configuration: configuration, isCurrent: isCurrent)
+        StyleBody(configuration: configuration, isCurrent: isCurrent)
     }
 
-    private struct Body: View {
+    private struct StyleBody: View {
         let configuration: ButtonStyleConfiguration
         let isCurrent: Bool
         @Environment(\.isFocused) private var isFocused
 
         var body: some View {
-            #if os(tvOS)
-            let ringed = isFocused
-            #else
-            let ringed = isCurrent
-            #endif
             configuration.label
-                .overlay(alignment: .top) {
-                    GeometryReader { geo in
-                        Circle()
-                            .stroke(Color.white.opacity(ringed ? 0.95 : 0), lineWidth: ringed ? 4 : 0)
-                            .frame(width: geo.size.width, height: geo.size.width)
-                            .padding(-8)
-                    }
-                    .allowsHitTesting(false)
-                }
                 .scaleEffect(configuration.isPressed ? 0.95 : (isFocused ? 1.12 : 1))
                 .opacity(isFocusedOrNotTV ? 1 : 0.72)
                 .shadow(color: .black.opacity(isFocused ? 0.5 : 0), radius: 24, y: 14)
@@ -477,10 +480,10 @@ private struct ProfileTileButtonStyle: ButtonStyle {
 /// Glass capsule (bottom actions, PIN pad). Focused on tvOS: white with black text.
 struct ProfileCapsuleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        Body(configuration: configuration)
+        StyleBody(configuration: configuration)
     }
 
-    private struct Body: View {
+    private struct StyleBody: View {
         let configuration: ButtonStyleConfiguration
         @Environment(\.isFocused) private var isFocused
 
@@ -560,7 +563,7 @@ private struct PinPadView: View {
                     .accessibilityLabel("Slett")
             }
         }
-        .focusSection()
+        .skjoldFocusSection()
         .disabled(isBusy)
     }
 
@@ -576,10 +579,10 @@ private struct PinPadView: View {
 
 private struct PinKeyStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        Body(configuration: configuration)
+        StyleBody(configuration: configuration)
     }
 
-    private struct Body: View {
+    private struct StyleBody: View {
         let configuration: ButtonStyleConfiguration
         @Environment(\.isFocused) private var isFocused
 

@@ -24,7 +24,7 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.LibraryAdd
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QrCodeScanner
-import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -44,6 +44,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import no.skjold.app.R
 import no.skjold.app.nav.Navigator
+import no.skjold.app.screens.profiles.ProfileMenuButton
 import no.skjold.app.ui.components.AccentButton
 import no.skjold.app.ui.components.EmptyState
 import no.skjold.app.ui.components.ErrorBox
@@ -147,10 +148,12 @@ private fun HomeContent(home: HomeResponse, navigator: Navigator) {
                 onClick = { navigator.linkDevice() },
             )
             GlassIconButton(
-                Icons.Rounded.Settings,
-                stringResource(R.string.settings),
-                onClick = { navigator.settings() },
+                Icons.Rounded.CalendarMonth,
+                stringResource(R.string.calendar),
+                onClick = { navigator.calendar() },
             )
+            // Profile menu: «Bytt profil», «Søk og last ned», «Innstillinger» …
+            ProfileMenuButton(navigator)
         }
     }
 }

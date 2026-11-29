@@ -8,16 +8,18 @@ struct SearchView: View {
     @State private var isSearching = false
     @State private var errorMessage: String?
     @State private var genres: [Genre] = []
+    /// Whether Sonarr/Radarr found anything for a query («Ikke i biblioteket»).
+    @State private var arrFound: [String: Bool] = [:]
 
     var body: some View {
         Group {
             let trimmed = query.trimmingCharacters(in: .whitespaces)
             if trimmed.isEmpty {
                 suggestions
-            } else if let results, results.isEmpty, !isSearching {
+            } else if let results, results.isEmpty, !isSearching, !model.arrEnabled {
                 ContentUnavailableView.search(text: trimmed)
             } else if let results {
-                resultsView(results)
+                resultsView(results, query: trimmed)
             } else if let errorMessage {
                 ErrorStateView(message: errorMessage)
             } else {
@@ -98,7 +100,7 @@ struct SearchView: View {
 
     // MARK: Results
 
-    private func resultsView(_ results: SearchResults) -> some View {
+    private func resultsView(_ results: SearchResults, query: String) -> some View {
         ScrollView {
             VStack(alignment: .leading, spacing: layout.shelfSpacing) {
                 Shelf("Filmer", items: results.movies) { item in
@@ -113,6 +115,13 @@ struct SearchView: View {
                 Shelf("Personer", items: results.people) { person in
                     PersonCircle(personId: person.id, name: person.name, detail: person.knownFor,
                                  profileUrl: person.profileUrl, size: layout.castSize)
+                }
+                if model.arrEnabled {
+                    NotInLibrarySection(query: query) { found in arrFound[query] = found }
+                }
+                if results.isEmpty && !isSearching && arrFound[query] == false {
+                    ContentUnavailableView.search(text: query)
+                        .padding(.top, 40)
                 }
             }
             .padding(.vertical, 16)

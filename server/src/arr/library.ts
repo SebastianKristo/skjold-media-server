@@ -2,7 +2,7 @@
  * Links Sonarr/Radarr items to Skjold library items by tvdb/tmdb id (+ season and episode number), in both engine modes.
  * Builtin: the `items` table. Jellyfin: series/movie provider ids from Jellyfin (cached briefly).
  */
-import { all, get } from '../db.js';
+import { all } from '../db.js';
 import { engineActive } from '../engine/state.js';
 import { cached } from './client.js';
 
@@ -120,15 +120,14 @@ export async function myLibraryShows(userId: string): Promise<Set<string>> {
     );
   }
   const { queryItems } = await import('../engine/jellyfin/items.js');
+  const { jf } = await import('../engine/jellyfin/client.js');
+  const { jfUser } = await import('../engine/jellyfin/users.js');
   const [played, favs, resume] = await Promise.all([
     queryItems(userId, { includeItemTypes: 'Episode', isPlayed: true, fields: 'ParentId', enableImageTypes: '', limit: 5000 }).catch(() => ({ Items: [] as any[] })),
     queryItems(userId, { includeItemTypes: 'Series', isFavorite: true, fields: 'ParentId', enableImageTypes: '' }).catch(() => ({ Items: [] as any[] })),
-    queryItems(userId, { includeItemTypes: 'Episode', isResumable: true, fields: 'ParentId', enableImageTypes: '', limit: 500 } as any).catch(() => ({ Items: [] as any[] })),
+    jfUser(userId)
+      .then((u) => jf<{ Items: any[] }>('GET', '/UserItems/Resume', { query: { userId: u, mediaTypes: 'Video', limit: 200 } }))
+      .catch(() => ({ Items: [] as any[] })),
   ]);
   return new Set([...played.Items.map((e) => e.SeriesId), ...favs.Items.map((x) => x.Id), ...resume.Items.map((e) => e.SeriesId)].filter(Boolean));
-}
-
-/** Movie / show ids of a library item (for «Manglende episoder» on detail pages). Builtin only – Jellyfin details carry externalIds. */
-export function builtinExternalIds(itemId: string) {
-  return get<{ tmdb_id: number | null; tvdb_id: number | null; type: string }>('SELECT tmdb_id, tvdb_id, type FROM items WHERE id = ?', itemId) ?? null;
 }

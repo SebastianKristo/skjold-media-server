@@ -23,6 +23,7 @@ import { registerSubtitles } from './jellyfin/subtitles.js';
 import { registerDownloads, resumeEngineDownloads } from './jellyfin/downloads.js';
 import { registerAdmin, queueMigration } from './jellyfin/admin.js';
 import { registerPluginRoutes, OFFICIAL_REPOSITORY } from './jellyfin/plugins.js';
+import { debugItem } from './jellyfin/debug.js';
 import type { Dto } from './jellyfin/map.js';
 import fs from 'node:fs';
 
@@ -262,6 +263,12 @@ export async function installEngine(app: FastifyInstance) {
       guard(req);
       const t = queueMigration({ libraries: req.body?.libraries !== false, watchState: req.body?.watchState !== false });
       return { taskId: t.id };
+    });
+
+    // Raw Jellyfin view of an item (seasons/episodes with and without user, user policy, library options) for debugging
+    r.get<{ Params: { id: string } }>('/api/engine/debug/item/:id', async (req) => {
+      guard(req);
+      return debugItem(req, req.params.id);
     });
 
     r.get('/api/engine/log', async (req) => {

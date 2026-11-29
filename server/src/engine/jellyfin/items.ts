@@ -63,6 +63,79 @@ export async function playableDto(userId: string, id: string) {
   return d;
 }
 
+// ---------- Orphaned seasons / episodes (Jellyfin SeriesPresentationUniqueKey drift) ----------
+//
+// Jellyfin 10.11 finds a series' seasons and episodes by SeriesPresentationUniqueKey, not by ParentId: /Shows/{id}/Seasons,
+// /Shows/{id}/Episodes, /Shows/NextUp, ChildCount and even /Items?parentId={series or season} all filter on it. With the
+// library option EnableAutomaticSeriesGrouping the series key becomes "<tvdb>-<lang>-<library>" once provider ids exist,
+// but MetadataService computes the key *before* running providers. On a series' first scan the seasons/episodes are
+// therefore saved with the old key (the series id) and the final series refresh then switches to the TVDB key: every
+// key-based query returns nothing until the series is refreshed again (seen in CI with TMDB: seasons=0 for good).
+// Skjold libraries no longer enable grouping (admin.ts / settingsSync.ts); this detects and heals what is left
+// (older managed libraries before the sync ran, external Jellyfin servers with grouping on).
+
+interface Orphans {
+  at: number;
+  seasons: string[];
+  episodes: { id: string; seasonId: string | null; s: number; e: number }[];
+}
+const orphanCache = new Map<string, Promise<Orphans>>();
+const healedAt = new Map<string, number>();
+
+/** Recursive Default refresh of a series – realigns SeriesPresentationUniqueKey of its seasons/episodes (max every 10 min). */
+export function healSeries(seriesId: string, reason: string) {
+  const last = healedAt.get(seriesId) ?? 0;
+  if (Date.now() - last < 10 * 60_000) return;
+  healedAt.set(seriesId, Date.now());
+  console.warn(`[engine] serie ${seriesId}: ${reason} – oppdaterer serien i Jellyfin (SeriesPresentationUniqueKey)`);
+  void jf('POST', `/Items/${seriesId}/Refresh`, {
+    query: { recursive: true, metadataRefreshMode: 'Default', imageRefreshMode: 'Default', replaceAllMetadata: false, replaceAllImages: false },
+  })
+    .then(() => setTimeout(() => orphanCache.delete(seriesId), 5000).unref())
+    .catch((e) => console.warn(`[engine] oppdatering av serie ${seriesId} feilet: ${e?.message ?? e}`));
+}
+
+/** Seasons / episodes whose SeriesId is this series, found without the key-based queries (library-wide, ids only). */
+export function orphansOf(seriesId: string): Promise<Orphans> {
+  const c = orphanCache.get(seriesId);
+  if (c) return c;
+  const p = (async (): Promise<Orphans> => {
+    const series = await itemById(seriesId, 'Path');
+    const parentId = (await libraryIdForPath(series?.Path).catch(() => null)) ?? undefined;
+    const r = await jf<ItemsResult>('GET', '/Items', {
+      query: { parentId, recursive: true, includeItemTypes: 'Season,Episode', enableImages: false, enableUserData: false, enableTotalRecordCount: false },
+      timeoutMs: 120_000,
+    });
+    const mine = r.Items.filter((x) => x.SeriesId === seriesId);
+    return {
+      at: Date.now(),
+      seasons: mine.filter((x) => x.Type === 'Season').map((x) => x.Id),
+      episodes: mine
+        .filter((x) => x.Type === 'Episode')
+        .map((x) => ({ id: x.Id, seasonId: x.SeasonId ?? x.ParentId ?? null, s: x.ParentIndexNumber ?? 9999, e: x.IndexNumber ?? 9999 }))
+        .sort((a, b) => (a.s === 0 ? 9998 : a.s) - (b.s === 0 ? 9998 : b.s) || a.e - b.e),
+    };
+  })();
+  orphanCache.set(seriesId, p);
+  p.then(
+    () => setTimeout(() => orphanCache.delete(seriesId), 60_000).unref(),
+    () => orphanCache.delete(seriesId),
+  );
+  if (orphanCache.size > 500) orphanCache.clear();
+  return p;
+}
+
+async function itemsByIds(uid: string, ids: string[]): Promise<Dto[]> {
+  if (!ids.length) return [];
+  const out: Dto[] = [];
+  for (let i = 0; i < ids.length; i += 200) {
+    const r = await jf<ItemsResult>('GET', '/Items', { query: { userId: uid, ids: ids.slice(i, i + 200), fields: LIST_FIELDS, enableImageTypes: IMAGE_TYPES, imageTypeLimit: 1 } });
+    out.push(...r.Items);
+  }
+  const order = new Map(ids.map((id, i) => [id, i]));
+  return out.sort((a, b) => (order.get(a.Id) ?? 0) - (order.get(b.Id) ?? 0));
+}
+
 export async function seasonsOf(userId: string, seriesId: string): Promise<Summary[]> {
   const uid = await jfUser(userId);
   const q = { userId: uid, fields: LIST_FIELDS, enableImageTypes: IMAGE_TYPES };
@@ -72,7 +145,7 @@ export async function seasonsOf(userId: string, seriesId: string): Promise<Summa
   } catch (e: any) {
     console.warn(`[engine] /Shows/${seriesId}/Seasons feilet: ${e?.message ?? e}`);
   }
-  // Fallbacks: seasons as direct children, then seasons derived from the episodes (seen after TMDB refreshes)
+  // Fallbacks: seasons as direct children, then seasons derived from the episodes, then seasons found library-wide by SeriesId
   if (!items.length) {
     items = (await jf<ItemsResult>('GET', '/Items', { query: { ...q, parentId: seriesId, includeItemTypes: 'Season', recursive: false, sortBy: 'IndexNumber' } }).catch(() => ({ Items: [] as Dto[] }))).Items;
   }
@@ -82,6 +155,13 @@ export async function seasonsOf(userId: string, seriesId: string): Promise<Summa
     if (ids.length) items = (await jf<ItemsResult>('GET', '/Items', { query: { ...q, ids, sortBy: 'IndexNumber' } }).catch(() => ({ Items: [] as Dto[] }))).Items;
     if (!items.length && eps.length) console.warn(`[engine] serie ${seriesId}: ${eps.length} episoder men ingen sesonger`);
   }
+  if (!items.length) {
+    const o = await orphansOf(seriesId).catch((e) => (console.warn(`[engine] serie ${seriesId}: søk etter sesonger feilet: ${e?.message ?? e}`), null));
+    if (o?.seasons.length || o?.episodes.length) {
+      healSeries(seriesId, `${o.seasons.length} sesonger / ${o.episodes.length} episoder er usynlige for Jellyfins serie-spørringer`);
+      items = await itemsByIds(uid, o.seasons).catch(() => [] as Dto[]);
+    }
+  }
   const s = items.filter((x) => x.Type === 'Season').sort((a, b) => (a.IndexNumber ?? 9999) - (b.IndexNumber ?? 9999)).map(summary);
   // Specials last, like builtin
   return [...s.filter((x) => x.seasonNumber !== 0), ...s.filter((x) => x.seasonNumber === 0)];
@@ -90,7 +170,18 @@ export async function seasonsOf(userId: string, seriesId: string): Promise<Summa
 export async function episodesOf(userId: string, seriesId: string, q: Query = {}): Promise<Dto[]> {
   const uid = await jfUser(userId);
   const r = await jf<ItemsResult>('GET', `/Shows/${seriesId}/Episodes`, { query: { userId: uid, fields: LIST_FIELDS, enableImageTypes: IMAGE_TYPES, ...q } });
-  return r.Items;
+  if (r.Items.length || q.limit === 0) return r.Items;
+  // Nothing: maybe orphaned by SeriesPresentationUniqueKey drift (see above)
+  const o = await orphansOf(seriesId).catch(() => null);
+  if (!o?.episodes.length) return r.Items;
+  healSeries(seriesId, `${o.episodes.length} episoder er usynlige for /Shows/${seriesId}/Episodes`);
+  let eps = q.seasonId ? o.episodes.filter((e) => e.seasonId === q.seasonId) : o.episodes;
+  if (q.startItemId) {
+    const i = eps.findIndex((e) => e.id === q.startItemId);
+    eps = i >= 0 ? eps.slice(i) : [];
+  }
+  if (typeof q.limit === 'number') eps = eps.slice(0, q.limit);
+  return itemsByIds(uid, eps.map((e) => e.id));
 }
 
 /** Episode to play when pressing Play on a show: resume → next up → first episode (null when all are watched). */

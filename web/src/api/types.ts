@@ -23,6 +23,10 @@ export interface SystemInfo {
   auth?: { passkeys: boolean; deviceLogin: boolean; skjoldId: { enabled: boolean; label: string; appClientId?: string }; cloud?: { paired: boolean } };
   /** Media engine: 'builtin' or 'jellyfin' (Jellyfin fetches metadata itself). */
   engine?: { mode: string; version: string | null };
+  /** Sonarr/Radarr set up (docs/ARR.md) – «Søk og last ned», calendar releases and the server queue */
+  arr?: { sonarr: boolean; radarr: boolean; requests: boolean };
+  /** Household profiles (docs/PROFILES.md) */
+  profiles?: { enabled: boolean };
 }
 
 export type SubtitleMode = 'off' | 'auto' | 'always' | 'forcedOnly';
@@ -52,6 +56,12 @@ export interface User {
   /** 'skjold' = created from a Skjold account (Skjold Cloud) */
   source?: string | null;
   active?: boolean;
+  /** Household profile fields (docs/PROFILES.md) */
+  avatar?: { kind: 'emoji'; value: string; bg: string } | null;
+  isKid?: boolean;
+  maxRating?: string | null;
+  hasPin?: boolean;
+  inHousehold?: boolean;
 }
 
 export interface AuthResponse {

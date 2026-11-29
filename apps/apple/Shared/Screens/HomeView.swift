@@ -23,12 +23,16 @@ struct HomeView: View {
         #if os(iOS)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
-                Button {
-                    showSettings = true
+                Menu {
+                    if let name = model.user?.displayName { Text(name) }
+                    if model.profilesEnabled {
+                        Button { model.showProfilePicker = true } label: { Label("Bytt profil", systemImage: "person.2.circle") }
+                    }
+                    Button { showSettings = true } label: { Label("Innstillinger", systemImage: "gearshape") }
                 } label: {
-                    Image(systemName: "person.crop.circle")
+                    CurrentProfileAvatar(size: 32)
                 }
-                .accessibilityLabel("Innstillinger")
+                .accessibilityLabel("Profil")
             }
         }
         .sheet(isPresented: $showSettings) {

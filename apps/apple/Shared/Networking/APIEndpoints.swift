@@ -325,6 +325,11 @@ extension APIClient {
         try await perform("DELETE", "/api/arr/requests/\(APIClient.pathComponent(id))")
     }
 
+    /// Admin: remove an entry from the Sonarr/Radarr queue.
+    func deleteArrQueueItem(kind: String, id: String) async throws {
+        try await perform("DELETE", "/api/arr/queue/\(APIClient.pathComponent(kind))/\(APIClient.pathComponent(id))")
+    }
+
     /// The server's Sonarr + Radarr download queue («På serveren»).
     func arrQueue() async throws -> [ArrQueueItem] {
         let list: LenientList<ArrQueueItem> = try await get("/api/arr/queue")

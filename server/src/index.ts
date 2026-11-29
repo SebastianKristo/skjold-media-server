@@ -27,8 +27,12 @@ import adminExtraRoutes from './routes/adminExtra.js';
 import { logStream } from './admin/logbuf.js';
 import { startAdmin } from './admin/index.js';
 import { startLibraryAutomation } from './admin/libraryAuto.js';
+import arrRoutes, { ARR_PUBLIC } from './routes/arr.js';
+import arrHooks from './arr/index.js';
+import profileRoutes from './routes/profiles.js';
+import profileHooks from './profiles/hooks.js';
 
-const PUBLIC = [/^\/api\/health$/, /^\/api\/system\/info$/, /^\/api\/setup$/, /^\/api\/auth\/login$/, /^\/api\/hls\//, /^\/api\/images\//, /^\/api\/trickplay\//, /^\/api\/engine\/s\//, PASSWORDLESS_PUBLIC, CLOUD_PUBLIC, AVATARS_PUBLIC];
+const PUBLIC = [/^\/api\/health$/, /^\/api\/system\/info$/, /^\/api\/setup$/, /^\/api\/auth\/login$/, /^\/api\/hls\//, /^\/api\/images\//, /^\/api\/trickplay\//, /^\/api\/engine\/s\//, PASSWORDLESS_PUBLIC, CLOUD_PUBLIC, AVATARS_PUBLIC, ARR_PUBLIC];
 
 const app = Fastify({
   logger: { level: process.env.LOG_LEVEL ?? 'info', transport: undefined, stream: logStream }, // logStream: tee into Logger › Serverlogg
@@ -76,6 +80,9 @@ app.setErrorHandler((err: any, req, reply) => {
 await installEngine(app);
 // Admin hooks (traffic, sessions/history, settings validation, home rules) – root level, before the route plugins
 await app.register(adminHooks);
+// Sonarr/Radarr settings validation + queue watcher; kids filter for household profiles (both engine modes)
+await app.register(arrHooks);
+await app.register(profileHooks);
 
 await app.register(authRoutes);
 await app.register(libraryRoutes);
@@ -88,6 +95,8 @@ await app.register(passwordlessRoutes);
 await app.register(cloudRoutes);
 await app.register(avatarRoutes);
 await app.register(adminExtraRoutes);
+await app.register(arrRoutes);
+await app.register(profileRoutes);
 
 app.get('/api/health', async () => ({ ok: true }));
 

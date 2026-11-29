@@ -59,7 +59,6 @@ import no.skjold.app.ui.components.GlassSurface
 import no.skjold.app.ui.components.GoldTag
 import no.skjold.app.ui.components.LargeTitle
 import no.skjold.app.ui.components.LoadingBox
-import no.skjold.app.ui.components.Pill
 import no.skjold.app.ui.components.ProgressLine
 import no.skjold.app.ui.components.SkjoldImage
 import no.skjold.app.ui.components.StatusPill
@@ -163,7 +162,7 @@ fun CalendarScreen(navigator: Navigator) {
                             modifier = Modifier.padding(top = 14.dp, bottom = 2.dp),
                         )
                     }
-                    items(day.items, key = { "cal-${day.date}-${it.id}-${it.seasonNumber}-${it.episodeNumber}-${it.releaseKind}" }) { item ->
+                    items(day.items) { item ->
                         CalendarRow(item, onOpen = item.openItemId?.let { id -> { navigator.detail(id) } })
                     }
                 }
@@ -271,7 +270,6 @@ private fun CalendarRow(item: CalendarItem, onOpen: (() -> Unit)?) {
                     val millis = item.airMillis
                     if (millis != null && item.hasAirTime) TimePill(CalendarDates.clock(millis))
                     if (item.premiere) GoldTag(stringResource(R.string.calendar_premiere))
-                    if (isMovie) ArrLabels.releaseKind(item.releaseKind)?.let { Pill(it) }
                     StatusPill(ArrLabels.status(state, item.progress), ArrLabels.tone(state))
                 }
                 if (state == ArrStatus.DOWNLOADING && (item.progress ?: 0.0) > 0) {

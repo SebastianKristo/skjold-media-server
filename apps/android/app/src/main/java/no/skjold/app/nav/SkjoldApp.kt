@@ -43,7 +43,11 @@ import no.skjold.app.R
 import no.skjold.app.cast.CastController
 import no.skjold.app.cast.CastExpandedSheet
 import no.skjold.app.cast.CastMiniController
+import no.skjold.app.screens.arr.ArrSearchScreen
+import no.skjold.app.screens.arr.RequestsScreen
 import no.skjold.app.screens.auth.ConnectScreen
+import no.skjold.app.screens.calendar.CalendarScreen
+import no.skjold.app.screens.profiles.ProfilesScreen
 import no.skjold.app.screens.auth.LoginScreen
 import no.skjold.app.screens.auth.SetupScreen
 import no.skjold.app.screens.detail.DetailScreen
@@ -56,7 +60,11 @@ import no.skjold.app.screens.player.PlayerScreen
 import no.skjold.app.screens.search.SearchScreen
 import no.skjold.app.screens.settings.SettingsScreen
 import no.skjold.app.ui.theme.Skj
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import no.skjold.core.Skjold
+import no.skjold.core.SkjoldGraph
 import no.skjold.core.model.ItemType
 
 object Routes {
@@ -74,6 +82,13 @@ object Routes {
     const val GENRE = "genre/{type}/{name}"
     const val PLAYER = "player/{id}?start={start}&offline={offline}"
     const val LINK = "link?code={code}"
+    const val CALENDAR = "calendar"
+    const val ARR_SEARCH = "arr-search?q={q}"
+    const val REQUESTS = "requests"
+    /** «Hvem ser på?» from the profile menu. */
+    const val PROFILES = "profiles"
+    /** «Hvem ser på?» as the start screen of a household device (no args: safe as start destination). */
+    const val PROFILES_START = "profiles-start"
 
     fun detail(id: String) = "detail/${Uri.encode(id)}"
     fun person(id: String) = "person/${Uri.encode(id)}"
@@ -81,8 +96,9 @@ object Routes {
     fun link(code: String?) = "link?code=${Uri.encode(code.orEmpty())}"
     fun player(id: String, start: Double? = null, offline: Boolean = false) =
         "player/${Uri.encode(id)}?start=${start ?: ""}&offline=$offline"
+    fun arrSearch(query: String?) = "arr-search?q=${Uri.encode(query.orEmpty())}"
 
-    val fullscreen = setOf(CONNECT, LOGIN, SETUP, PLAYER)
+    val fullscreen = setOf(CONNECT, LOGIN, SETUP, PLAYER, PROFILES, PROFILES_START)
 }
 
 /** Navigation actions passed to screens. */
@@ -107,6 +123,13 @@ class Navigator(private val nav: NavHostController) {
     /** «Koble til en enhet» (approve a device that shows «Logg inn med kode»). */
     fun linkDevice(code: String? = null) = nav.navigate(Routes.link(code)) { launchSingleTop = true }
     fun downloads() = tab(Routes.DOWNLOADS)
+    fun calendar() = nav.navigate(Routes.CALENDAR) { launchSingleTop = true }
+    /** «Søk og last ned» (Sonarr/Radarr through Skjold). */
+    fun arrSearch(query: String? = null) = nav.navigate(Routes.arrSearch(query)) { launchSingleTop = true }
+    /** Admin «Forespørsler». */
+    fun requests() = nav.navigate(Routes.REQUESTS) { launchSingleTop = true }
+    /** «Bytt profil» from the profile menu. */
+    fun switchProfile() = nav.navigate(Routes.PROFILES) { launchSingleTop = true }
 
     fun tab(route: String) = nav.navigate(route) {
         popUpTo(Routes.HOME) { saveState = true }
@@ -151,8 +174,17 @@ fun SkjoldApp() {
         when {
             !session.hasServer -> Routes.CONNECT
             !session.isLoggedIn -> Routes.LOGIN
+            // Household device: «Hvem ser på?» first (docs/PROFILES.md).
+            session.profilesEnabled && session.householdDevice == true -> Routes.PROFILES_START
             else -> Routes.HOME
         }
+    }
+
+    // Learn whether this is a household device (the server only lists profiles on one) for the next start.
+    val loggedIn by remember { derivedLoggedIn(graph) }.collectAsStateWithLifecycle(initialValue = session.isLoggedIn)
+    LaunchedEffect(loggedIn) {
+        val s = graph.session.current
+        if (loggedIn && s.profilesEnabled && s.householdDevice == null) runCatching { graph.repo.profiles() }
     }
 
     // Token rejected → back to login.
@@ -231,6 +263,22 @@ fun SkjoldApp() {
                 composable(Routes.SHOWS) { LibraryScreen(type = ItemType.SHOW, initialGenre = null, navigator = navigator) }
                 composable(Routes.SEARCH) { SearchScreen(navigator) }
                 composable(Routes.DOWNLOADS) { DownloadsScreen(navigator) }
+                composable(Routes.CALENDAR) { CalendarScreen(navigator) }
+                composable(Routes.REQUESTS) { RequestsScreen(navigator) }
+                composable(
+                    Routes.ARR_SEARCH,
+                    arguments = listOf(
+                        navArgument("q") {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        },
+                    ),
+                ) { entry ->
+                    ArrSearchScreen(entry.arguments?.getString("q")?.takeIf { it.isNotBlank() }, navigator)
+                }
+                composable(Routes.PROFILES) { ProfilesScreen(atStart = false, navigator = navigator) }
+                composable(Routes.PROFILES_START) { ProfilesScreen(atStart = true, navigator = navigator) }
                 composable(Routes.SETTINGS) { SettingsScreen(navigator) }
                 composable(
                     Routes.LINK,
@@ -295,3 +343,6 @@ fun SkjoldApp() {
         }
     }
 }
+
+private fun derivedLoggedIn(graph: SkjoldGraph): Flow<Boolean> =
+    graph.session.state.map { it.isLoggedIn }.distinctUntilChanged()

@@ -262,4 +262,75 @@ med kode</string>
     <string name="link_denied_message">Enheten ble ikke logget inn.</string>
     <string name="link_another">Koble til en enhet til</string>
     <string name="done">Ferdig</string>
+
+    <!-- Kalender (docs/ARR.md §2) -->
+    <string name="calendar">Kalender</string>
+    <string name="calendar_following">Følger</string>
+    <string name="calendar_all">Alle</string>
+    <string name="calendar_today">I dag</string>
+    <string name="calendar_previous_week">Forrige uke</string>
+    <string name="calendar_next_week">Neste uke</string>
+    <string name="calendar_premiere">Premiere</string>
+    <string name="calendar_release">%1$s-utgivelse</string>
+    <string name="calendar_empty_title">Ingenting denne uken</string>
+    <string name="calendar_empty_mine">Serier du ser på, favoritter og ting du har bedt om dukker opp her. Velg «Alle» for å se alt som kommer.</string>
+    <string name="calendar_empty_all">Ingen episoder eller filmer kommer ut denne uken.</string>
+
+    <!-- Søk og last ned (Sonarr/Radarr, docs/ARR.md) -->
+    <string name="arr_search_title">Søk og last ned</string>
+    <string name="arr_search_hint">Søk etter filmer og serier</string>
+    <string name="arr_search_empty_title">Finn noe nytt å se</string>
+    <string name="arr_search_empty_message">Søk etter filmer og serier som ikke er i biblioteket ennå, og last dem ned til serveren.</string>
+    <string name="arr_not_configured_title">Nedlastere er ikke satt opp</string>
+    <string name="arr_not_configured_message">Administratoren kan koble til Sonarr og Radarr under Integrasjoner › Nedlastere i webgrensesnittet.</string>
+    <string name="arr_filter_all">Alle</string>
+    <string name="arr_open">Åpne</string>
+    <string name="arr_more">Mer</string>
+    <string name="arr_not_in_library">Ikke i biblioteket?</string>
+    <string name="arr_search_for">Søk og last ned «%1$s»</string>
+    <string name="arr_what_to_download">Hva vil du laste ned?</string>
+    <string name="arr_all_seasons">Alle</string>
+    <string name="arr_only_new">Kun nye</string>
+    <string name="arr_pick_seasons">Velg sesonger</string>
+    <string name="arr_all_seasons_help">Alle sesonger lastes ned, og nye episoder hentes når de kommer.</string>
+    <string name="arr_only_new_help">Bare episoder som kommer fra nå av lastes ned.</string>
+    <string name="arr_pick_seasons_help">Kryss av sesongene du vil ha. Åpne en sesong for å laste ned enkeltepisoder.</string>
+    <string name="arr_season_n">Sesong %1$d</string>
+    <string name="arr_specials">Spesialepisoder</string>
+    <string name="arr_season_summary">%1$d av %2$d i biblioteket</string>
+    <string name="arr_episode_count">%1$d episoder</string>
+    <string name="arr_show_episodes">Vis episoder</string>
+    <string name="arr_no_episode_info">Ingen episodeinformasjon ennå.</string>
+    <string name="arr_missing_episodes">Manglende episoder</string>
+    <string name="arr_missing_count">%1$d episoder er sendt, men finnes ikke i biblioteket</string>
+    <string name="arr_download_all_missing">Last ned alle</string>
+    <string name="arr_show_all">Vis alle (%1$d)</string>
+    <string name="arr_show_fewer">Vis færre</string>
+
+    <!-- Nedlastinger på serveren -->
+    <string name="downloads_on_device">På denne enheten</string>
+    <string name="downloads_on_server">På serveren</string>
+    <string name="server_queue">Nedlastingskø</string>
+    <string name="server_queue_empty_title">Ingenting lastes ned</string>
+    <string name="server_queue_empty_message">Det du ber om under «Søk og last ned» vises her mens serveren henter det.</string>
+    <string name="server_queue_remove_title">Fjerne fra køen?</string>
+    <string name="server_queue_remove_message">«%1$s» fjernes fra nedlastingskøen på serveren.</string>
+    <string name="my_requests">Mine forespørsler</string>
+    <string name="requests">Forespørsler</string>
+    <string name="requests_pending">Ventende</string>
+    <string name="requests_none_pending">Ingen ventende forespørsler</string>
+    <string name="requests_none">Ingen forespørsler ennå</string>
+
+    <!-- Hvem ser på? (docs/PROFILES.md) -->
+    <string name="who_is_watching">Hvem ser på?</string>
+    <string name="switch_profile">Bytt profil</string>
+    <string name="add_profile">Legg til profil</string>
+    <string name="profiles_continue">Fortsett uten å bytte</string>
+    <string name="pin_title">Skriv inn PIN-koden for %1$s</string>
+    <string name="pin_delete">Slett siffer</string>
+    <string name="profile_name">Navn</string>
+    <string name="profile_kid">Barneprofil</string>
+    <string name="profile_age_limit">Aldersgrense</string>
+    <string name="profile_pin_optional">PIN-kode (4 siffer, valgfritt)</string>
+    <string name="household_device">Del enheten med husstanden</string>
 </resources>

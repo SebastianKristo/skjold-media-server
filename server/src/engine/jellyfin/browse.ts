@@ -361,7 +361,9 @@ export function registerBrowse() {
       if (!days.has(day)) days.set(day, []);
       days.get(day)!.push({ ...summary(e), premiere: e.IndexNumber === 1 });
     }
-    return { days: [...days].map(([date, list]) => ({ date, items: list })) };
+    // + Sonarr episodes / Radarr releases – the same merge as the builtin handler (arr/calendar.ts)
+    const { mergeArrCalendar } = await import('../../arr/calendar.js');
+    return mergeArrCalendar([...days].map(([date, list]) => ({ date, items: list as any[] })), { from, to, scope, userId: uid(req) });
   });
 
   on('GET', '/api/search', async (req) => {

@@ -7,6 +7,7 @@ import { HttpError } from '../util/misc.js';
 import { authFlags } from './passwordless.js';
 import { engineInfo } from '../engine/state.js';
 import { ipInNetworks } from '../admin/network.js';
+import { arrInfo } from '../arr/index.js';
 
 export function isRemoteRequest(cfIp: string | undefined, ip: string) {
   // «Lokale nettverk» (Nettverk page): addresses the admin listed always count as home
@@ -34,6 +35,9 @@ export default async function authRoutes(app: FastifyInstance) {
       isRemote: isRemoteRequest(req.headers['cf-connecting-ip'] as string | undefined, req.ip),
       auth: authFlags(),
       engine: engineInfo(),
+      // Sonarr/Radarr (docs/ARR.md) and household profiles (docs/PROFILES.md)
+      arr: arrInfo(),
+      profiles: { enabled: true },
     };
   });
 

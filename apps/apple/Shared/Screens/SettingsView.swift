@@ -120,9 +120,18 @@ struct SettingsView: View {
 
     private var accountSection: some View {
         Section {
-            LabeledContent("Bruker", value: model.user?.username ?? "–")
+            LabeledContent("Bruker", value: model.user?.displayName ?? "–")
             if model.isAdmin {
                 LabeledContent("Rolle", value: "Administrator")
+            } else if model.user?.isKid == true {
+                LabeledContent("Rolle", value: "Barneprofil")
+            }
+            if model.profilesEnabled {
+                Button {
+                    model.showProfilePicker = true
+                } label: {
+                    Label("Bytt profil …", systemImage: "person.2.circle")
+                }
             }
             #if !os(tvOS)
             Button("Endre passord …") { showPasswordSheet = true }

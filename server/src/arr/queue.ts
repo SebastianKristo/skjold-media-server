@@ -131,6 +131,7 @@ export async function fetchQueue(fresh = false): Promise<{ items: QueueEntry[]; 
 
 export async function removeFromQueue(kind: ArrKind, id: number, blocklist: boolean) {
   await arr(kind, 'DELETE', `/api/v3/queue/${id}`, { query: { removeFromClient: true, blocklist } });
+  watcher.known.delete(`${kind}:${id}`); // removed, not finished – no library scan
   queueCache.clear();
 }
 
@@ -147,7 +148,7 @@ export const arrHooks = {
       return;
     }
     const { scanLibraryTask } = await import('../library/scanner.js');
-    const types = new Set(kinds.map((k) => (k === 'sonarr' ? 'shows' : 'movies')));
+    const types = new Set<string>(kinds.map((k) => (k === "sonarr" ? "shows" : "movies")));
     for (const l of all<{ id: string; type: string }>('SELECT id, type FROM libraries')) if (types.has(l.type)) scanLibraryTask(l.id);
   },
   /** Called with the queue entries that finished (used to mark requests done). */

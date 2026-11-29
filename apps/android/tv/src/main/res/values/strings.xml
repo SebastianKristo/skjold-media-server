@@ -113,4 +113,31 @@
     <string name="new_code">Lag ny kode</string>
     <string name="qr_code_description">QR-kode for innlogging</string>
     <string name="forgot_password">Glemt passordet? Spør administratoren av serveren.</string>
+
+    <string name="cancel">Avbryt</string>
+    <string name="save">Lagre</string>
+    <string name="back_label">Tilbake</string>
+
+    <!-- Kalender (docs/ARR.md §2) -->
+    <string name="calendar">Kalender</string>
+    <string name="calendar_following">Følger</string>
+    <string name="calendar_all">Alle</string>
+    <string name="calendar_today">I dag</string>
+    <string name="calendar_previous_week">Forrige uke</string>
+    <string name="calendar_next_week">Neste uke</string>
+    <string name="calendar_premiere">Premiere</string>
+    <string name="calendar_empty_mine">Ingenting denne uken fra seriene du følger. Velg «Alle» for å se alt som kommer.</string>
+    <string name="calendar_empty_all">Ingen episoder eller filmer kommer ut denne uken.</string>
+
+    <!-- Hvem ser på? (docs/PROFILES.md) -->
+    <string name="who_is_watching">Hvem ser på?</string>
+    <string name="switch_profile">Bytt profil</string>
+    <string name="add_profile">Legg til profil</string>
+    <string name="profiles_continue">Fortsett uten å bytte</string>
+    <string name="kid_badge">BARN</string>
+    <string name="pin_title">PIN-kode for %1$s</string>
+    <string name="pin_hint">Bruk piltastene eller talltastene på fjernkontrollen.</string>
+    <string name="profile_name">Navn</string>
+    <string name="profile_kid">Barneprofil</string>
+    <string name="household_device">Del enheten med husstanden</string>
 </resources>

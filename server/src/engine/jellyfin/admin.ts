@@ -32,7 +32,9 @@ export function libraryOptions(type: 'movies' | 'shows', paths: string[]) {
     SaveTrickplayWithMedia: false,
     SaveLyricsWithMedia: false,
     EnableEmbeddedTitles: false,
-    EnableAutomaticSeriesGrouping: true,
+    // Off (Jellyfin's default): with grouping on, the series key changes to the TVDB id after its first scan and the
+    // seasons/episodes stay behind with the old key – Jellyfin then reports the show as empty (see items.ts).
+    EnableAutomaticSeriesGrouping: false,
     AutomaticRefreshIntervalDays: 0,
     PreferredMetadataLanguage: (lang || 'nb').toLowerCase(),
     MetadataCountryCode: (country || 'NO').toUpperCase(),

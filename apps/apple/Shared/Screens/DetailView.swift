@@ -155,6 +155,14 @@ struct DetailView: View {
                     episodesSection(d)
                 }
 
+                #if !os(tvOS)
+                // «Manglende episoder» from Sonarr (docs/ARR.md) for the selected season.
+                if d.type == .show, model.canRequestDownloads, let tvdbId = d.externalIds?.tvdb {
+                    MissingEpisodesSection(tvdbId: tvdbId,
+                                           seasonNumber: seasons.first(where: { $0.id == selectedSeasonId })?.seasonNumber)
+                }
+                #endif
+
                 Shelf("Mer som dette", items: similar) { item in
                     PosterCard(item: item, width: layout.posterWidth)
                 }

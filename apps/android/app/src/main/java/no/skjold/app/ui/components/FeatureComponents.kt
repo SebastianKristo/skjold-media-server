@@ -168,7 +168,7 @@ fun ProfileAvatarView(
                 .background(bg),
             contentAlignment = Alignment.Center,
         ) {
-            val emoji = avatar?.value?.takeIf { avatar.kind == "emoji" && it.isNotBlank() }
+            val emoji = avatar?.takeIf { it.kind == "emoji" }?.value?.takeIf { it.isNotBlank() }
             when {
                 emoji != null -> Text(emoji, fontSize = (size.value * 0.42f).sp, textAlign = TextAlign.Center)
                 else -> Text(

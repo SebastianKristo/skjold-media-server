@@ -79,6 +79,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import coil3.compose.AsyncImage
 import no.skjold.app.R
 import no.skjold.app.nav.Navigator
+import no.skjold.app.screens.arr.MissingEpisodesSection
 import no.skjold.app.ui.components.AccentButton
 import no.skjold.app.ui.components.ChoiceChip
 import no.skjold.app.ui.components.ErrorBox
@@ -349,6 +350,18 @@ private fun DetailContent(detail: ItemDetail, state: DetailUiState, vm: DetailVi
                         },
                         onOpen = { navigator.detail(ep.id) },
                         onTogglePlayed = { vm.toggleEpisodePlayed(ep) },
+                    )
+                }
+            }
+
+            if (detail.type == ItemType.SHOW && state.missing.isNotEmpty()) {
+                item("missing") {
+                    MissingEpisodesSection(
+                        episodes = state.missing,
+                        busy = state.missingBusy,
+                        requested = state.missingRequested,
+                        onDownload = { eps -> vm.requestMissing(eps) { it.serverText } },
+                        modifier = Modifier.padding(horizontal = Skj.gutter),
                     )
                 }
             }

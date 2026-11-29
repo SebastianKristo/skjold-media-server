@@ -15,7 +15,8 @@ const { capQuality } = await import('../src/admin/hooks.js');
 const { throttleDecision, createSession, ensureSegment, throttle, destroySession, SEGMENT_LENGTH } = await import('../src/playback/hls.js');
 const { getSettings, updateSettings } = await import('../src/settings.js');
 const { mediaDefaults, HOME_SECTIONS } = await import('../src/admin/mediaSettings.js');
-const { encodingPatch, triggersFor, systemConfigPatch } = await import('../src/engine/jellyfin/settingsSync.js');
+const { encodingPatch, triggersFor, systemConfigPatch, libraryOptionsPatch } = await import('../src/engine/jellyfin/settingsSync.js');
+const { libraryOptions } = await import('../src/engine/jellyfin/admin.js');
 const { decideMissing } = await import('../src/admin/libraryAuto.js');
 const { isRemoteRequest } = await import('../src/routes/auth.js');
 const { run, get } = await import('../src/db.js');
@@ -245,6 +246,20 @@ test('jellyfin mapping: encoding, system config and task triggers', () => {
   assert.equal(chapter[0]!.TimeOfDayTicks, 23 * 36_000_000_000);
   assert.equal(chapter[0]!.MaxRuntimeTicks, 4 * 36_000_000_000); // 23 → 03
   assert.equal(triggersFor({ Key: 'SomethingElse' }, s), null);
+});
+
+test('jellyfin libraries: no automatic series grouping (keeps seasons/episodes visible after the first scan)', () => {
+  // Grouping makes Jellyfin 10.11 switch the series key to the TVDB id after its children were saved → empty shows
+  assert.equal(libraryOptions('shows', ['/media/tv']).EnableAutomaticSeriesGrouping, false);
+  assert.equal(libraryOptions('movies', ['/media/movies']).EnableAutomaticSeriesGrouping, false);
+  const s = { ...getSettings(), libraryAutoScan: true, trickplayMode: 'scheduledAndAdded' as const, autoCollections: false };
+  const old = { EnableAutomaticSeriesGrouping: true, EnableRealtimeMonitor: false, SeasonZeroDisplayName: 'Spesialepisoder' };
+  const managed = libraryOptionsPatch(old, s, true);
+  assert.equal(managed.EnableAutomaticSeriesGrouping, false);
+  assert.equal(managed.EnableRealtimeMonitor, true);
+  assert.equal(managed.ExtractTrickplayImagesDuringLibraryScan, true);
+  assert.equal(managed.SeasonZeroDisplayName, 'Spesialepisoder'); // other options are kept
+  assert.equal(libraryOptionsPatch(old, s, false).EnableAutomaticSeriesGrouping, true); // external Jellyfin: owner's choice
 });
 
 // ───────────── throttling with a real ffmpeg encoder
