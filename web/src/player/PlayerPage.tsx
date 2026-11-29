@@ -163,7 +163,9 @@ function Player({ itemId }: { itemId: string }) {
         const t = params.get('t');
         const start = t != null ? Math.max(0, Number(t) || 0) : !it.userData.played && it.userData.position > 30 ? it.userData.position : 0;
         lastPosRef.current = start;
-        void startStream({ startPosition: start, quality, subtitleId: params.get('sub') ?? undefined });
+        const sub = params.get('sub');
+        // ?sub=off → explicitly no subtitles; ?sub=<id> → that track; absent → server picks from preferences.
+        void startStream({ startPosition: start, quality, subtitleId: sub === 'off' ? null : sub ?? undefined });
       })
       .catch((e) => !cancelled && (setError(errorMessage(e)), setLoadingStream(false)));
     return () => {

@@ -16,14 +16,27 @@ export function SearchPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
+  const written = useRef(params.get('q') ?? '');
+  const urlQ = params.get('q') ?? '';
   useDocumentTitle('Søk');
 
   useEffect(() => {
-    input.current?.focus();
+    // On desktop the search pill in the top bar is used; only focus the page field when it's visible.
+    if (input.current && input.current.offsetParent !== null) input.current.focus();
   }, []);
 
+  // The top bar search writes ?q= directly – follow it.
   useEffect(() => {
-    setParams(debounced ? { q: debounced } : {}, { replace: true });
+    if (urlQ !== written.current && urlQ !== q.trim()) {
+      written.current = urlQ;
+      setQ(urlQ);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [urlQ]);
+
+  useEffect(() => {
+    written.current = debounced;
+    if (debounced !== urlQ) setParams(debounced ? { q: debounced } : {}, { replace: true });
     if (!debounced) {
       setRes(null);
       setError(null);
@@ -51,7 +64,7 @@ export function SearchPage() {
 
   return (
     <div className="page page--padded-top search">
-      <h1 className="large-title">Søk</h1>
+      <h1 className="large-title">{debounced ? `Resultater for «${debounced}»` : 'Søk'}</h1>
       <div className="search__field glass">
         <Icon name="search" size={20} />
         <input

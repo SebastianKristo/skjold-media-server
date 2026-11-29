@@ -8,7 +8,8 @@ import { LoginPage, SetupPage, UnreachablePage } from './pages/AuthPages';
 import { DetailPage } from './pages/detail/DetailPage';
 import { DownloadsPage } from './pages/DownloadsPage';
 import { HomePage } from './pages/HomePage';
-import { LibraryPage } from './pages/LibraryPage';
+import { FavoritesPage, ForYouPage } from './pages/DiscoverPages';
+import { LibraryPage, LibraryRoute } from './pages/LibraryPage';
 import { PersonPage } from './pages/PersonPage';
 import { SearchPage } from './pages/SearchPage';
 import { installSpatialNav } from './utils/spatialNav';
@@ -35,6 +36,9 @@ function Gate() {
           <Route index element={<HomePage />} />
           <Route path="movies" element={<LibraryPage key="movie" kind="movie" />} />
           <Route path="shows" element={<LibraryPage key="show" kind="show" />} />
+          <Route path="library/:id" element={<LibraryRoute />} />
+          <Route path="discover" element={<ForYouPage />} />
+          <Route path="favorites" element={<FavoritesPage />} />
           <Route path="search" element={<SearchPage />} />
           <Route path="downloads" element={<DownloadsPage />} />
           <Route path="settings" element={<SettingsPage />} />

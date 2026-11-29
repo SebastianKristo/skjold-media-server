@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import type { ItemDetail } from '../api/types';
 import { formatRating, formatRuntime } from '../utils/format';
-import { Pill } from './Feedback';
 import { Icon } from './Icon';
 import { Img } from './Img';
 
@@ -54,12 +53,11 @@ export function Hero({ items }: { items: ItemDetail[] }) {
 function HeroSlide({ item, active }: { item: ItemDetail; active: boolean }) {
   const playTarget = item.type === 'show' ? item.nextUp : item;
   const resume = playTarget && playTarget.userData.position > 0 && !playTarget.userData.played;
-  const pills = [
+  const rating = formatRating(item.rating);
+  const meta = [
     item.year ? String(item.year) : null,
-    formatRating(item.rating) ? `★ ${formatRating(item.rating)}` : null,
-    item.officialRating,
-    item.type === 'movie' ? formatRuntime(item.runtime) : item.childCount ? `${item.childCount} sesonger` : null,
-    ...item.genres.slice(0, 2),
+    item.type === 'movie' ? formatRuntime(item.runtime) : item.childCount ? `${item.childCount} ${item.childCount === 1 ? 'sesong' : 'sesonger'}` : null,
+    item.genres.slice(0, 2).join(', ') || null,
   ].filter(Boolean) as string[];
 
   return (
@@ -67,17 +65,28 @@ function HeroSlide({ item, active }: { item: ItemDetail; active: boolean }) {
       <Img src={item.backdropUrl} title={item.title} width={1920} className="hero__backdrop" showTitle={false} eager={active} />
       <div className="hero__scrim" />
       <div className="hero__content">
+        <div className="hero__eyebrow">{item.type === 'show' ? 'Serie' : 'Film'} i fokus</div>
         {item.logoUrl ? (
           <Img src={item.logoUrl} title={item.title} width={600} className="hero__logo" showTitle={false} />
         ) : (
           <h1 className="hero__title">{item.title}</h1>
         )}
         {item.logoUrl && <h1 className="sr-only">{item.title}</h1>}
-        <div className="pills">{pills.map((p) => <Pill key={p}>{p}</Pill>)}</div>
+        <div className="hero__meta">
+          {item.officialRating && <span className="age-box">{item.officialRating}</span>}
+          {rating && (
+            <span className="hero__rating">
+              <Icon name="star" size={14} filled /> {rating}
+            </span>
+          )}
+          {meta.map((m) => (
+            <span key={m}>{m}</span>
+          ))}
+        </div>
         {item.overview && <p className="hero__overview">{item.tagline || item.overview}</p>}
         <div className="hero__actions">
           {playTarget && (
-            <Link to={`/play/${encodeURIComponent(playTarget.id)}`} className="btn btn--primary" tabIndex={active ? 0 : -1} data-nav={active ? '' : undefined}>
+            <Link to={`/play/${encodeURIComponent(playTarget.id)}`} className="btn btn--play" tabIndex={active ? 0 : -1} data-nav={active ? '' : undefined}>
               <Icon name="play" size={18} /> {resume ? 'Fortsett' : 'Spill av'}
             </Link>
           )}

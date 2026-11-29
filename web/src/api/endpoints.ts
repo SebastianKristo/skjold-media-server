@@ -18,6 +18,7 @@ import type {
   PersonDetail,
   PlaybackInfo,
   PlaybackRequest,
+  PlaybackSession,
   Preferences,
   ProgressReport,
   Quality,
@@ -76,7 +77,7 @@ export const api = {
     request<ItemSummary[]>(`/api/items/${id(itemId)}/children`, { signal }),
   similar: (itemId: string, signal?: AbortSignal) =>
     request<ItemSummary[]>(`/api/items/${id(itemId)}/similar`, { signal }),
-  genres: (type: 'movie' | 'show') => request<Genre[]>('/api/genres', { query: { type } }),
+  genres: (type: 'movie' | 'show', libraryId?: string) => request<Genre[]>('/api/genres', { query: { type, libraryId } }),
   search: (q: string, signal?: AbortSignal) => request<SearchResponse>('/api/search', { query: { q }, signal }),
   person: (personId: string, signal?: AbortSignal) =>
     request<PersonDetail>(`/api/people/${id(personId)}`, { signal }),
@@ -155,4 +156,5 @@ export const api = {
     request<AdminUser>('/api/users', { method: 'POST', body }),
   deleteUser: (userId: string) => request<unknown>(`/api/users/${id(userId)}`, { method: 'DELETE' }),
   tasks: () => request<Task[]>('/api/tasks'),
+  sessions: () => request<PlaybackSession[]>('/api/sessions'),
 };

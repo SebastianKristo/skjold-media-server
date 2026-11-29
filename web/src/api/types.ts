@@ -88,6 +88,8 @@ export interface ItemSummary {
   addedAt?: string;
   /** Episodes only (for episode lists). */
   overview?: string | null;
+  /** Short quality badges, e.g. ["4K", "HDR", "ATMOS"]. May be missing on older servers. */
+  badges?: string[];
   userData: UserData;
 }
 
@@ -400,5 +402,12 @@ export interface Device {
 }
 
 export interface PlaybackSession {
-  [key: string]: unknown;
+  id: string;
+  user?: string;
+  itemId: string;
+  device?: string;
+  method: string;
+  position?: number;
+  active?: boolean;
+  title: string | null;
 }
