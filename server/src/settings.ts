@@ -29,6 +29,23 @@ export interface Settings {
   jellyfinManagedApiKey: string; // created automatically for the managed Jellyfin
   jellyfinAdminPassword: string; // random password of the managed Jellyfin's "skjold-admin" user
   jellyfinMigratedAt: string; // when builtin libraries / watch state were moved to Jellyfin
+  // Skjold Cloud (see cloud/pairing.ts) – set by pairing only, never through PATCH /api/settings
+  cloudUrl: string; // Skjold-hjem base URL
+  cloudServerId: string;
+  cloudServerSecret: string; // never returned by any GET
+  cloudAccount: CloudAccount | null;
+  cloudPairedAt: string;
+  cloudLastSyncAt: string;
+  cloudLastError: string;
+  cloudOidcClientId: string; // the skjoldIdClientId filled in by pairing (cleared again on unpair)
+  cloudOrigins: string[]; // extra local origins seen while pairing (e.g. http://nas.local:7979)
+}
+
+export interface CloudAccount {
+  sub: string;
+  email: string | null;
+  name: string | null;
+  picture: string | null;
 }
 
 const defaults: Settings = {
@@ -57,10 +74,43 @@ const defaults: Settings = {
   jellyfinManagedApiKey: '',
   jellyfinAdminPassword: '',
   jellyfinMigratedAt: '',
+  cloudUrl: (process.env.SKJOLD_CLOUD_URL || 'https://hjem.skjold-lab.com').replace(/\/+$/, ''),
+  cloudServerId: '',
+  cloudServerSecret: '',
+  cloudAccount: null,
+  cloudPairedAt: '',
+  cloudLastSyncAt: '',
+  cloudLastError: '',
+  cloudOidcClientId: '',
+  cloudOrigins: [],
 };
 
+/** Written only by the server itself (Skjold Cloud pairing) – ignored in PATCH /api/settings. */
+export const INTERNAL_KEYS: (keyof Settings)[] = ['cloudServerId', 'cloudServerSecret', 'cloudAccount', 'cloudPairedAt', 'cloudLastSyncAt', 'cloudLastError', 'cloudOidcClientId', 'cloudOrigins'];
+
 const SECRET_KEYS: (keyof Settings)[] = ['tmdbApiKey', 'openSubtitlesApiKey', 'openSubtitlesPassword', 'skjoldIdClientSecret',
-  'jellyfinApiKey', 'jellyfinManagedApiKey', 'jellyfinAdminPassword'];
+  'jellyfinApiKey', 'jellyfinManagedApiKey', 'jellyfinAdminPassword', 'cloudServerSecret'];
+type Listener = (changed: (keyof Settings)[]) => void;
+const listeners = new Set<Listener>();
+
+/** Called after updateSettings()/resetSettings() with the keys whose value changed. */
+export function onSettingsChange(fn: Listener) {
+  listeners.add(fn);
+  return () => listeners.delete(fn);
+}
+
+function notify(before: Settings) {
+  const after = getSettings();
+  const changed = (Object.keys(after) as (keyof Settings)[]).filter((k) => JSON.stringify(before[k]) !== JSON.stringify(after[k]));
+  if (!changed.length) return;
+  for (const fn of listeners) {
+    try {
+      fn(changed);
+    } catch {
+      /* listeners must not break saving */
+    }
+  }
+}
 let cache: Settings | null = null;
 
 export function getSettings(): Settings {
@@ -80,9 +130,11 @@ export function getSettings(): Settings {
   return cache;
 }
 
-export function updateSettings(patch: Partial<Settings>) {
+export function updateSettings(patch: Partial<Settings>, opts: { internal?: boolean } = {}) {
+  const before = getSettings();
   for (const [k, v] of Object.entries(patch)) {
     if (!(k in defaults) || v === undefined) continue;
+    if (!opts.internal && INTERNAL_KEYS.includes(k as keyof Settings)) continue;
     if (SECRET_KEYS.includes(k as keyof Settings) && typeof v === 'string' && /^•+$/.test(v)) continue; // masked, unchanged
     run(
       'INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value',
@@ -91,6 +143,16 @@ export function updateSettings(patch: Partial<Settings>) {
     );
   }
   cache = null;
+  notify(before);
+  return getSettings();
+}
+
+/** Delete stored values so the defaults (env) apply again. */
+export function resetSettings(keys: (keyof Settings)[]) {
+  const before = getSettings();
+  for (const k of keys) run('DELETE FROM settings WHERE key = ?', k);
+  cache = null;
+  notify(before);
   return getSettings();
 }
 
@@ -100,5 +162,7 @@ export function maskedSettings() {
   // Skjold-ID client secret is never sent back, only whether one is stored.
   s.skjoldIdHasSecret = !!s.skjoldIdClientSecret;
   delete s.skjoldIdClientSecret;
+  // Skjold Cloud server secret: never returned either.
+  delete s.cloudServerSecret;
   return s;
 }

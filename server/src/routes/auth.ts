@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { get, run, json } from '../db.js';
-import { createUser, issueToken, publicUser, verifyPassword, defaultPreferences, type UserRow } from '../auth.js';
+import { createUser, hasPassword, issueToken, publicUser, verifyPassword, defaultPreferences, type UserRow } from '../auth.js';
 import { getSettings, updateSettings } from '../settings.js';
 import { config } from '../config.js';
 import { HttpError } from '../util/misc.js';
@@ -76,7 +76,8 @@ export default async function authRoutes(app: FastifyInstance) {
 
   app.post<{ Body: { currentPassword: string; newPassword: string } }>('/api/me/password', async (req) => {
     const row = get<UserRow>('SELECT * FROM users WHERE id = ?', req.user.id)!;
-    if (!verifyPassword(req.body?.currentPassword ?? '', row.password_hash)) throw new HttpError(401, 'Feil passord');
+    // Accounts created from a Skjold account have no password yet – the first one needs no current password.
+    if (hasPassword(row.password_hash) && !verifyPassword(req.body?.currentPassword ?? '', row.password_hash)) throw new HttpError(401, 'Feil passord');
     if (!req.body.newPassword || req.body.newPassword.length < 4) throw new HttpError(400, 'Nytt passord må ha minst 4 tegn');
     const { hashPassword } = await import('../auth.js');
     run('UPDATE users SET password_hash = ? WHERE id = ?', hashPassword(req.body.newPassword), req.user.id);

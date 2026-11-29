@@ -1,0 +1,426 @@
+// Skjold Cloud: pair this server with Skjold-hjem (docs/SKJOLD-CLOUD.md A + C) – device-authorization style.
+// The server shows a QR + user code; the owner approves in the Skjold app or on hjem.skjold-lab.com/koble, and the server
+// receives its server credentials and an OIDC client («Logg inn med Skjold») automatically. Heartbeat (A4) keeps hjem's
+// copy of name, version, addresses and redirect URIs up to date.
+import crypto from 'node:crypto';
+import os from 'node:os';
+import QRCode from 'qrcode';
+import { get, run } from '../db.js';
+import { NO_PASSWORD, createUser, issueToken, publicUser, type UserRow } from '../auth.js';
+import { config } from '../config.js';
+import { getSettings, onSettingsChange, resetSettings, updateSettings, type CloudAccount, type Settings } from '../settings.js';
+import { HttpError, now } from '../util/misc.js';
+import { CALLBACK_PATH, assertJson, redirectUriAllowed, uniqueUsername } from '../passwordless/skjoldId.js';
+
+export const INVALID_LINK_MESSAGE = 'Koblingen er ugyldig – koble til på nytt';
+const HEARTBEAT_EVERY_MS = 6 * 3600_000;
+
+/** Tunables (tests shorten them). */
+export const cloudTiming = {
+  slowDownMs: 5_000,
+  minIntervalMs: 1_000,
+  maxNetworkErrors: 5,
+  startupDelayMs: 10_000,
+  changeDebounceMs: 1_500,
+  keepFinishedMs: 15 * 60_000,
+};
+
+const cloudBase = () => (getSettings().cloudUrl?.trim() || 'https://hjem.skjold-lab.com').replace(/\/+$/, '');
+
+export function cloudPaired() {
+  const s = getSettings();
+  return !!(s.cloudServerId && s.cloudServerSecret);
+}
+
+// ───────────────────────────── Talking to Skjold-hjem
+
+class CloudNetworkError extends HttpError {}
+
+interface HjemResponse {
+  status: number;
+  data: any;
+}
+
+async function hjem(method: string, path: string, body?: unknown, basic?: { id: string; secret: string }): Promise<HjemResponse> {
+  const base = cloudBase();
+  const url = `${base}${path}`;
+  const headers: Record<string, string> = { accept: 'application/json', 'user-agent': `SkjoldMedia/${config.version}` };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+  if (basic) headers.authorization = `Basic ${Buffer.from(`${basic.id}:${basic.secret}`).toString('base64')}`;
+  let res: Response;
+  try {
+    res = await fetch(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(15_000) });
+  } catch (e) {
+    const err = e as { message?: string; cause?: { code?: string; message?: string } };
+    throw new CloudNetworkError(502, `Fikk ikke kontakt med Skjold Cloud (${base}): ${err?.cause?.code ?? err?.cause?.message ?? err?.message ?? 'ukjent feil'}`);
+  }
+  if (res.status === 204) return { status: 204, data: null };
+  // Cloudflare Access in front of hjem answers with an HTML login page until /api/cloud/ is bypassed.
+  assertJson(res, url, '/api/cloud/');
+  return { status: res.status, data: await res.json().catch(() => null) };
+}
+
+function hjemError(r: HjemResponse, what: string) {
+  const d = r.data ?? {};
+  if (r.status === 429) return new HttpError(429, 'For mange forsøk hos Skjold Cloud – vent litt og prøv igjen');
+  const detail = typeof d.error_description === 'string' ? d.error_description : typeof d.message === 'string' ? d.message : typeof d.error === 'string' ? d.error : '';
+  return new HttpError(502, `${what}: Skjold Cloud svarte HTTP ${r.status}${detail ? ` (${detail})` : ''}`);
+}
+
+// ───────────────────────────── What we tell hjem about ourselves (A1 / A4 body)
+
+const PRIVATE_V4 = /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.)/;
+
+/** LAN addresses `http://<ip>:<port>`. `SKJOLD_LOCAL_URLS` (comma list) overrides detection (e.g. inside Docker). */
+export function localUrls(): string[] {
+  const env = process.env.SKJOLD_LOCAL_URLS?.trim();
+  if (env) return env.split(',').map((u) => u.trim().replace(/\/+$/, '')).filter((u) => /^https?:\/\/[^/]+$/i.test(u));
+  const out: string[] = [];
+  for (const list of Object.values(os.networkInterfaces())) {
+    for (const a of list ?? []) {
+      if (a.internal || a.family !== 'IPv4' || !PRIVATE_V4.test(a.address)) continue;
+      out.push(`http://${a.address}:${config.port}`);
+    }
+  }
+  return out;
+}
+
+function remoteBase(): string | null {
+  const r = getSettings().remoteUrl?.trim().replace(/\/+$/, '');
+  return r && /^https?:\/\/[^\s]+$/i.test(r) ? r : null;
+}
+
+export function serverBody() {
+  const s = getSettings();
+  const remote = remoteBase();
+  const local = [...new Set([...localUrls(), ...(Array.isArray(s.cloudOrigins) ? s.cloudOrigins : [])])].filter((u) => u !== remote);
+  const redirectUris = [remote, ...local].filter((u): u is string => !!u).map((u) => `${u}${CALLBACK_PATH}`).filter(redirectUriAllowed);
+  return {
+    kind: 'skjold-media',
+    name: s.serverName?.trim() || 'Skjold',
+    version: config.version,
+    urls: { remote, local },
+    redirect_uris: [...new Set(redirectUris)],
+  };
+}
+
+// ───────────────────────────── Pairing sessions (in memory, ≤ 10 min)
+
+export type PairingState = 'pending' | 'approved' | 'denied' | 'expired' | 'error';
+
+interface Pairing {
+  id: string;
+  mode: 'admin' | 'setup';
+  userId: string | null;
+  serverName: string | null;
+  deviceCode: string;
+  userCode: string;
+  verificationUri: string;
+  verificationUriComplete: string;
+  expiresAt: number;
+  intervalMs: number;
+  status: PairingState;
+  message?: string;
+  account?: CloudAccount;
+  auth?: { token: string; user: ReturnType<typeof publicUser> };
+  delivered: boolean;
+  netErrors: number;
+  timer?: ReturnType<typeof setTimeout>;
+}
+
+const pairings = new Map<string, Pairing>();
+
+const clip = (v: unknown, max = 200) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, max) : null);
+const httpUrl = (v: unknown) => {
+  const s = clip(v, 2048);
+  return s && /^https?:\/\//i.test(s) ? s : null;
+};
+
+export interface PairStart {
+  pairingId: string;
+  userCode: string;
+  verificationUri: string;
+  verificationUriComplete: string;
+  qrSvg: string;
+  expiresAt: string;
+  interval: number;
+}
+
+export async function startPairing(opts: { mode: 'admin' | 'setup'; userId?: string | null; origin?: string | null; serverName?: unknown }): Promise<PairStart> {
+  const serverName = clip(opts.serverName, 80);
+  // Remember the address the owner is using (e.g. http://nas.local:7979) so its callback is registered too.
+  const origin = opts.origin?.replace(/\/+$/, '');
+  if (origin && origin !== remoteBase() && redirectUriAllowed(`${origin}${CALLBACK_PATH}`)) {
+    const s = getSettings();
+    const list = Array.isArray(s.cloudOrigins) ? s.cloudOrigins : [];
+    if (!list.includes(origin)) updateSettings({ cloudOrigins: [...list, origin].slice(-5) }, { internal: true });
+  }
+  const s = getSettings();
+  const body = { ...serverBody(), ...(serverName ? { name: serverName } : {}), server_id: s.cloudServerId || null };
+  const r = await hjem('POST', '/api/cloud/pair/start', body);
+  if (r.status !== 200) throw hjemError(r, 'Kunne ikke starte koblingen');
+  const d = r.data ?? {};
+  const deviceCode = clip(d.device_code, 4096);
+  const userCode = clip(d.user_code, 32);
+  const verificationUri = httpUrl(d.verification_uri);
+  if (!deviceCode || !userCode || !verificationUri) throw new HttpError(502, 'Skjold Cloud svarte med en ufullstendig kobling (mangler kode eller adresse)');
+  const verificationUriComplete = httpUrl(d.verification_uri_complete) ?? `${verificationUri}${verificationUri.includes('?') ? '&' : '?'}kode=${encodeURIComponent(userCode)}`;
+  const expiresIn = Number.isFinite(d.expires_in) && d.expires_in > 0 ? Math.min(d.expires_in, 3600) : 600;
+  const interval = Number.isFinite(d.interval) && d.interval >= 0 ? d.interval : 5;
+
+  // Only one pairing per mode at a time – a new code replaces the old one.
+  for (const p of pairings.values()) if (p.mode === opts.mode && p.status === 'pending') finish(p, 'expired', 'Erstattet av en ny kode');
+  const p: Pairing = {
+    id: crypto.randomBytes(32).toString('base64url'),
+    mode: opts.mode,
+    userId: opts.userId ?? null,
+    serverName,
+    deviceCode,
+    userCode,
+    verificationUri,
+    verificationUriComplete,
+    expiresAt: Date.now() + expiresIn * 1000,
+    intervalMs: interval * 1000,
+    status: 'pending',
+    delivered: false,
+    netErrors: 0,
+  };
+  pairings.set(p.id, p);
+  prune();
+  schedule(p);
+  const qrSvg = await QRCode.toString(verificationUriComplete, { type: 'svg', margin: 1, errorCorrectionLevel: 'M', color: { dark: '#000000', light: '#ffffff' } });
+  return { pairingId: p.id, userCode, verificationUri, verificationUriComplete, qrSvg, expiresAt: new Date(p.expiresAt).toISOString(), interval };
+}
+
+function prune() {
+  const nowMs = Date.now();
+  for (const [id, p] of pairings) if (p.status !== 'pending' && p.expiresAt + cloudTiming.keepFinishedMs < nowMs) pairings.delete(id);
+  if (pairings.size > 50) for (const [id, p] of pairings) if (p.status !== 'pending' && pairings.size > 50) pairings.delete(id);
+}
+
+function schedule(p: Pairing) {
+  if (p.timer) clearTimeout(p.timer);
+  p.timer = setTimeout(() => void pollOnce(p), Math.max(cloudTiming.minIntervalMs, p.intervalMs));
+}
+
+function finish(p: Pairing, status: PairingState, message?: string) {
+  if (p.timer) clearTimeout(p.timer);
+  p.timer = undefined;
+  p.status = status;
+  if (message) p.message = message;
+}
+
+async function pollOnce(p: Pairing) {
+  p.timer = undefined;
+  if (p.status !== 'pending') return;
+  if (Date.now() >= p.expiresAt) return finish(p, 'expired', 'Koden er utløpt');
+  let r: HjemResponse;
+  try {
+    r = await hjem('POST', '/api/cloud/pair/poll', { device_code: p.deviceCode });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    // Network blips are retried; a non-JSON answer (Cloudflare Access) won't fix itself.
+    if (e instanceof CloudNetworkError && ++p.netErrors < cloudTiming.maxNetworkErrors) return schedule(p);
+    return finish(p, 'error', msg);
+  }
+  if (p.status !== 'pending') return; // cancelled while waiting
+  p.netErrors = 0;
+  if (r.status === 200) {
+    try {
+      await complete(p, r.data);
+    } catch (e) {
+      finish(p, 'error', e instanceof Error ? e.message : String(e));
+    }
+    return;
+  }
+  const err = r.data?.error;
+  if (err === 'authorization_pending') return schedule(p);
+  if (err === 'slow_down') {
+    p.intervalMs += cloudTiming.slowDownMs;
+    return schedule(p);
+  }
+  if (err === 'expired_token') return finish(p, 'expired', 'Koden er utløpt');
+  if (err === 'access_denied') return finish(p, 'denied', 'Koblingen ble avvist');
+  if (r.status === 429) {
+    p.intervalMs += cloudTiming.slowDownMs;
+    return schedule(p);
+  }
+  return finish(p, 'error', hjemError(r, 'Koblingen feilet').message);
+}
+
+/** A3 200: store credentials, fill in Skjold-ID, link (or in setup mode: create) the admin. */
+async function complete(p: Pairing, d: any) {
+  const serverId = clip(d?.server_id, 200);
+  const serverSecret = clip(d?.server_secret, 1000);
+  const issuer = httpUrl(d?.oidc?.issuer);
+  const clientId = clip(d?.oidc?.client_id, 500);
+  const clientSecret = clip(d?.oidc?.client_secret, 1000);
+  const sub = clip(d?.account?.sub, 500);
+  if (!serverId || !serverSecret || !issuer || !clientId || !clientSecret || !sub) throw new HttpError(502, 'Skjold Cloud svarte med ufullstendig koblingsinformasjon');
+  const picture = httpUrl(d.account.picture);
+  const account: CloudAccount = {
+    sub,
+    email: clip(d.account.email, 320),
+    name: clip(d.account.name, 200),
+    picture: picture && /^https:\/\//i.test(picture) ? picture : null,
+  };
+
+  let userId = p.userId;
+  if (p.mode === 'setup') {
+    if (get('SELECT id FROM users LIMIT 1')) throw new HttpError(409, 'Serveren er allerede satt opp');
+    const username = uniqueUsername({ email: account.email, name: account.name });
+    userId = createUser(username, crypto.randomBytes(32).toString('base64url'), true);
+    // No password until the owner chooses one (password sign-in is off for this account until then).
+    run('UPDATE users SET password_hash = ? WHERE id = ?', NO_PASSWORD, userId);
+  }
+
+  const patch: Partial<Settings> = {
+    cloudServerId: serverId,
+    cloudServerSecret: serverSecret,
+    cloudAccount: account,
+    cloudPairedAt: now(),
+    cloudLastSyncAt: now(),
+    cloudLastError: '',
+    cloudOidcClientId: clientId,
+    skjoldIdIssuer: issuer,
+    skjoldIdClientId: clientId,
+    skjoldIdClientSecret: clientSecret,
+  };
+  if (p.mode === 'setup' && p.serverName) patch.serverName = p.serverName;
+  updateSettings(patch, { internal: true });
+
+  if (userId && !linkUser(userId, issuer, account)) p.message = 'Skjold-kontoen er allerede koblet til en annen bruker på denne serveren – den koblingen beholdes';
+  p.account = account;
+  if (p.mode === 'setup' && userId) {
+    const row = get<UserRow>('SELECT * FROM users WHERE id = ?', userId)!;
+    p.auth = { token: issueToken(userId, 'Oppsett', 'web'), user: publicUser(row) };
+  }
+  finish(p, 'approved');
+}
+
+/** Link `userId` to the Skjold account (issuer + sub). false when the account already belongs to another user. */
+function linkUser(userId: string, issuer: string, a: CloudAccount): boolean {
+  const existing = get<{ user_id: string }>('SELECT user_id FROM skjold_id_links WHERE issuer = ? AND sub = ?', issuer, a.sub);
+  if (existing && existing.user_id !== userId) return false;
+  run('DELETE FROM skjold_id_links WHERE user_id = ? AND issuer = ?', userId, issuer);
+  run(
+    'INSERT INTO skjold_id_links (issuer, sub, user_id, email, name, picture, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+    issuer,
+    a.sub,
+    userId,
+    a.email,
+    a.name,
+    a.picture,
+    now(),
+  );
+  return true;
+}
+
+/** Status for the web. Setup pairings hand out the new admin's token exactly once. */
+export function pairingStatus(id: string, mode: 'admin' | 'setup') {
+  const p = pairings.get(id);
+  if (!p || p.mode !== mode) throw new HttpError(404, 'Koblingen finnes ikke eller er utløpt');
+  if (p.status === 'pending' && Date.now() >= p.expiresAt) finish(p, 'expired', 'Koden er utløpt');
+  const out: Record<string, unknown> = { status: p.status, expiresAt: new Date(p.expiresAt).toISOString() };
+  if (p.message) out.message = p.message;
+  if (p.account) out.account = p.account;
+  if (p.auth && !p.delivered) {
+    p.delivered = true;
+    out.token = p.auth.token;
+    out.user = p.auth.user;
+  }
+  return out;
+}
+
+export function cancelPairing(id: string, mode: 'admin' | 'setup') {
+  const p = pairings.get(id);
+  if (p && p.mode === mode && p.status === 'pending') finish(p, 'expired', 'Avbrutt');
+  return { ok: true };
+}
+
+/** Stop every running pairing (tests / shutdown). */
+export function cancelAllPairings() {
+  for (const p of pairings.values()) if (p.status === 'pending') finish(p, 'expired', 'Avbrutt');
+}
+
+/** Test helper: current poll interval of a pairing. */
+export function _pairingInterval(id: string) {
+  return pairings.get(id)?.intervalMs;
+}
+
+// ───────────────────────────── Status, heartbeat (A4) and unpairing
+
+export function cloudStatus() {
+  const s = getSettings();
+  return {
+    paired: cloudPaired(),
+    account: s.cloudAccount ?? null,
+    serverId: s.cloudServerId || null,
+    pairedAt: s.cloudPairedAt || null,
+    lastSyncAt: s.cloudLastSyncAt || null,
+    lastError: s.cloudLastError || null,
+    cloudUrl: cloudBase(),
+  };
+}
+
+let syncing: Promise<ReturnType<typeof cloudStatus>> | null = null;
+
+/** A4 PUT – tells hjem our name, version, addresses and redirect URIs. Never throws for hjem errors (stored in lastError). */
+export function heartbeat() {
+  if (!cloudPaired()) throw new HttpError(400, 'Serveren er ikke koblet til Skjold Cloud');
+  syncing ??= (async () => {
+    const s = getSettings();
+    try {
+      const r = await hjem('PUT', `/api/cloud/servers/${encodeURIComponent(s.cloudServerId)}`, serverBody(), { id: s.cloudServerId, secret: s.cloudServerSecret });
+      if (r.status === 401 || r.status === 403) updateSettings({ cloudLastError: INVALID_LINK_MESSAGE }, { internal: true });
+      else if (r.status === 404) updateSettings({ cloudLastError: 'Serveren finnes ikke lenger i Skjold Cloud – koble til på nytt' }, { internal: true });
+      else if (r.status >= 200 && r.status < 300) updateSettings({ cloudLastSyncAt: now(), cloudLastError: '' }, { internal: true });
+      else updateSettings({ cloudLastError: hjemError(r, 'Synkronisering feilet').message }, { internal: true });
+    } catch (e) {
+      updateSettings({ cloudLastError: e instanceof Error ? e.message : String(e) }, { internal: true });
+    } finally {
+      syncing = null;
+    }
+    return cloudStatus();
+  })();
+  return syncing;
+}
+
+const CLOUD_KEYS: (keyof Settings)[] = ['cloudServerId', 'cloudServerSecret', 'cloudAccount', 'cloudPairedAt', 'cloudLastSyncAt', 'cloudLastError', 'cloudOidcClientId', 'cloudOrigins'];
+
+/** A4 DELETE, then forget the credentials and the Skjold-ID client that pairing filled in. */
+export async function unpair() {
+  const s = getSettings();
+  let warning: string | undefined;
+  if (cloudPaired()) {
+    try {
+      const r = await hjem('DELETE', `/api/cloud/servers/${encodeURIComponent(s.cloudServerId)}`, undefined, { id: s.cloudServerId, secret: s.cloudServerSecret });
+      if (!(r.status >= 200 && r.status < 300) && r.status !== 401 && r.status !== 404) warning = hjemError(r, 'Skjold Cloud fjernet ikke serveren').message;
+    } catch (e) {
+      warning = `${e instanceof Error ? e.message : String(e)} – fjern tjenesten i Skjold-hjem manuelt`;
+    }
+  }
+  const keys = [...CLOUD_KEYS];
+  if (s.cloudOidcClientId && s.skjoldIdClientId === s.cloudOidcClientId) keys.push('skjoldIdIssuer', 'skjoldIdClientId', 'skjoldIdClientSecret');
+  resetSettings(keys);
+  return { ok: true, ...(warning ? { warning } : {}) };
+}
+
+/** Heartbeat ~10 s after start, every 6 h and when the external address / name changes. */
+export function startCloudSync(log: { warn: (o: unknown, msg?: string) => void }) {
+  const beat = () => {
+    if (!cloudPaired()) return;
+    heartbeat()
+      .then((st) => st.lastError && log.warn({ cloud: st.lastError }, 'Skjold Cloud heartbeat'))
+      .catch((e) => log.warn({ err: e }, 'Skjold Cloud heartbeat failed'));
+  };
+  setTimeout(beat, cloudTiming.startupDelayMs).unref();
+  setInterval(beat, HEARTBEAT_EVERY_MS).unref();
+  let debounce: ReturnType<typeof setTimeout> | undefined;
+  onSettingsChange((changed) => {
+    if (!changed.includes('remoteUrl') && !changed.includes('serverName')) return;
+    if (debounce) clearTimeout(debounce);
+    debounce = setTimeout(beat, cloudTiming.changeDebounceMs);
+    debounce.unref();
+  });
+}

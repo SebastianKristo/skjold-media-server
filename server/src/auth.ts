@@ -57,6 +57,10 @@ export function verifyPassword(password: string, stored: string): boolean {
   return crypto.timingSafeEqual(expected, actual);
 }
 
+/** Marker hash for accounts without a password (created from a Skjold account) – verifyPassword() always fails. */
+export const NO_PASSWORD = '!nopassword';
+export const hasPassword = (stored: string) => !stored.startsWith('!');
+
 export function createUser(username: string, password: string, isAdmin: boolean) {
   if (!username?.trim() || !password || password.length < 4)
     throw new HttpError(400, 'Brukernavn og passord (minst 4 tegn) kreves');
@@ -93,6 +97,8 @@ export function publicUser(row: UserRow) {
     id: row.id,
     username: row.username,
     isAdmin: !!row.is_admin,
+    /** false for accounts created from a Skjold account (Skjold Cloud setup) until a password is chosen */
+    hasPassword: hasPassword(row.password_hash),
     preferences: { ...defaultPreferences, ...json<Partial<Preferences>>(row.preferences, {}) },
   };
 }

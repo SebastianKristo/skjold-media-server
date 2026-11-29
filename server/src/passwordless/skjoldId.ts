@@ -16,7 +16,7 @@ export const DEFAULT_ISSUER = 'https://hjem.skjold-lab.com';
 export const CALLBACK_PATH = '/api/auth/skjold/callback';
 export const NOT_LINKED_MESSAGE = 'Kontoen er ikke koblet til en bruker – logg inn og koble den under Konto';
 
-const issuerSetting = () => (getSettings().skjoldIdIssuer?.trim() || DEFAULT_ISSUER).replace(/\/+$/, '');
+export const issuerSetting = () => (getSettings().skjoldIdIssuer?.trim() || DEFAULT_ISSUER).replace(/\/+$/, '');
 
 /** Enabled only when client ID and secret are set (the issuer defaults to Skjold-hjem). */
 export function skjoldIdEnabled() {
@@ -59,18 +59,20 @@ export function redirectUriAllowed(uri: string): boolean {
  * fetch used for every server-to-server call (discovery, JWKS, token, userinfo). Cloudflare Access in front of the issuer
  * may answer with an HTML login page instead of JSON – detect that and fail with a clear Norwegian message.
  */
-const jsonOnlyFetch: oidc.CustomFetch = async (url, options) => {
-  const res = await fetch(url, options as RequestInit);
+export const jsonOnlyFetch: oidc.CustomFetch = async (url, options) => assertJson(await fetch(url, options as RequestInit), url);
+
+/** Throw the Norwegian «not JSON» error (Cloudflare Access login page etc.) unless `res` is JSON. */
+export function assertJson(res: Response, url: string, bypass = '/oauth/token og /.well-known/') {
   const type = res.headers.get('content-type') ?? '';
   if (!/json|jwt/i.test(type)) {
     const path = new URL(url).pathname;
     throw new HttpError(
       502,
-      `Skjold-hjem svarte ikke med JSON på ${path} (HTTP ${res.status}${type ? `, ${type.split(';')[0]}` : ''}) – Cloudflare Access må slippe gjennom /oauth/token og /.well-known/`,
+      `Skjold-hjem svarte ikke med JSON på ${path} (HTTP ${res.status}${type ? `, ${type.split(';')[0]}` : ''}) – Cloudflare Access må slippe gjennom ${bypass}`,
     );
   }
   return res;
-};
+}
 
 let cached: { key: string; at: number; config: oidc.Configuration } | null = null;
 
@@ -185,7 +187,7 @@ function absolute(target: string, origin: string) {
   return target.startsWith('/') ? `${origin}${target}` : target;
 }
 
-function uniqueUsername(claims: Record<string, unknown>) {
+export function uniqueUsername(claims: Record<string, unknown>) {
   const pick = [claims.preferred_username, typeof claims.email === 'string' ? claims.email.split('@')[0] : null, claims.name, claims.given_name]
     .find((v) => typeof v === 'string' && v.trim()) as string | undefined;
   const base = (pick ?? 'skjold').normalize('NFC').replace(/[^\p{L}\p{N}._-]+/gu, '').slice(0, 28) || 'skjold';
@@ -284,13 +286,13 @@ export async function handleCallback(req: FastifyRequest): Promise<string> {
 }
 
 /** Our own HttpError (e.g. the «not JSON» message from jsonOnlyFetch), possibly wrapped by openid-client as `cause`. */
-function ownError(e: unknown): HttpError | null {
+export function ownError(e: unknown): HttpError | null {
   for (let cur: unknown = e, i = 0; cur && i < 5; cur = (cur as { cause?: unknown }).cause, i++) if (cur instanceof HttpError) return cur;
   return null;
 }
 
 /** Short Norwegian description of openid-client / oauth4webapi errors. */
-function describe(e: unknown): string {
+export function describe(e: unknown): string {
   const err = e as { code?: string; error?: string; error_description?: string; message?: string; cause?: { message?: string } };
   const text = `${err?.message ?? ''} ${err?.cause?.message ?? ''}`;
   if (err?.error === 'invalid_grant') return 'koden er ugyldig eller utløpt (gyldig i 2 min, kan brukes én gang) – prøv igjen';

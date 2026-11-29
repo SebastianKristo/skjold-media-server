@@ -3,13 +3,15 @@ import { useAuth } from '../../auth/AuthContext';
 import { Icon, type IconName } from '../../components/Icon';
 import { useDocumentTitle } from '../../utils/hooks';
 import { AccountSettings } from './AccountSettings';
+import { EngineSettings } from './EngineSettings';
 import { LibrariesSettings } from './LibrariesSettings';
 import { PlaybackSettings } from './PlaybackSettings';
+import { PluginsSettings } from './PluginsSettings';
 import { ServerSettingsPanel } from './ServerSettingsPanel';
 import { TasksPanel } from './TasksPanel';
 import { UsersSettings } from './UsersSettings';
 
-type Tab = 'playback' | 'account' | 'libraries' | 'users' | 'server' | 'tasks';
+type Tab = 'playback' | 'account' | 'libraries' | 'users' | 'server' | 'engine' | 'plugins' | 'tasks';
 
 const TABS: { id: Tab; label: string; icon: IconName; admin?: boolean }[] = [
   { id: 'playback', label: 'Avspilling', icon: 'play' },
@@ -17,6 +19,8 @@ const TABS: { id: Tab; label: string; icon: IconName; admin?: boolean }[] = [
   { id: 'libraries', label: 'Biblioteker', icon: 'library', admin: true },
   { id: 'users', label: 'Brukere', icon: 'user', admin: true },
   { id: 'server', label: 'Server', icon: 'settings', admin: true },
+  { id: 'engine', label: 'Motor', icon: 'activity', admin: true },
+  { id: 'plugins', label: 'Plugins', icon: 'grid', admin: true },
   { id: 'tasks', label: 'Oppgaver', icon: 'clock', admin: true },
 ];
 
@@ -53,6 +57,8 @@ export function SettingsPage() {
           {tab === 'libraries' && <LibrariesSettings />}
           {tab === 'users' && <UsersSettings />}
           {tab === 'server' && <ServerSettingsPanel />}
+          {tab === 'engine' && <EngineSettings />}
+          {tab === 'plugins' && <PluginsSettings />}
           {tab === 'tasks' && <TasksPanel />}
         </div>
       </div>

@@ -97,6 +97,19 @@ async function afterReady() {
   } catch {
     /* ignore */
   }
+  // Skjold's own TMDB key (if any) → Jellyfin's TMDb plugin (Jellyfin otherwise uses its bundled key)
+  if (s.tmdbApiKey) {
+    try {
+      const plugins = await jf<Dto[]>('GET', '/Plugins');
+      const tmdb = plugins.find((p) => p.Name === 'TMDb');
+      if (tmdb) {
+        const conf = await jf<Dto>('GET', `/Plugins/${tmdb.Id}/Configuration`);
+        if (!conf.TmdbApiKey) await jf('POST', `/Plugins/${tmdb.Id}/Configuration`, { body: { ...conf, TmdbApiKey: s.tmdbApiKey } });
+      }
+    } catch {
+      /* ignore */
+    }
+  }
   // First switch from builtin (or fresh install): libraries with the same paths + watch state import
   if (!s.jellyfinMigratedAt) {
     const hasBuiltinState = !!get("SELECT 1 FROM user_data WHERE played = 1 OR position > 0 OR favorite = 1 LIMIT 1");
