@@ -49,7 +49,7 @@ export default async function authRoutes(app: FastifyInstance) {
     const a = attempts.get(key);
     if (a && a.until > Date.now()) throw new HttpError(429, 'For mange forsøk – vent litt');
     const row = username ? get<UserRow>('SELECT * FROM users WHERE username = ?', String(username).trim()) : undefined;
-    if (!row || !verifyPassword(String(password ?? ''), row.password_hash)) {
+    if (!row || row.active === 0 || !verifyPassword(String(password ?? ''), row.password_hash)) {
       const n = (a?.n ?? 0) + 1;
       attempts.set(key, { n, until: n >= 5 ? Date.now() + 60_000 : 0 });
       throw new HttpError(401, 'Feil brukernavn eller passord');

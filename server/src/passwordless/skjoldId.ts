@@ -16,6 +16,18 @@ export const DEFAULT_ISSUER = 'https://hjem.skjold-lab.com';
 export const CALLBACK_PATH = '/api/auth/skjold/callback';
 export const NOT_LINKED_MESSAGE = 'Kontoen er ikke koblet til en bruker – logg inn og koble den under Konto';
 
+/** Called after every successful Skjold sign-in (web callback, link, app token exchange) – profile + member sync. */
+export const skjoldLoginHooks: ((userId: string, claims: Record<string, unknown>) => void)[] = [];
+export function afterSkjoldLogin(userId: string, claims: Record<string, unknown>) {
+  for (const fn of skjoldLoginHooks) {
+    try {
+      fn(userId, claims);
+    } catch {
+      /* never break a login */
+    }
+  }
+}
+
 export const issuerSetting = () => (getSettings().skjoldIdIssuer?.trim() || DEFAULT_ISSUER).replace(/\/+$/, '');
 
 /** Enabled only when client ID and secret are set (the issuer defaults to Skjold-hjem). */
@@ -259,6 +271,7 @@ export async function handleCallback(req: FastifyRequest): Promise<string> {
         picture,
         now(),
       );
+      afterSkjoldLogin(row.link_user_id, { ...claims, picture });
       return back({ linked: '1' });
     }
 
@@ -266,6 +279,7 @@ export async function handleCallback(req: FastifyRequest): Promise<string> {
     if (!userId) {
       if (!getSettings().skjoldIdAutoCreateUsers) throw new HttpError(403, NOT_LINKED_MESSAGE);
       userId = createUser(uniqueUsername(claims), crypto.randomBytes(32).toString('base64url'), false);
+      run("UPDATE users SET source = 'skjold' WHERE id = ?", userId);
       run('INSERT INTO skjold_id_links (issuer, sub, user_id, email, name, picture, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', issuer, sub, userId, email, name, picture, now());
     }
     run(
@@ -277,6 +291,7 @@ export async function handleCallback(req: FastifyRequest): Promise<string> {
       issuer,
       sub,
     );
+    afterSkjoldLogin(userId, { ...claims, picture });
     return back({ code: createExchangeCode(userId).code });
   } catch (e) {
     req.log.warn({ err: e }, 'Skjold-ID callback failed');

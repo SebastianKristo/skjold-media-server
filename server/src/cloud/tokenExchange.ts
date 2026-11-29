@@ -5,7 +5,7 @@ import { get, run } from '../db.js';
 import { createUser } from '../auth.js';
 import { getSettings } from '../settings.js';
 import { HttpError, now } from '../util/misc.js';
-import { assertJson, issuerSetting } from '../passwordless/skjoldId.js';
+import { afterSkjoldLogin, assertJson, issuerSetting } from '../passwordless/skjoldId.js';
 
 export const APP_CLIENT_ID = 'skjold-media-app';
 const MAX_AGE_MS = 10 * 60_000;
@@ -109,6 +109,7 @@ export function userForClaims(claims: Record<string, unknown> & { iss: string; s
   if (!userId) {
     if (!getSettings().skjoldIdAutoCreateUsers) return null;
     userId = createUser(uniqueUsername(claims), crypto.randomBytes(32).toString('base64url'), false);
+    run("UPDATE users SET source = 'skjold' WHERE id = ?", userId);
     run('INSERT INTO skjold_id_links (issuer, sub, user_id, email, name, picture, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', claims.iss, claims.sub, userId, email, name, picture, now());
   }
   run(
@@ -120,6 +121,7 @@ export function userForClaims(claims: Record<string, unknown> & { iss: string; s
     claims.iss,
     claims.sub,
   );
+  afterSkjoldLogin(userId, { ...claims, picture });
   return userId;
 }
 

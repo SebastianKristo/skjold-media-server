@@ -332,6 +332,34 @@ export function registerBrowse() {
     return genreTable(uid(req), type, q.libraryId || null);
   });
 
+  // Episode calendar (routes/calendar.ts): library episodes by air date
+  on('GET', '/api/calendar', async (req) => {
+    const { from, to, scope } = req.query as Record<string, string>;
+    const DAY = /^\d{4}-\d{2}-\d{2}$/;
+    if (!from || !to || !DAY.test(from) || !DAY.test(to)) throw badRequest('from og to må være på formen ÅÅÅÅ-MM-DD');
+    const r = await queryItems(uid(req), {
+      includeItemTypes: 'Episode', minPremiereDate: `${from}T00:00:00Z`, maxPremiereDate: `${to}T23:59:59Z`,
+      sortBy: 'PremiereDate,SeriesSortName,ParentIndexNumber,IndexNumber', limit: 500,
+    });
+    let items = r.Items.filter((e) => e.PremiereDate);
+    if (scope === 'mine') {
+      const [played, favs, resume] = await Promise.all([
+        queryItems(uid(req), { includeItemTypes: 'Episode', isPlayed: true, fields: 'ParentId', enableImageTypes: '', limit: 5000 }),
+        queryItems(uid(req), { includeItemTypes: 'Series', isFavorite: true, fields: 'ParentId', enableImageTypes: '' }),
+        jf<ItemsResult>('GET', '/UserItems/Resume', { query: { userId: await jfUser(uid(req)), mediaTypes: 'Video', limit: 200 } }).catch(() => ({ Items: [] as Dto[] })),
+      ]);
+      const mine = new Set([...played.Items.map((e) => e.SeriesId), ...favs.Items.map((x) => x.Id), ...resume.Items.map((e) => e.SeriesId)].filter(Boolean));
+      items = items.filter((e) => mine.has(e.SeriesId));
+    }
+    const days = new Map<string, unknown[]>();
+    for (const e of items) {
+      const day = String(e.PremiereDate).slice(0, 10);
+      if (!days.has(day)) days.set(day, []);
+      days.get(day)!.push({ ...summary(e), premiere: e.IndexNumber === 1 });
+    }
+    return { days: [...days].map(([date, list]) => ({ date, items: list })) };
+  });
+
   on('GET', '/api/search', async (req) => {
     const q = String((req.query as any).q ?? '').trim();
     if (!q) return { movies: [], shows: [], episodes: [], people: [] };

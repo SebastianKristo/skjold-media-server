@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import { get, run, json } from './db.js';
 import { HttpError, newId, now } from './util/misc.js';
+import { avatarUrlFor } from './avatars.js'; // also adds the active/source/display_name/avatar_* columns
 
 export interface Preferences {
   subtitleLanguage: string | null;
@@ -31,6 +32,10 @@ export interface UserRow {
   password_hash: string;
   is_admin: number;
   preferences: string;
+  active?: number | null;
+  source?: string | null;
+  display_name?: string | null;
+  avatar_etag?: string | null;
 }
 
 export interface AuthUser {
@@ -99,6 +104,13 @@ export function publicUser(row: UserRow) {
     isAdmin: !!row.is_admin,
     /** false for accounts created from a Skjold account (Skjold Cloud setup) until a password is chosen */
     hasPassword: hasPassword(row.password_hash),
+    /** name from Skjold (null for local users) – clients show it instead of the username when set */
+    displayName: row.display_name ?? null,
+    /** `/api/users/:id/avatar?v=…` or null */
+    avatarUrl: avatarUrlFor(row),
+    /** 'skjold' = created from a Skjold account (Skjold Cloud) */
+    source: row.source ?? null,
+    active: row.active !== 0,
     preferences: { ...defaultPreferences, ...json<Partial<Preferences>>(row.preferences, {}) },
   };
 }
@@ -108,7 +120,7 @@ const touchCache = new Map<string, number>();
 export function userFromToken(token: string | undefined): AuthUser | null {
   if (!token) return null;
   const row = get<UserRow & { token: string }>(
-    'SELECT u.*, t.token FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token = ?',
+    'SELECT u.*, t.token FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token = ? AND u.active != 0',
     token,
   );
   if (!row) return null;

@@ -391,7 +391,7 @@ export function heartbeat() {
 }
 
 const CLOUD_KEYS: (keyof Settings)[] = ['cloudServerId', 'cloudServerSecret', 'cloudAccount', 'cloudPairedAt', 'cloudLastSyncAt', 'cloudLastError', 'cloudOidcClientId', 'cloudOrigins',
-  'cloudRemote', 'cloudTunnelToken', 'remoteUrlManual'];
+  'cloudRemote', 'cloudTunnelToken', 'remoteUrlManual', 'cloudMembers', 'cloudMembersSyncAt', 'cloudMembersError'];
 
 /** A4 DELETE, then forget the credentials and the Skjold-ID client that pairing filled in. */
 export async function unpair() {

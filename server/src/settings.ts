@@ -43,6 +43,19 @@ export interface Settings {
   cloudRemote: CloudRemote | null;
   cloudTunnelToken: string; // never returned by any GET
   remoteUrlManual: boolean; // the admin set remoteUrl to something other than cloudRemote.url
+  // Members shared with this server in Skjold Cloud (docs/SKJOLD-CLOUD.md F) – last list from hjem
+  cloudMembers: CloudMember[];
+  cloudMembersSyncAt: string;
+  cloudMembersError: string;
+}
+
+export interface CloudMember {
+  sub: string;
+  name: string | null;
+  email: string | null;
+  picture: string | null;
+  role: 'owner' | 'member';
+  addedAt: string | null;
 }
 
 export interface CloudRemote {
@@ -97,11 +110,14 @@ const defaults: Settings = {
   cloudRemote: null,
   cloudTunnelToken: '',
   remoteUrlManual: false,
+  cloudMembers: [],
+  cloudMembersSyncAt: '',
+  cloudMembersError: '',
 };
 
 /** Written only by the server itself (Skjold Cloud pairing) – ignored in PATCH /api/settings. */
 export const INTERNAL_KEYS: (keyof Settings)[] = ['cloudServerId', 'cloudServerSecret', 'cloudAccount', 'cloudPairedAt', 'cloudLastSyncAt', 'cloudLastError', 'cloudOidcClientId', 'cloudOrigins',
-  'cloudRemote', 'cloudTunnelToken', 'remoteUrlManual'];
+  'cloudRemote', 'cloudTunnelToken', 'remoteUrlManual', 'cloudMembers', 'cloudMembersSyncAt', 'cloudMembersError'];
 
 const SECRET_KEYS: (keyof Settings)[] = ['tmdbApiKey', 'openSubtitlesApiKey', 'openSubtitlesPassword', 'skjoldIdClientSecret',
   'jellyfinApiKey', 'jellyfinManagedApiKey', 'jellyfinAdminPassword', 'cloudServerSecret', 'cloudTunnelToken'];
