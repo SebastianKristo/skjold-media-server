@@ -163,7 +163,26 @@ export interface ArrCalendarFields {
   tmdbId?: number | null;
 }
 
+/** One calendar entry: a library item (ItemSummary) or a Sonarr/Radarr item, with the arr fields when known. */
+export interface CalendarEntry extends ArrCalendarFields {
+  id: string;
+  type: 'movie' | 'show' | 'season' | 'episode';
+  title: string;
+  showTitle?: string | null;
+  showId?: string | null;
+  seasonNumber?: number | null;
+  episodeNumber?: number | null;
+  premiereDate?: string | null;
+  posterUrl?: string | null;
+  thumbUrl?: string | null;
+  year?: number | null;
+  overview?: string | null;
+  officialRating?: string | null;
+}
+
 export const arrApi = {
+  calendar: (from: string, to: string, scope: 'mine' | 'all', signal?: AbortSignal) =>
+    request<{ days: { date: string; items: CalendarEntry[] }[] }>('/api/calendar', { query: { from, to, scope: scope === 'mine' ? 'mine' : undefined }, signal }),
   search: (q: string, type: 'movie' | 'show' | 'all', signal?: AbortSignal) =>
     request<{ movies: ArrMovieHit[]; shows: ArrShowHit[]; errors?: { kind: ArrKind; error: string }[] }>('/api/arr/search', { query: { q, type }, signal }),
   show: (tvdbOrTmdb: string | number, signal?: AbortSignal) => request<ArrShowDetail>(`/api/arr/show/${id(String(tvdbOrTmdb))}`, { signal }),

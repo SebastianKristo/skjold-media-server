@@ -487,6 +487,7 @@ Item ids are Jellyfin ids in engine mode. Clients don't change.
 | POST | `/api/engine/test` | `{ url, apiKey? }` → `{ ok, version?, serverName?, error? }` (external Jellyfin) |
 | POST | `/api/engine/migrate` | `{ libraries?: bool, watchState?: bool }` – builtin libraries (same paths) and watch state / favourites → Jellyfin, as a task → `{ taskId }` |
 | GET | `/api/engine/log` | `{ lines: string[] }` – last lines from the managed Jellyfin process |
+| GET | `/api/engine/debug/item/:id` | Diagnostics (engine mode): raw Jellyfin JSON for the item plus its children / seasons / episodes / next up, each with the API key alone and with the user's Jellyfin user, the library-wide seasons/episodes with that `SeriesId`, the user's policy and the library options. No keys or tokens |
 | GET | `/api/plugins/repositories/suggested` | `{ name, url, description }[]` – official repository + Intro Skipper (`https://intro-skipper.org/manifest.json`) |
 | GET | `/api/plugins` | installed: `{ id, name, version, description, status, canUninstall, hasConfiguration, imageUrl }[]` |
 | GET | `/api/plugins/catalog` | `{ guid, name, category, description, overview, imageUrl, installed, versions: { version, targetAbi, repositoryUrl }[] }[]` |

@@ -1,11 +1,14 @@
 import { useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { api } from '../api/endpoints';
 import type { DownloadJob } from '../api/types';
+import { useArr } from '../components/arr/ArrBits';
 import { DownloadJobRow } from '../components/DownloadJobRow';
 import { EmptyState, ErrorState, PageLoader } from '../components/Feedback';
 import { useToast } from '../components/Toast';
 import { formatBytes } from '../utils/format';
 import { errorMessage, useAsync, useDocumentTitle, useInterval } from '../utils/hooks';
+import { ServerQueue } from './ServerQueue';
 
 interface Group {
   key: string;
@@ -13,10 +16,34 @@ interface Group {
   jobs: DownloadJob[];
 }
 
+/** Nedlastinger: «På denne enheten» (offline files) / «På serveren» (Sonarr/Radarr queue, docs/ARR.md §5). */
 export function DownloadsPage() {
+  const arr = useArr();
+  const [params, setParams] = useSearchParams();
+  const tab = arr.any && params.get('tab') === 'server' ? 'server' : 'device';
+  useDocumentTitle('Nedlastinger');
+  return (
+    <div className="page page--padded-top downloads">
+      <header className="page-header">
+        <h1 className="large-title">Nedlastinger</h1>
+      </header>
+      {arr.any && (
+        <div className="segmented dl-tabs" role="tablist" aria-label="Nedlastinger">
+          {(['device', 'server'] as const).map((t) => (
+            <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'is-active' : ''} onClick={() => setParams(t === 'server' ? { tab: 'server' } : {}, { replace: true })} data-nav>
+              {t === 'device' ? 'På denne enheten' : 'På serveren'}
+            </button>
+          ))}
+        </div>
+      )}
+      {tab === 'server' ? <ServerQueue /> : <DeviceDownloads />}
+    </div>
+  );
+}
+
+function DeviceDownloads() {
   const notify = useToast();
   const { data, error, loading, reload, setData } = useAsync(() => api.downloads(), []);
-  useDocumentTitle('Nedlastinger');
 
   const active = data?.some((j) => j.status === 'queued' || j.status === 'processing');
   useInterval(
@@ -60,15 +87,12 @@ export function DownloadsPage() {
   };
 
   return (
-    <div className="page page--padded-top downloads">
-      <header className="page-header">
-        <h1 className="large-title">Nedlastinger</h1>
-        {data && data.length > 0 && (
-          <span className="page-header__count">
-            {data.length} {data.length === 1 ? 'fil' : 'filer'} · {formatBytes(totalSize)} klar
-          </span>
-        )}
-      </header>
+    <>
+      {data && data.length > 0 && (
+        <p className="page-header__count" style={{ margin: '0 0 var(--s4)' }}>
+          {data.length} {data.length === 1 ? 'fil' : 'filer'} · {formatBytes(totalSize)} klar
+        </p>
+      )}
       {loading && !data && <PageLoader />}
       {error && <ErrorState error={error} onRetry={reload} />}
       {data && data.length === 0 && (
@@ -86,6 +110,6 @@ export function DownloadsPage() {
           </ul>
         </section>
       ))}
-    </div>
+    </>
   );
 }

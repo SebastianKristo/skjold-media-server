@@ -136,6 +136,7 @@ struct ProfilePickerView: View {
     @State private var busyId: String?
     @State private var errorMessage: String?
     @State private var showNewProfile = false
+    @State private var loaded = false
     #if os(tvOS)
     @State private var showSettings = false
     @Namespace private var focusNamespace
@@ -171,7 +172,10 @@ struct ProfilePickerView: View {
         }
         .environment(\.colorScheme, .dark)
         .animation(.spring(duration: 0.35), value: pinTarget?.id)
-        .task { await model.loadProfiles() }
+        .task {
+            await model.loadProfiles()
+            loaded = true
+        }
         .sheet(isPresented: $showNewProfile) {
             NewProfileSheet()
                 .environment(model)
@@ -237,10 +241,23 @@ struct ProfilePickerView: View {
                 .foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
 
-            if model.profiles.isEmpty {
-                ProgressView().largeControlSize()
-            } else {
+            if !model.profiles.isEmpty {
                 tiles
+            } else if loaded {
+                // No household profiles (older server, or not a household device): just the signed-in user.
+                Button { model.showProfilePicker = false } label: {
+                    ProfileTileLabel(name: model.user?.displayName ?? "Meg", size: avatarSize, isCurrent: true) {
+                        CurrentProfileAvatar(size: avatarSize)
+                    }
+                }
+                .buttonStyle(ProfileTileButtonStyle(isCurrent: true))
+                .padding(.vertical, 30)
+                Text("Profiler for husstanden er ikke slått på for denne enheten.")
+                    .font(.callout)
+                    .foregroundStyle(OnboardingPalette.secondary)
+                    .multilineTextAlignment(.center)
+            } else {
+                ProgressView().largeControlSize()
             }
 
             VStack(spacing: 8) {

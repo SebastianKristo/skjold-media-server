@@ -78,6 +78,9 @@ jobs:
       - name: Logs
         if: always()
         run: |
+          echo "---- Skjold [engine]-advarsler (f.eks. serier som måtte repareres) ----"
+          docker logs skjold 2>&1 | grep -F '[engine]' || echo 'ingen'
+          echo "---- Skjold-logg ----"
           docker logs skjold 2>&1 | tail -n 200 || true
           docker exec skjold sh -c 'tail -n 150 /config/jellyfin/log/*.log' 2>/dev/null || true
 
