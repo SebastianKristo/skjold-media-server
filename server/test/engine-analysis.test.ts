@@ -132,3 +132,13 @@ test('hardware acceleration without its device is detected (black picture otherw
   assert.equal(hwDeviceMissing({ ...base, hwAccel: 'qsv', vaapiDevice: '/dev/dri/renderD128' }, () => true), null);
   assert.equal(hwDeviceMissing({ ...base, hwAccel: 'nvenc' }, (p) => p !== '/dev/nvidia0'), '/dev/nvidia0');
 });
+
+test('missing media file: a renamed folder next to it is suggested', async () => {
+  const { lookAlike } = await import('../src/engine/jellyfin/missingFile.js');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'skjold-missing-'));
+  fs.mkdirSync(path.join(root, 'Gran Torino (2008)'));
+  fs.mkdirSync(path.join(root, 'Gravity (2013)'));
+  assert.equal(lookAlike(path.join(root, 'Gran Torino (2008) [1080p]')), path.join(root, 'Gran Torino (2008)'));
+  assert.equal(lookAlike(path.join(root, 'Heat (1995)')), null);
+  fs.rmSync(root, { recursive: true, force: true });
+});

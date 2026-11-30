@@ -14,7 +14,8 @@ import { HttpError, notFound } from '../../util/misc.js';
 import { qualityById, DEFAULT_PROFILE, type DeviceProfile, type Quality } from '../../playback/profiles.js';
 import { sendFileRange } from '../../routes/playback.js';
 import { on } from '../router.js';
-import { engineActive } from '../state.js';
+import { engineActive, engineState } from '../state.js';
+import { assertMediaFile } from './missingFile.js';
 import { jf, jfFetch, ticks, seconds } from './client.js';
 import { jfUser, jfUserToken, deviceIdFor } from './users.js';
 import { audioStreams, audioTrack, subtitleTracks, summary, containerOf, type Dto } from './map.js';
@@ -307,6 +308,7 @@ async function playback(req: FastifyRequest, itemId: string) {
   if (info.ErrorCode) throw new HttpError(409, `Jellyfin kan ikke spille av: ${info.ErrorCode}`);
   const ms: Dto = info.MediaSources?.find((m: Dto) => m.Id === ms0.Id) ?? info.MediaSources?.[0];
   if (!ms) throw notFound('Ingen mediefil');
+  if (engineState.managed && (ms.Protocol ?? 'File') === 'File') await assertMediaFile(ms.Path, d.Name ?? 'elementet', req.log);
   sourcePaths.set(ms.Id, { path: ms.Path, container: containerOf(ms.Container) });
 
   const v = ms.MediaStreams?.find((s: Dto) => s.Type === 'Video');
