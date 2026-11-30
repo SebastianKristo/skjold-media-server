@@ -211,7 +211,10 @@ private struct RegularTabs: View {
             }
             .tabViewStyle(.sidebarAdaptable)
             .tabViewSidebarHeader {
+                // The sidebar header is hosted on its own by UIKit (and rebuilt on rotation) – it does not inherit the
+                // environment, so pass the model explicitly (TestFlight crash 30.11.2026: rotating the iPad)
                 SidebarHeader()
+                    .environment(model)
             }
             .skjoldTabBarMinimizesOnScroll()
         } else {
