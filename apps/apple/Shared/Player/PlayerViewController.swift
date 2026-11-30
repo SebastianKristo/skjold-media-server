@@ -49,10 +49,6 @@ final class PlayerPresenter {
 final class SkjoldPlayerViewController: AVPlayerViewController, AVPlayerViewControllerDelegate {
     let controller: PlayerController
     private var subtitleHost: UIHostingController<SubtitleOverlayView>?
-    #if os(tvOS)
-    /// «Neste episode» card top right (Skjold's own; the buttons are the system contextual actions).
-    private var infoHost: UIHostingController<TVPlayerInfoCard>?
-    #endif
     private var isInPictureInPicture = false
     private var restoringFromPictureInPicture = false
 
@@ -122,20 +118,6 @@ final class SkjoldPlayerViewController: AVPlayerViewController, AVPlayerViewCont
         }
         host.didMove(toParent: self)
         subtitleHost = host
-
-        #if os(tvOS)
-        let info = UIHostingController(rootView: TVPlayerInfoCard(controller: controller))
-        info.view.backgroundColor = .clear
-        info.view.isUserInteractionEnabled = false
-        addChild(info)
-        if let overlay = contentOverlayView {
-            info.view.frame = overlay.bounds
-            info.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            overlay.addSubview(info.view)
-        }
-        info.didMove(toParent: self)
-        infoHost = info
-        #endif
     }
 
     // MARK: Contextual actions & menus
@@ -170,11 +152,10 @@ final class SkjoldPlayerViewController: AVPlayerViewController, AVPlayerViewCont
         _ = actions // iOS uses CustomPlayerView instead of this controller
         #endif
 
-        #if os(tvOS)
-        // «Undertekster» and «Innstillinger» (Kvalitet / Undertekster / Lyd / Avspillingsalternativer).
-        transportBarCustomMenuItems = TVPlayerMenuBuilder.menus(for: controller) { [weak self] in self?.refreshControls() }
-        #else
         let menus = PlayerMenuBuilder.menus(for: controller)
+        #if os(tvOS)
+        transportBarCustomMenuItems = menus
+        #else
         if supportsTransportBarMenus {
             setValue(menus, forKey: "transportBarCustomMenuItems")
         }

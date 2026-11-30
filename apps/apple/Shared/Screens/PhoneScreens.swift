@@ -570,9 +570,11 @@ extension View {
     /// Black Skjold background, no navigation bar (the header is part of the content), sheets for the header buttons.
     fileprivate func phoneRoot(sheet: Binding<PhoneSheet?>, showsNavigationBar: Bool = false) -> some View {
         self
-            .background(Theme.background.ignoresSafeArea())
             #if os(iOS)
+            .background { PhoneCanvas() }
             .toolbar(showsNavigationBar ? .visible : .hidden, for: .navigationBar)
+            #else
+            .background(Theme.background.ignoresSafeArea())
             #endif
             .modifier(PhoneSheetHost(sheet: sheet))
     }

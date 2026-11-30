@@ -13,6 +13,9 @@ enum Theme {
     #if os(macOS)
     // Mac (like the web, owner's choice 30.11.2026): lighter charcoal canvas
     static let background = Color.dynamic(light: 0xF2F2EE, dark: 0x1F1F1F)
+    #elseif os(iOS)
+    // iPhone/iPad (owner's choice 30.11.2026): charcoal; the screens use `PhoneCanvas` for the soft gradient
+    static let background = Color.dynamic(light: 0xF2F2EE, dark: 0x111111)
     #else
     static let background = Color.dynamic(light: 0xF2F2EE, dark: 0x0B0B0C)
     #endif
@@ -344,3 +347,27 @@ struct GlassGroup<Content: View>: View {
         #endif
     }
 }
+
+#if os(iOS)
+/// iPhone/iPad canvas (owner's choice 30.11.2026): a soft charcoal light in the top-left corner fading to near-black
+/// towards the right and the bottom. In light mode it is the plain light background.
+struct PhoneCanvas: View {
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        if scheme == .dark {
+            ZStack {
+                Color(red: 0x0A / 255, green: 0x0A / 255, blue: 0x0A / 255)
+                RadialGradient(
+                    colors: [Color(white: 0x2E / 255), Color(white: 0x1A / 255), Color(white: 0x0A / 255).opacity(0)],
+                    center: .topLeading, startRadius: 0, endRadius: 1100
+                )
+                LinearGradient(colors: [.clear, Color.black.opacity(0.35)], startPoint: .center, endPoint: .bottom)
+            }
+            .ignoresSafeArea()
+        } else {
+            Theme.background.ignoresSafeArea()
+        }
+    }
+}
+#endif
