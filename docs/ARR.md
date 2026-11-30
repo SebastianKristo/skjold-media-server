@@ -77,3 +77,16 @@ Når en nedlasting er ferdig, ber Skjold om ny skanning av biblioteket (innebygd
 * **iPhone/iPad:** Kalender-fanen bruker de nye feltene (klokkeslett-pille, PREMIERE, status-prikk); søkearket får
   «Last ned»-treff; serie-detalj viser manglende episoder; Nedlastinger-arket får «På serveren».
 * **Android:** samme.
+
+## 7. Varsle Skjold – webhook fra Sonarr/Radarr (automatisk)
+Skjold legger selv inn en tilkobling «Skjold Media» (type Webhook, POST) i Sonarr/Radarr under Settings › Connect, med
+hendelsene *Import/On Download*, *On Upgrade*, *On Rename*, *On Delete* (serie/film og fil). Hver slik hendelse oppdaterer
+biblioteket (Jellyfin: bibliotekskanning, innebygd: skanning av bibliotekene av riktig type), samlet i én skanning per 20 s –
+Jellyfin merker ikke at filer får nytt navn gjennom Docker/Unraid-mappene, og en gammel sti gir svart bilde ved avspilling.
+
+* `POST /api/arr/webhook/:kind/:secret` – offentlig; `secret` er et tilfeldig token som lagres på serveren. Feil token → 404.
+* Registrering skjer 20 s etter start, når adresse/nøkkel endres og hver 6. time. Sonarr/Radarr sender en «Test» før de lagrer,
+  så Skjold prøver adressene i rekkefølge og bruker den første de når: `SKJOLD_LOCAL_URLS` («Lokal adresse»), Sonarr/Radarr-
+  vertens IP med Skjolds port, oppdagede LAN-adresser, fjernadressen (Skjold Cloud).
+* `GET /api/admin/arr/webhooks` (admin) → `{ sonarr, radarr }` med `{ ok, url (uten token), error, checkedAt, lastEvent }`.
+  `POST /api/admin/arr/webhooks { kind }` kobler til på nytt. Vises som «Varsle Skjold» under Innstillinger › Server › Nedlastere.

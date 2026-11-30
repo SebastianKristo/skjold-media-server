@@ -6,6 +6,7 @@ import { arrConfigured, normalizeArrUrl } from './client.js';
 import { forgetCatalog } from './catalog.js';
 import { forgetArrCalendar } from './calendar.js';
 import { fetchQueue, watcher } from './queue.js';
+import { startArrWebhooks } from './webhook.js';
 
 export { mergeArrCalendar } from './calendar.js';
 
@@ -79,6 +80,8 @@ async function arrHooksPlugin(app: FastifyInstance) {
       watcher.known.clear();
     }
   });
+  // Sonarr/Radarr tell Skjold about imports, renames and deletions (webhook.ts)
+  startArrWebhooks();
   // one look at the queue shortly after start: the watcher keeps polling while something is downloading
   setTimeout(() => {
     if (arrConfigured('sonarr') || arrConfigured('radarr')) void fetchQueue(true).catch(() => undefined);

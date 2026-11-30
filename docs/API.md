@@ -621,6 +621,9 @@ Settings (`GET/PATCH /api/settings`, admin; validated, Norwegian 400s): `sonarrU
 | Method | Path | Auth | |
 |---|---|---|---|
 | POST | `/api/admin/arr/test` | admin | `{ kind: "sonarr"\|"radarr", url, apiKey }` (empty/masked key = the stored one) → `{ ok, version, appName, qualityProfiles: {id,name}[], rootFolders: {path,freeSpace}[], languageProfiles?: {id,name}[] }` or `{ ok: false, error }` |
+| GET | `/api/admin/arr/webhooks` | admin | «Varsle Skjold»: `{ sonarr, radarr }` → `{ ok, url, error, checkedAt, lastEvent: { type, at, title } \| null }` (docs/ARR.md §7) |
+| POST | `/api/admin/arr/webhooks` | admin | `{ kind }` → sett opp / koble til webhooken i Sonarr/Radarr på nytt (samme svar som over for den ene) |
+| POST | `/api/arr/webhook/:kind/:secret` | offentlig (token) | Hendelser fra Sonarr/Radarr (Download, Rename, …Delete) → bibliotekskanning, samlet per 20 s |
 | GET | `/api/arr/search?q=&type=movie\|show\|all` | user (not kids) | `{ movies: ArrMovie[], shows: ArrShow[], errors?: {kind,error}[] }` – 409 when neither is set up |
 | GET | `/api/arr/show/:tvdbId` (or `tmdb:<id>`) | user (not kids) | `ArrShowDetail` – seasons with episodes and per-episode status |
 | GET | `/api/arr/requests?mine=1&status=pending,approved` | user | `ArrRequest[]`; non-admins always get their own |

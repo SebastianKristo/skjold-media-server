@@ -1,6 +1,6 @@
 // Server › Nedlastere: Sonarr and Radarr (docs/ARR.md) and who may request films and series.
 import { useEffect, useState } from 'react';
-import { arrApi, type ArrKind, type ArrTestResult } from '../../api/arr';
+import { arrApi, type ArrKind, type ArrTestResult, type ArrWebhookStatus } from '../../api/arr';
 import type { AdminSettings } from '../../api/admin';
 import { useAuth } from '../../auth/AuthContext';
 import { useToast } from '../../components/Toast';
@@ -128,6 +128,7 @@ function ArrCard({ kind, form, set, configured }: { kind: ArrKind; form: Form; s
           {testing ? 'Tester …' : 'Test tilkobling'}
         </Button>
       </Row>
+      {test?.ok && <WebhookRow kind={kind} name={info.name} />}
       {test?.ok && (
         <>
           <Row label="Kvalitetsprofil" help="Brukes når Skjold legger til nye titler.">
@@ -169,5 +170,51 @@ function ArrCard({ kind, form, set, configured }: { kind: ArrKind; form: Form; s
         </>
       )}
     </Section>
+  );
+}
+
+const EVENT: Record<string, string> = { Download: 'ny fil', Rename: 'nytt navn', MovieFileDelete: 'fil slettet', EpisodeFileDelete: 'fil slettet', MovieDelete: 'film slettet', SeriesDelete: 'serie slettet', ImportComplete: 'import', Test: 'test' };
+
+/** Sonarr/Radarr → Skjold: set up automatically, shown here with a manual reconnect. */
+function WebhookRow({ kind, name }: { kind: ArrKind; name: string }) {
+  const [st, setSt] = useState<ArrWebhookStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    arrApi.webhooks().then((r) => alive && setSt(r[kind])).catch(() => undefined);
+    return () => {
+      alive = false;
+    };
+  }, [kind]);
+  const connect = async () => {
+    setBusy(true);
+    try {
+      setSt(await arrApi.connectWebhook(kind));
+    } catch (e) {
+      setSt({ ok: false, url: null, error: errorMessage(e), checkedAt: null, lastEvent: st?.lastEvent ?? null });
+    } finally {
+      setBusy(false);
+    }
+  };
+  const last = st?.lastEvent ? ` Sist: ${EVENT[st.lastEvent.type] ?? st.lastEvent.type}${st.lastEvent.title ? ` (${st.lastEvent.title})` : ''}, ${new Date(st.lastEvent.at).toLocaleString('nb-NO')}.` : '';
+  return (
+    <Row
+      label="Varsle Skjold"
+      help={
+        st?.error ? (
+          <span className="a-error">{st.error}</span>
+        ) : st?.ok ? (
+          <>
+            <Dot tone="green" /> {name} sier fra om nye filer, nye navn og slettinger – biblioteket oppdateres med en gang.{last}
+          </>
+        ) : (
+          `Skjold kobler seg til ${name} automatisk, så nye filer og filer som får nytt navn alltid kan spilles av.`
+        )
+      }
+    >
+      <Button icon="refresh" disabled={busy} onClick={() => void connect()}>
+        {busy ? 'Kobler til …' : st?.ok ? 'Koble til på nytt' : 'Koble til'}
+      </Button>
+    </Row>
   );
 }

@@ -7,6 +7,7 @@ import { arrConfigured, arrTarget, isArrKind, normalizeArrUrl, testArr, type Arr
 import { arrImage, remoteImage } from '../arr/images.js';
 import { fetchQueue, removeFromQueue } from '../arr/queue.js';
 import { searchArr, showDetail } from '../arr/search.js';
+import { ensureWebhook, registerArrWebhook, webhookStatus } from '../arr/webhook.js';
 import { approveRequest, createRequest, declineRequest, deleteRequest, listRequests } from '../arr/requests.js';
 
 /** Image proxy is public like /api/images (ids are not secrets, the API key stays on the server). */
@@ -20,6 +21,19 @@ const needArr = () => {
 };
 
 export default async function arrRoutes(app: FastifyInstance) {
+  registerArrWebhook(app);
+
+  // «Varsle Skjold» status per Sonarr/Radarr (Nedlastere) and a manual reconnect
+  app.get('/api/admin/arr/webhooks', async (req) => {
+    requireAdmin(req);
+    return { sonarr: webhookStatus('sonarr'), radarr: webhookStatus('radarr') };
+  });
+  app.post<{ Body: { kind?: string } }>('/api/admin/arr/webhooks', async (req) => {
+    requireAdmin(req);
+    const kind = req.body?.kind;
+    if (!isArrKind(kind)) throw badRequest('kind må være sonarr eller radarr');
+    return ensureWebhook(kind);
+  });
   app.post<{ Body: { kind?: string; url?: string; apiKey?: string } }>('/api/admin/arr/test', async (req) => {
     requireAdmin(req);
     const kind = req.body?.kind;

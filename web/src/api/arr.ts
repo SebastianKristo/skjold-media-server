@@ -194,7 +194,18 @@ export const arrApi = {
   queue: () => request<{ items: QueueItem[]; errors: { kind: ArrKind; error: string }[] }>('/api/arr/queue'),
   removeQueued: (kind: ArrKind, qid: number, blocklist = false) => request<{ ok: true }>(`/api/arr/queue/${kind}/${qid}`, { method: 'DELETE', query: { blocklist } }),
   test: (kind: ArrKind, url: string, apiKey: string) => request<ArrTestResult>('/api/admin/arr/test', { method: 'POST', body: { kind, url, apiKey } }),
+  webhooks: () => request<Record<ArrKind, ArrWebhookStatus>>('/api/admin/arr/webhooks'),
+  connectWebhook: (kind: ArrKind) => request<ArrWebhookStatus>('/api/admin/arr/webhooks', { method: 'POST', body: { kind } }),
 };
+
+/** «Varsle Skjold» – the webhook Skjold sets up in Sonarr/Radarr (imports, renames, deletions → library refresh). */
+export interface ArrWebhookStatus {
+  ok: boolean;
+  url: string | null;
+  error: string | null;
+  checkedAt: string | null;
+  lastEvent: { type: string; at: string; title: string | null } | null;
+}
 
 // ---------- profiles ----------
 
