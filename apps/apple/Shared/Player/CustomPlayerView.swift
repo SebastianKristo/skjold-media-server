@@ -161,7 +161,7 @@ struct CustomPlayerView: View {
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
     @State private var scrubTime: Double?
-    @State private var showOptions = false
+    @State private var sheetPage: PlayerSheetPage?
     @Environment(\.horizontalSizeClass) private var sizeClass
     // Double-tap the left / right side to skip 15 s (each extra tap adds 15 s, like YouTube)
     @State private var lastTapSide = 0
@@ -213,8 +213,17 @@ struct CustomPlayerView: View {
             }
 
             skipButton
+
+            // «Undertekster» / «Innstillinger»: black card at the bottom centre
+            if let page = sheetPage {
+                PlayerSheetCard(controller: controller, root: page) { sheetPage = nil }
+                    .environment(controller.model)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .zIndex(10)
+            }
         }
         .background { keyboardShortcuts }
+        .animation(.spring(duration: 0.32), value: sheetPage)
         .preferredColorScheme(.dark)
         .persistentSystemOverlays(.hidden)
         .animation(.easeInOut(duration: 0.22), value: controlsVisible)
@@ -226,14 +235,8 @@ struct CustomPlayerView: View {
         .onChange(of: controller.isPaused) { _, paused in
             if paused { showControls(autoHide: false) } else { scheduleHide() }
         }
-        .sheet(isPresented: $showOptions, onDismiss: scheduleHide) {
-            NavigationStack {
-                PlayerOptionsView(controller: controller) { showOptions = false }
-            }
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-            .environment(controller.model)
-            .tint(Theme.accent)
+        .onChange(of: sheetPage) { _, page in
+            if page == nil { scheduleHide() } else { hideTask?.cancel() }
         }
     }
 
@@ -319,8 +322,8 @@ struct CustomPlayerView: View {
         VStack(spacing: 14) {
             HStack(spacing: 30) {
                 Spacer()
-                iconButton("captions.bubble", label: "Undertekster og lyd") { showOptions = true }
-                iconButton("gearshape.fill", label: "Innstillinger") { showOptions = true }
+                iconButton("captions.bubble", label: "Undertekster") { sheetPage = .subtitles }
+                iconButton("gearshape.fill", label: "Innstillinger") { sheetPage = .settings }
             }
             TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                 timeline
@@ -434,7 +437,7 @@ struct CustomPlayerView: View {
             Button("Tilbake 1 minutt") { skip(-60) }.keyboardShortcut(.leftArrow, modifiers: .shift)
             Button("Frem 1 minutt") { skip(60) }.keyboardShortcut(.rightArrow, modifiers: .shift)
             Button("Lukk") { onClose() }.keyboardShortcut(.escape, modifiers: [])
-            Button("Undertekster") { showOptions = true }.keyboardShortcut("c", modifiers: [])
+            Button("Undertekster") { sheetPage = .subtitles }.keyboardShortcut("c", modifiers: [])
         }
         .opacity(0)
         .frame(width: 0, height: 0)
@@ -537,7 +540,7 @@ struct CustomPlayerView: View {
         hideTask?.cancel()
         hideTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, !controller.isPaused, !showOptions, scrubTime == nil, !controller.isExternalPlaybackActive else { return }
+            guard !Task.isCancelled, !controller.isPaused, sheetPage == nil, scrubTime == nil, !controller.isExternalPlaybackActive else { return }
             controlsVisible = false
         }
     }
