@@ -16,6 +16,9 @@ enum LaunchTiming {
     static let glide = 0.42
     static let bloomDelay = 0.18
     static let bloom = 0.8
+    /// Navnet SKJOLD under logoen: start og varighet
+    static let nameStart = 0.56
+    static let name = 0.52
     static let sweepStart = 0.74
     static let sweep = 0.45
     static let holdEnd = 1.44
@@ -87,6 +90,18 @@ struct LaunchSplash: View {
                         LaunchRenderer.draw(in: context, size: size, t: t, logoHeight: logoHeight, reduceMotion: reduceMotion)
                     }
                     .scaleEffect(reduceMotion ? 1 : 1 + 0.05 * LaunchEasing.out(e))
+                    // Navnet under logoen (eierens valg 30.11.2026, som på web og Android): SKJOLD i Sora SemiBold,
+                    // glir opp og tones inn når viften er på plass. Logoen står fortsatt midt i bildet.
+                    let fontSize = logoHeight * 0.24
+                    let n = reduceMotion ? 1 : LaunchEasing.out((t - LaunchTiming.nameStart) / LaunchTiming.name)
+                    Text(verbatim: "SKJOLD")
+                        .font(.custom("Sora-SemiBold", size: fontSize))
+                        .tracking(fontSize * 0.22)
+                        .padding(.leading, fontSize * 0.22) // tracking legger luft etter siste bokstav: hold ordet midtstilt
+                        .foregroundStyle(Color(red: 0xF2 / 255, green: 0xF2 / 255, blue: 0xEE / 255))
+                        .opacity(n)
+                        .offset(y: logoHeight * 0.4167 + logoHeight * 0.2 + fontSize / 2 + (1 - n) * 10)
+                        .scaleEffect(reduceMotion ? 1 : 1 + 0.03 * LaunchEasing.out(e))
                 }
                 .frame(width: geo.size.width, height: geo.size.height)
             }

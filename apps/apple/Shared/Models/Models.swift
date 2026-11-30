@@ -342,8 +342,6 @@ struct VideoInfo: Codable, Hashable, Sendable {
     var profile: String?
     var hdr: HDRFormat
     var bitDepth: Int
-    /// Bildefrekvens (23,976, 25, 50 …) – Apple TV bytter skjermmodus til den. nil på eldre servere.
-    var fps: Double?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -353,7 +351,6 @@ struct VideoInfo: Codable, Hashable, Sendable {
         profile = c.optional(.profile)
         hdr = c.value(.hdr, .sdr)
         bitDepth = c.value(.bitDepth, 8)
-        fps = c.optional(.fps)
     }
 }
 

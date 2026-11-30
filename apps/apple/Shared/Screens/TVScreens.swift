@@ -562,52 +562,6 @@ struct TVRowModel: Identifiable {
     let items: [ItemSummary]
 
     func key(_ item: ItemSummary) -> String { id + "|" + item.id }
-
-    /// Bildet kortet viser (samme adresse og bredde som `TVThumbCard` / `TVPosterCard`).
-    @MainActor
-    func artworkURL(for item: ItemSummary, api: APIClient) -> URL? {
-        switch style {
-        case .thumb: api.imageURL(item.landscapeImagePath, width: ImageWidth.thumb)
-        case .poster: api.imageURL(item.posterUrl ?? item.thumbUrl, width: ImageWidth.poster)
-        }
-    }
-}
-
-/// Forhåndslasting for radene på Apple TV: kortene rett utenfor skjermen og bakgrunnene til naboene til kortet i fokus
-/// varmes, så bildet er der i første bilde når fokus flyttes (Apple TV flytter fokus raskere enn nettet svarer).
-@MainActor
-enum TVArtworkLookahead {
-    /// Litt mer enn én skjermbredde med plakater.
-    static let cardsAhead = 8
-    /// Bakgrunner på hver side av kortet i fokus (store bilder – få av dem).
-    static let backdropsAround = 2
-
-    /// Etter lasting: de første kortene i de øverste radene og bakgrunnene til de første kortene i første rad.
-    static func warm(rows: [TVRowModel], api: APIClient) {
-        var urls: [URL] = []
-        for row in rows.prefix(3) {
-            urls += row.items.prefix(cardsAhead).compactMap { row.artworkURL(for: $0, api: api) }
-        }
-        if let first = rows.first {
-            urls += first.items.prefix(backdropsAround + 1).compactMap { backdropURL($0, api: api) }
-        }
-        ImagePipeline.shared.prefetch(urls)
-    }
-
-    /// Fokus flyttet til `index` i `row`: kortene videre bortover og bakgrunnene til naboene.
-    static func warm(around index: Int, in row: TVRowModel, api: APIClient) {
-        let items = row.items
-        guard items.indices.contains(index) else { return }
-        let ahead = items[(index + 1)..<min(items.count, index + 1 + cardsAhead)]
-        var urls = ahead.compactMap { row.artworkURL(for: $0, api: api) }
-        let lower = max(0, index - backdropsAround), upper = min(items.count - 1, index + backdropsAround)
-        urls += items[lower...upper].compactMap { backdropURL($0, api: api) }
-        ImagePipeline.shared.prefetch(urls)
-    }
-
-    static func backdropURL(_ item: ItemSummary, api: APIClient) -> URL? {
-        api.imageURL(item.backdropUrl ?? item.thumbUrl, width: ImageWidth.backdrop)
-    }
 }
 
 /// Title + horizontal row of cards; reports focus through `focus` (keys «row|item»).
