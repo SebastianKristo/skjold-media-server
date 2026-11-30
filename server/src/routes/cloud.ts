@@ -1,7 +1,7 @@
 // Skjold Cloud: pairing with Skjold-hjem (admin + first-run setup), heartbeat, unpairing, remote access via a Skjold
 // domain, and B3 token exchange for the apps. See docs/API.md «Skjold Cloud» and docs/SKJOLD-CLOUD.md.
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import { requireAdmin } from '../auth.js';
+import { VIA_SKJOLD, requireAdmin } from '../auth.js';
 import { HttpError } from '../util/misc.js';
 import { checkLimit, rateLimit, requestOrigin } from '../passwordless/core.js';
 import { NOT_LINKED_MESSAGE, skjoldIdEnabled, uniqueUsername } from '../passwordless/skjoldId.js';
@@ -94,6 +94,6 @@ export default async function cloudRoutes(app: FastifyInstance) {
       userId = userForClaims(claims, uniqueUsername);
     }
     if (!userId) return reply.code(403).send({ error: 'not_linked', message: NOT_LINKED_MESSAGE });
-    return authResponse(userId, req.body?.deviceName, req.body?.deviceType);
+    return authResponse(userId, req.body?.deviceName, req.body?.deviceType, VIA_SKJOLD);
   });
 }

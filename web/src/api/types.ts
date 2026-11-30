@@ -55,6 +55,9 @@ export interface User {
   avatarUrl?: string | null;
   /** 'skjold' = created from a Skjold account (Skjold Cloud) */
   source?: string | null;
+  /** true when this session came from «Logg inn med Skjold» / Skjold Cloud – the web shows the Skjold ring.
+   * Only on the signed-in user (`/api/me`, `AuthResponse.user`). */
+  skjoldSession?: boolean;
   active?: boolean;
   /** Household profile fields (docs/PROFILES.md) */
   avatar?: { kind: 'emoji'; value: string; bg: string } | null;

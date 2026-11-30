@@ -185,6 +185,9 @@ aside.info .path { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; co
 .nextcard { position: absolute; z-index: 5; display: grid; grid-template-columns: 9em 1fr; gap: .9em; padding: .7em; border-radius: 16px; align-items: center; width: 25em; max-width: 80%; animation: pop .25s ease; }
 .nextcard .art { position: relative; aspect-ratio: 16/9; border-radius: 9px; overflow: hidden; }
 .ring { width: 2.6em; height: 2.6em; }
+/* Skjold-ringen rundt profilbildet (bare når økten er fra «Logg inn med Skjold») */
+.sring { display: inline-grid; border-radius: 50%; padding: 3.5px; background: conic-gradient(from -36deg, transparent 0deg 3.5deg, #f0c46a 3.5deg 68.5deg, transparent 68.5deg 72deg, transparent 72deg 75.5deg, #e0705a 75.5deg 140.5deg, transparent 140.5deg 144deg, transparent 144deg 147.5deg, #b04a9a 147.5deg 212.5deg, transparent 212.5deg 216deg, transparent 216deg 219.5deg, #7a8cff 219.5deg 284.5deg, transparent 284.5deg 288deg, transparent 288deg 291.5deg, #5fb3a1 291.5deg 356.5deg, transparent 356.5deg 360deg); }
+.sring > .avatar { width: calc(2em - 7px); height: calc(2em - 7px); box-shadow: 0 0 0 1.5px var(--a-bg, #0b0b0c); }
 .subline { position: absolute; left: 50%; transform: translateX(-50%); text-align: center; font-weight: 600; text-shadow: 0 0 6px #000, 0 2px 4px #000; white-space: pre-line; line-height: 1.3; z-index: 4; width: 88%; }
 .trackpanel { position: absolute; z-index: 6; border-radius: 16px; padding: .8em; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .8em; border: .5px solid var(--a-line); background: rgba(28,28,32,.9); }
 .trackpanel h5 { margin: 0 0 .4em; font-size: .75em; letter-spacing: .06em; text-transform: uppercase; color: var(--a-muted); }
@@ -764,7 +767,7 @@ const DEVICES = {
   web: { label: 'Web', icon: 'globe', frame: 'window web', w: 1280, h: 800, nav: 'webshell', fs: 15, gut: 40, os: 'web',
     tech: ['React 18', 'Vite', 'hls.js', 'TypeScript'], path: 'web/', title: 'Webapp',
     status: 'Bygget og testet i nettleser mot serveren. Admin, Skjold Cloud og casting er nye.',
-    points: ['Plex Web-oppsett i Skjold-merkevare: toppfelt med bredt søk, enkelt sidepanel, rader med piler', 'Fortsett å se som plakater med gull fremdriftslinje, hjørnemerker og hover-verktøy', 'Detaljsider med artwork-farget bakgrunn, «Fortsett», «Gi vurdering» og «Fortsett avspilling»-dialog', 'Innstillinger samlet i Plex-stil: Konto · Skjold Web · Server · Status – samme oppsett på hver side, lagre-linje bare ved endringer', '«Sett opp med Skjold»: QR/kode → Skjold Cloud fyller inn innlogging, fjerntilgang og brukere', 'Chromecast fra Chrome/Edge og AirPlay fra Safari'] },
+    points: ['Plex Web-oppsett i Skjold-merkevare: toppfelt med bredt søk, enkelt sidepanel, rader med piler', 'Fortsett å se som plakater med gull fremdriftslinje, hjørnemerker og hover-verktøy', 'Detaljsider med artwork-farget bakgrunn, «Fortsett», «Gi vurdering» og «Fortsett avspilling»-dialog', 'Innstillinger samlet i Plex-stil: Konto · Skjold Web · Server · Status – samme oppsett på hver side, lagre-linje bare ved endringer', '«Sett opp med Skjold»: QR/kode → Skjold Cloud fyller inn innlogging, fjerntilgang og brukere', 'Chromecast fra Chrome/Edge og AirPlay fra Safari', 'Skjold-ringen rundt profilbildet når du er logget inn med Skjold-kontoen'] },
   iphone: { label: 'iPhone', icon: 'phone', frame: 'phone ios', w: 393, h: 852, nav: 'bottom', fs: 14, gut: 16, os: 'ios',
     tech: ['SwiftUI', 'AVKit', 'iOS 17+', 'Liquid Glass (iOS 26)'], path: 'apps/apple/', title: 'iPhone',
     status: 'Bygges i GitHub Actions med Xcode 26 (iOS, tvOS og macOS). Nytt iPhone-oppsett: Plex-struktur med Silo-stil.',
@@ -847,7 +850,7 @@ function navFor(d) {
     return `<div class="wtop"><span style="color:rgba(255,255,255,.85)">${ic('more', 'style="transform:rotate(90deg)"')}</span><div class="wm2">${brandMark(20)}<b>SKJOLD</b></div>
       <span class="arrows">${ic('back')}</span>
       <button class="wsearch" data-nav="search">${ic('search')}<span>Søk</span><kbd>Ctrl K</kbd></button>
-      <div class="right">${ic('minimize')}<span class="dv"></span>${ic('activity')}<button data-go="admin" aria-label="Administrer server" style="color:inherit">${ic('wrench')}</button>${ic('cast')}<span class="avw"><span class="avatar">S</span><span class="badge">3</span>${ic('chev')}</span></div></div>
+      <div class="right">${ic('minimize')}<span class="dv"></span>${ic('activity')}<button data-go="admin" aria-label="Administrer server" style="color:inherit">${ic('wrench')}</button>${ic('cast')}<span class="avw"><span class="sring" title="Logget inn med Skjold"><span class="avatar">S</span></span><span class="badge">3</span>${ic('chev')}</span></div></div>
       <div class="wside">${wb('home', 'Hjem', 'home')}${wb('movies', 'Filmer', 'film')}${wb('shows', 'Serier', 'tv')}${wb('downloads', 'Nedlastinger', 'down')}${wb('webcal', 'Kalender', 'cal')}${wb('request', 'Søk og last ned', 'down')}
         <button data-act="noop" style="margin-top:10px">${ic('more')}<span>Mer</span><span style="margin-left:auto">${ic('back', 'style="transform:scaleX(-1)"')}</span></button></div>`;
   }

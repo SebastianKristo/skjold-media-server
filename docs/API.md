@@ -382,7 +382,7 @@ revoked again. Cancel (back button) → `skjold://auth?error=cancelled`. Allowed
 paths (or absolute URLs on the request origin / `remoteUrl`). The web's own Skjold-ID return page is `/auth/callback?code=…&next=/`.
 
 ### Tables (created at startup by `server/src/passwordless/core.ts`)
-`device_logins`, `exchange_codes` (sha256 of the code), `passkeys`, `webauthn_challenges`, `oidc_states`, `skjold_id_links`.
+`device_logins`, `exchange_codes` (sha256 of the code, `via`), `passkeys`, `webauthn_challenges`, `oidc_states`, `skjold_id_links`.
 
 ## Skjold Cloud (kobling, fjerntilgang, brukere)
 
@@ -455,6 +455,19 @@ and on Skjold sign-ins.
 `User` (`/api/me`, `AuthResponse.user`, `/api/users`) also has `hasPassword`, `displayName` (from Skjold, else null),
 `avatarUrl` (`/api/users/:id/avatar?v=<etag>` or null), `source` (`"skjold"` or null) and `active`. `GET /api/users` (admin) adds
 `skjoldLinked: boolean` («Skjold» badge). Disabled users can't sign in (`403`) and their tokens stop working.
+
+### Skjold session (the Skjold ring)
+The signed-in user (`/api/me`, `PATCH /api/me/preferences`, `AuthResponse.user`) also has `skjoldSession: boolean` –
+`true` only when this token was issued through the Skjold account: «Logg inn med Skjold» (OIDC callback → exchange code →
+`/api/auth/exchange`), `/api/auth/skjold/token-exchange` (B3) or setup with Skjold Cloud. Password, passkey, code/QR and
+profile switching give `false`. Stored as `tokens.via` (`'skjold'` or null); one-time exchange codes keep it in
+`exchange_codes.via`, and `POST /api/auth/exchange/new` hands the current session's value on to the app. Clients show the
+Skjold ring around the profile picture when it is `true`. In user lists (`/api/users`) the ring is shown for users with
+`source: "skjold"` or `skjoldLinked: true`.
+
+Ring: five arcs `#f0c46a`, `#e0705a`, `#b04a9a`, `#7a8cff`, `#5fb3a1`, 72° each with 7° gaps, the first centred at the top.
+Thickness `max(2, round(px/18))`, then a gap of `max(1.5, round(px/28))` in the background colour before the picture
+(web: `web/src/components/SkjoldRing.tsx`, a `conic-gradient` on a wrapper with padding = thickness + gap).
 
 | Method | Path | Auth | |
 |---|---|---|---|

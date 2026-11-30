@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import type { FastifyRequest } from 'fastify';
 import * as oidc from 'openid-client';
 import { get, run } from '../db.js';
-import { createUser } from '../auth.js';
+import { VIA_SKJOLD, createUser } from '../auth.js';
 import { getSettings } from '../settings.js';
 import { HttpError, now } from '../util/misc.js';
 import { createExchangeCode, publicBase, requestOrigin, validateRedirect, withParams, originOf } from './core.js';
@@ -292,7 +292,7 @@ export async function handleCallback(req: FastifyRequest): Promise<string> {
       sub,
     );
     afterSkjoldLogin(userId, { ...claims, picture });
-    return back({ code: createExchangeCode(userId).code });
+    return back({ code: createExchangeCode(userId, VIA_SKJOLD).code });
   } catch (e) {
     req.log.warn({ err: e }, 'Skjold-ID callback failed');
     const own = ownError(e);

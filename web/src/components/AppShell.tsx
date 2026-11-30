@@ -173,7 +173,7 @@ function TopBar({
             trigger={
               <>
                 <span className="topbar__avatar" onClick={() => markNewItemsSeen()}>
-                  <UserAvatar user={user} />
+                  <UserAvatar user={user} bg="var(--topbar-bg, var(--bg, #0b0b0c))" />
                   {newCount > 0 && (
                     <span className="topbar__badge" aria-label={`${newCount} nye titler`}>
                       {newCount > 99 ? '99+' : newCount}

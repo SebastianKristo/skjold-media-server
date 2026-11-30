@@ -47,7 +47,12 @@ export interface AuthUser {
   maxRating?: string | null;
   preferences: Preferences;
   token: string;
+  /** true when this token came from «Logg inn med Skjold» / Skjold Cloud (tokens.via = 'skjold') */
+  skjoldSession: boolean;
 }
+
+/** tokens.via / exchange_codes.via for sign-ins with the Skjold account. */
+export const VIA_SKJOLD = 'skjold';
 
 const SCRYPT = { N: 16384, r: 8, p: 1 };
 
@@ -86,14 +91,16 @@ export function createUser(username: string, password: string, isAdmin: boolean)
   return id;
 }
 
-export function issueToken(userId: string, deviceName?: string, deviceType?: string) {
+/** `via` = how the user signed in ('skjold' for the Skjold account, else null). */
+export function issueToken(userId: string, deviceName?: string, deviceType?: string, via?: string | null) {
   const token = crypto.randomBytes(32).toString('base64url');
   run(
-    'INSERT INTO tokens (token, user_id, device_name, device_type, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?)',
+    'INSERT INTO tokens (token, user_id, device_name, device_type, via, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
     token,
     userId,
     deviceName ?? null,
     deviceType ?? null,
+    via ?? null,
     now(),
     now(),
   );
@@ -120,12 +127,17 @@ export function publicUser(row: UserRow) {
   };
 }
 
+/** publicUser() for the signed-in user, with `skjoldSession` (the web shows the Skjold ring when true). */
+export function selfUser(row: UserRow, skjoldSession: boolean) {
+  return { ...publicUser(row), skjoldSession };
+}
+
 const touchCache = new Map<string, number>();
 
 export function userFromToken(token: string | undefined): AuthUser | null {
   if (!token) return null;
-  const row = get<UserRow & { token: string }>(
-    'SELECT u.*, t.token FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token = ? AND u.active != 0',
+  const row = get<UserRow & { token: string; via: string | null }>(
+    'SELECT u.*, t.token, t.via FROM tokens t JOIN users u ON u.id = t.user_id WHERE t.token = ? AND u.active != 0',
     token,
   );
   if (!row) return null;
@@ -134,7 +146,7 @@ export function userFromToken(token: string | undefined): AuthUser | null {
     touchCache.set(token, Date.now());
     run('UPDATE tokens SET last_seen_at = ? WHERE token = ?', now(), token);
   }
-  return { ...publicUser(row), token };
+  return { ...publicUser(row), token, skjoldSession: row.via === VIA_SKJOLD };
 }
 
 export function tokenFromRequest(req: FastifyRequest): string | undefined {

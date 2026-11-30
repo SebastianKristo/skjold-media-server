@@ -166,7 +166,9 @@ test('setup with Skjold: QR + code, approval creates the admin from the Skjold a
   assert.equal(done.body.user.username, 'sebastian');
   assert.equal(done.body.user.isAdmin, true);
   assert.equal(done.body.user.hasPassword, false);
+  assert.equal(done.body.user.skjoldSession, true, 'setup with Skjold is a Skjold session (ring)');
   adminToken = done.body.token;
+  assert.equal((await req('GET', '/api/me')).body.skjoldSession, true);
   const again = await req('GET', `/api/setup/cloud/${start.body.pairingId}`, undefined, null);
   assert.equal(again.body.status, 'approved');
   assert.equal(again.body.token, undefined, 'token is delivered once');
@@ -435,6 +437,32 @@ test('token exchange (B3): ok / wrong aud / old iat / bad signature / not linked
   assert.equal(created.body.user.username, 'kari');
   assert.equal(created.body.user.isAdmin, false);
   settings.updateSettings({ skjoldIdAutoCreateUsers: false });
+});
+
+test('skjoldSession (Skjold ring): only tokens from a Skjold sign-in, kept through exchange codes', async () => {
+  const ok = await req('POST', '/api/auth/skjold/token-exchange', { id_token: hjem.sign({ sub: 'usr_sebastian' }), deviceType: 'ios' }, null);
+  assert.equal(ok.status, 200, ok.raw);
+  assert.equal(ok.body.user.skjoldSession, true);
+  const me = await req('GET', '/api/me', undefined, ok.body.token);
+  assert.equal(me.body.skjoldSession, true);
+  assert.equal((await req('PATCH', '/api/me/preferences', { autoPlayNext: true }, ok.body.token)).body.skjoldSession, true);
+
+  // browser → app («Fortsett som …») keeps the kind of session
+  const code = await req('POST', '/api/auth/exchange/new', {}, ok.body.token);
+  const viaCode = await req('POST', '/api/auth/exchange', { code: code.body.code, deviceType: 'ios' }, null);
+  assert.equal(viaCode.status, 200, viaCode.raw);
+  assert.equal(viaCode.body.user.skjoldSession, true);
+
+  // password sign-in → no ring, also not for codes minted from it
+  const pw = await req('POST', '/api/auth/login', { username: 'sebastian', password: 'hemmelig1' }, null);
+  assert.equal(pw.status, 200, pw.raw);
+  assert.equal(pw.body.user.skjoldSession, false);
+  assert.equal((await req('GET', '/api/me', undefined, pw.body.token)).body.skjoldSession, false);
+  const code2 = await req('POST', '/api/auth/exchange/new', {}, pw.body.token);
+  const viaCode2 = await req('POST', '/api/auth/exchange', { code: code2.body.code }, null);
+  assert.equal(viaCode2.body.user.skjoldSession, false);
+  const row = db.get<{ via: string | null }>('SELECT via FROM tokens WHERE token = ?', pw.body.token);
+  assert.equal(row?.via, null);
 });
 
 test('owner profile from the pairing account; member sync is skipped silently while hjem has no /members (404)', async () => {

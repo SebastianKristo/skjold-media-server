@@ -79,7 +79,7 @@ test('device flow: unknown poll token and limit of active codes per IP', () => {
 test('exchange codes are single use', () => {
   const { code } = core.createExchangeCode(userId);
   assert.ok(code.length >= 30);
-  assert.equal(core.consumeExchangeCode(code), userId);
+  assert.deepEqual(core.consumeExchangeCode(code), { userId, via: null });
   assert.equal(core.consumeExchangeCode(code), null);
   assert.equal(core.consumeExchangeCode('garbage'), null);
   assert.equal(core.consumeExchangeCode(undefined), null);
@@ -87,11 +87,22 @@ test('exchange codes are single use', () => {
 
 test('exchange codes expire after 60 s', () => {
   const t0 = Date.now();
-  const a = core.createExchangeCode(userId, t0);
-  assert.equal(core.consumeExchangeCode(a.code, t0 + 59_000), userId);
-  const b = core.createExchangeCode(userId, t0);
+  const a = core.createExchangeCode(userId, null, t0);
+  assert.equal(core.consumeExchangeCode(a.code, t0 + 59_000)?.userId, userId);
+  const b = core.createExchangeCode(userId, null, t0);
   assert.equal(core.consumeExchangeCode(b.code, t0 + core.EXCHANGE_TTL_MS + 1), null);
   assert.equal(core.consumeExchangeCode(b.code, t0), null); // expired attempt still burns it
+});
+
+test('exchange codes carry how the user signed in (via) on to the token', async () => {
+  const auth = await import('../src/auth.js');
+  const { code } = core.createExchangeCode(userId, auth.VIA_SKJOLD);
+  const hit = core.consumeExchangeCode(code);
+  assert.deepEqual(hit, { userId, via: 'skjold' });
+  const skjold = auth.userFromToken(auth.issueToken(userId, 'Mac', 'web', hit!.via));
+  assert.equal(skjold?.skjoldSession, true);
+  const plain = auth.userFromToken(auth.issueToken(userId, 'Mac', 'web'));
+  assert.equal(plain?.skjoldSession, false);
 });
 
 test('redirect validation', () => {

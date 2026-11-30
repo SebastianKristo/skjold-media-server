@@ -10,6 +10,7 @@ import { AVATAR_BG, AVATAR_EMOJI, MAX_RATINGS, profilesApi, type Profile, type P
 import { passkeyError, pwless, type Passkey } from '../../api/passwordless';
 import { useAuth } from '../../auth/AuthContext';
 import { useProfiles } from '../../components/ProfilePicker';
+import { SkjoldRing } from '../../components/SkjoldRing';
 import { useToast } from '../../components/Toast';
 import { formatRelative } from '../../utils/format';
 import { errorMessage } from '../../utils/hooks';
@@ -18,7 +19,16 @@ import {
 } from './ui';
 
 /* ───────────────────────────── shared: profile face + avatar picker */
-export function Face({ name, avatar, src, size = 40 }: { name: string; avatar?: ProfileAvatar | null; src?: string | null; size?: number }) {
+/** Round face; `ring` puts the Skjold ring around it (own Skjold session, or a user linked to a Skjold account). */
+export function Face({ ring, ringTitle, ...p }: { name: string; avatar?: ProfileAvatar | null; src?: string | null; size?: number; ring?: boolean; ringTitle?: string }) {
+  return (
+    <SkjoldRing on={ring} size={p.size ?? 40} bg="var(--a-surface, var(--bg, #0b0b0c))" title={ringTitle}>
+      <FaceInner {...p} />
+    </SkjoldRing>
+  );
+}
+
+function FaceInner({ name, avatar, src, size = 40 }: { name: string; avatar?: ProfileAvatar | null; src?: string | null; size?: number }) {
   const [broken, setBroken] = useState<string | null>(null);
   const url = mediaUrl(src);
   const style = { width: size, height: size, fontSize: size * 0.48 };
@@ -111,7 +121,7 @@ export function AccountPage() {
     <Page title="Konto" description="Navnet og bildet ditt, passordet og koblingen til Skjold-kontoen.">
       <Section title="Profil">
         <Row label="Profilbilde" help="Vises i menyen, i «Hvem ser på?» og for administratoren.">
-          <Face name={baseName} avatar={user.avatar} src={user.avatarUrl} size={44} />
+          <Face name={baseName} avatar={user.avatar} src={user.avatarUrl} size={44} ring={user.skjoldSession} ringTitle="Logget inn med Skjold" />
           <Button size="sm" icon="camera" disabled={busy} onClick={() => file.current?.click()}>
             Last opp bilde
           </Button>
@@ -565,6 +575,8 @@ interface UserRow {
   hasPin?: boolean;
   inHousehold?: boolean;
   active?: boolean;
+  skjoldLinked?: boolean;
+  source?: string | null;
 }
 
 export function ProfilesPage() {
@@ -596,7 +608,7 @@ function AdminProfiles() {
         <Section title="Profiler" aside={`${u.data.length}`}>
           {u.data.map((x) => (
             <div key={x.id} className="arow arow--media">
-              <Face name={x.displayName || x.username} avatar={x.avatar} src={x.avatarUrl} size={40} />
+              <Face name={x.displayName || x.username} avatar={x.avatar} src={x.avatarUrl} size={40} ring={x.skjoldLinked || x.source === 'skjold'} ringTitle="Koblet til en Skjold-konto" />
               <div className="arow__text">
                 <div className="arow__label">
                   {x.displayName || x.username} {x.id === me?.id && <span className="a-faint">(deg)</span>}
@@ -739,7 +751,7 @@ function MyProfile() {
     <Page title="Profiler" description="Profilen din i «Hvem ser på?» og de andre i husstanden.">
       <Section title="Din profil">
         <div className="arow arow--media">
-          <Face name={user.displayName || user.username} avatar={user.avatar} src={user.avatarUrl} size={40} />
+          <Face name={user.displayName || user.username} avatar={user.avatar} src={user.avatarUrl} size={40} ring={user.skjoldSession} ringTitle="Logget inn med Skjold" />
           <div className="arow__text">
             <div className="arow__label">{user.displayName || user.username}</div>
             <div className="arow__help">Bilde og navn endres under Konto.</div>

@@ -3,7 +3,7 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import QRCode from 'qrcode';
 import { get } from '../db.js';
-import { issueToken, publicUser, requireAdmin, type UserRow } from '../auth.js';
+import { VIA_SKJOLD, issueToken, requireAdmin, selfUser, type UserRow } from '../auth.js';
 import { HttpError } from '../util/misc.js';
 import {
   approveDeviceLogin,
@@ -32,12 +32,13 @@ export function authFlags() {
   return { passkeys: true, deviceLogin: true, skjoldId: { ...skjoldIdFlags(), appClientId: APP_CLIENT_ID }, cloud: { paired: cloudPaired() } };
 }
 
-export function authResponse(userId: string, deviceName?: unknown, deviceType?: unknown) {
+/** `via` = 'skjold' when the user signed in with the Skjold account (stored on the token, see tokens.via). */
+export function authResponse(userId: string, deviceName?: unknown, deviceType?: unknown, via?: string | null) {
   const row = get<UserRow>('SELECT * FROM users WHERE id = ?', userId);
   if (!row) throw new HttpError(401, 'Brukeren finnes ikke lenger');
   if (row.active === 0) throw new HttpError(403, 'Brukeren er deaktivert – spør administratoren av serveren');
   const clip = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim().slice(0, 80) : undefined);
-  return { token: issueToken(row.id, clip(deviceName), clip(deviceType)), user: publicUser(row) };
+  return { token: issueToken(row.id, clip(deviceName), clip(deviceType), via), user: selfUser(row, via === VIA_SKJOLD) };
 }
 
 const noStore = (reply: FastifyReply) => reply.header('Cache-Control', 'no-store');
@@ -149,16 +150,17 @@ export default async function passwordlessRoutes(app: FastifyInstance) {
   app.post<{ Body: { code: string; deviceName?: string; deviceType?: string } }>('/api/auth/exchange', async (req) => {
     const key = `exchange:${req.ip}`;
     checkLimit(key, 20);
-    const userId = consumeExchangeCode(req.body?.code);
-    if (!userId) {
+    const hit = consumeExchangeCode(req.body?.code);
+    if (!hit) {
       rateLimit(key, 1e9, 5 * 60_000);
       throw new HttpError(401, 'Koden er ugyldig eller utløpt');
     }
-    return authResponse(userId, req.body?.deviceName, req.body?.deviceType);
+    return authResponse(hit.userId, req.body?.deviceName, req.body?.deviceType, hit.via);
   });
   /** Mint a one-time code for the signed-in user (browser flow → app, «Fortsett som …»). */
   app.post('/api/auth/exchange/new', async (req) => {
     rateLimit(`exchange-new:${req.user.id}`, 30, 10 * 60_000);
-    return createExchangeCode(req.user.id);
+    // The app gets the same kind of session as the browser (Skjold ring only for a Skjold sign-in).
+    return createExchangeCode(req.user.id, req.user.skjoldSession ? VIA_SKJOLD : null);
   });
 }

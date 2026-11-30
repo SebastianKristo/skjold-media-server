@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { get, run, json } from '../db.js';
-import { createUser, hasPassword, issueToken, publicUser, verifyPassword, defaultPreferences, type UserRow } from '../auth.js';
+import { createUser, hasPassword, issueToken, publicUser, selfUser, verifyPassword, defaultPreferences, type UserRow } from '../auth.js';
 import { getSettings, updateSettings } from '../settings.js';
 import { config } from '../config.js';
 import { HttpError } from '../util/misc.js';
@@ -47,7 +47,7 @@ export default async function authRoutes(app: FastifyInstance) {
     const id = createUser(username, password, true);
     updateSettings({ ...(serverName ? { serverName } : {}), ...(tmdbApiKey ? { tmdbApiKey } : {}) });
     const token = issueToken(id, 'Oppsett', 'web');
-    return { token, user: publicUser(get<UserRow>('SELECT * FROM users WHERE id = ?', id)!) };
+    return { token, user: selfUser(get<UserRow>('SELECT * FROM users WHERE id = ?', id)!, false) };
   });
 
   app.post<{ Body: { username: string; password: string; deviceName?: string; deviceType?: string } }>('/api/auth/login', async (req) => {
@@ -62,7 +62,7 @@ export default async function authRoutes(app: FastifyInstance) {
       throw new HttpError(401, 'Feil brukernavn eller passord');
     }
     attempts.delete(key);
-    return { token: issueToken(row.id, deviceName, deviceType), user: publicUser(row) };
+    return { token: issueToken(row.id, deviceName, deviceType), user: selfUser(row, false) };
   });
 
   app.post('/api/auth/logout', async (req) => {
@@ -70,7 +70,7 @@ export default async function authRoutes(app: FastifyInstance) {
     return { ok: true };
   });
 
-  app.get('/api/me', async (req) => publicUser(get<UserRow>('SELECT * FROM users WHERE id = ?', req.user.id)!));
+  app.get('/api/me', async (req) => selfUser(get<UserRow>('SELECT * FROM users WHERE id = ?', req.user.id)!, req.user.skjoldSession));
 
   app.patch<{ Body: Record<string, unknown> }>('/api/me/preferences', async (req) => {
     const row = get<UserRow>('SELECT * FROM users WHERE id = ?', req.user.id)!;
@@ -78,7 +78,7 @@ export default async function authRoutes(app: FastifyInstance) {
     const next: any = { ...current };
     for (const [k, v] of Object.entries(req.body ?? {})) if (k in defaultPreferences) next[k] = v;
     run('UPDATE users SET preferences = ? WHERE id = ?', JSON.stringify(next), req.user.id);
-    return publicUser(get<UserRow>('SELECT * FROM users WHERE id = ?', req.user.id)!);
+    return selfUser(get<UserRow>('SELECT * FROM users WHERE id = ?', req.user.id)!, req.user.skjoldSession);
   });
 
   app.post<{ Body: { currentPassword: string; newPassword: string } }>('/api/me/password', async (req) => {

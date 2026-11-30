@@ -21,6 +21,7 @@ interface AdminUserRow {
   avatarUrl?: string | null;
   avatar?: ProfileAvatar | null;
   skjoldLinked?: boolean;
+  source?: string | null;
   createdAt?: string;
   lastSeenAt?: string | null;
   isKid?: boolean;
@@ -52,7 +53,7 @@ export function UsersPage() {
         <Section title="Brukere" description="Administratorer kan endre innstillinger, biblioteker og brukere." aside={`${u.data.length}`}>
           {u.data.map((x) => (
             <div key={x.id} className="arow arow--media">
-              <Face name={x.displayName || x.username} avatar={x.avatar} src={x.avatarUrl} size={40} />
+              <Face name={x.displayName || x.username} avatar={x.avatar} src={x.avatarUrl} size={40} ring={x.skjoldLinked || x.source === 'skjold'} ringTitle="Koblet til en Skjold-konto" />
               <div className="arow__text">
                 <div className="arow__label">
                   {x.displayName || x.username} {x.id === me?.id && <span className="a-faint">(deg)</span>}

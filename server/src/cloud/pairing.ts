@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import os from 'node:os';
 import QRCode from 'qrcode';
 import { get, run } from '../db.js';
-import { NO_PASSWORD, createUser, issueToken, publicUser, type UserRow } from '../auth.js';
+import { NO_PASSWORD, VIA_SKJOLD, createUser, issueToken, selfUser, type UserRow } from '../auth.js';
 import { config } from '../config.js';
 import { getSettings, onSettingsChange, resetSettings, updateSettings, type CloudAccount, type CloudRemote, type Settings } from '../settings.js';
 import { HttpError, now } from '../util/misc.js';
@@ -124,7 +124,7 @@ interface Pairing {
   status: PairingState;
   message?: string;
   account?: CloudAccount;
-  auth?: { token: string; user: ReturnType<typeof publicUser> };
+  auth?: { token: string; user: ReturnType<typeof selfUser> };
   delivered: boolean;
   netErrors: number;
   timer?: ReturnType<typeof setTimeout>;
@@ -315,7 +315,7 @@ async function complete(p: Pairing, d: any) {
   void members.syncMembers();
   if (p.mode === 'setup' && userId) {
     const row = get<UserRow>('SELECT * FROM users WHERE id = ?', userId)!;
-    p.auth = { token: issueToken(userId, 'Oppsett', 'web'), user: publicUser(row) };
+    p.auth = { token: issueToken(userId, 'Oppsett', 'web', VIA_SKJOLD), user: selfUser(row, true) };
   }
   finish(p, 'approved');
   for (const x of pairings.values()) if (x !== p && x.mode === p.mode && x.status === 'pending') finish(x, 'expired', 'En annen kode ble godkjent');

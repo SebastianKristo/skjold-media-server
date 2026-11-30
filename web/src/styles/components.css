@@ -1038,3 +1038,10 @@ select.input option {
 .glass-card.list > .group__title {
   padding: var(--s3) var(--s4) var(--s1);
 }
+
+/* Skjold-ringen (components/SkjoldRing.tsx): bildet fyller det indre feltet uansett egen størrelse. */
+.skjold-ring__inner > * {
+  width: 100% !important;
+  height: 100% !important;
+  box-shadow: none;
+}

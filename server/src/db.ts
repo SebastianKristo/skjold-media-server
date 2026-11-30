@@ -97,6 +97,8 @@ const migrations: string[] = [
     file_key TEXT, size INTEGER, error TEXT, created_at TEXT NOT NULL
   );
   `,
+  // 2: how a token was issued. 'skjold' = «Logg inn med Skjold» or Skjold Cloud (the web shows the Skjold ring).
+  `ALTER TABLE tokens ADD COLUMN via TEXT;`,
 ];
 
 db.exec('CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)');

@@ -1,9 +1,21 @@
 // Round avatar: the user's profile picture (from Skjold Cloud / login, or uploaded) or the first letter.
+// With the Skjold ring around it when the session is from «Logg inn med Skjold» (User.skjoldSession).
 import { useState } from 'react';
 import { mediaUrl } from '../api/client';
 import type { User } from '../api/types';
+import { SkjoldRing } from './SkjoldRing';
 
-export function UserAvatar({ user, small }: { user: Pick<User, 'username' | 'displayName' | 'avatarUrl' | 'avatar'> | null | undefined; small?: boolean }) {
+type AvatarUser = Pick<User, 'username' | 'displayName' | 'avatarUrl' | 'avatar' | 'skjoldSession'>;
+
+export function UserAvatar({ user, small, bg }: { user: AvatarUser | null | undefined; small?: boolean; bg?: string }) {
+  return (
+    <SkjoldRing on={user?.skjoldSession} size={small ? 28 : 32} bg={bg} title="Logget inn med Skjold">
+      <AvatarFace user={user} small={small} />
+    </SkjoldRing>
+  );
+}
+
+function AvatarFace({ user, small }: { user: AvatarUser | null | undefined; small?: boolean }) {
   const [broken, setBroken] = useState<string | null>(null);
   const src = mediaUrl(user?.avatarUrl);
   const cls = `avatar-circle ${small ? 'avatar-circle--sm' : ''}`;
