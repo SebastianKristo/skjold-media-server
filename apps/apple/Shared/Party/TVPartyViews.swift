@@ -291,13 +291,13 @@ private struct TVPartyStart: View {
                         Button { type(key) } label: {
                             Text(key).font(.plexMono(30, medium: true)).frame(width: 56, height: 66)
                         }
-                        .buttonStyle(TVKeyStyle())
+                        .buttonStyle(TVPartyKeyStyle())
                         .focused($focus, equals: "key-\(key)")
                     }
                     Button { if !code.isEmpty { code.removeLast(); joinError = nil } } label: {
                         Image(systemName: "delete.left").font(.system(size: 28, weight: .semibold)).frame(width: 90, height: 66)
                     }
-                    .buttonStyle(TVKeyStyle())
+                    .buttonStyle(TVPartyKeyStyle())
                     .accessibilityLabel("Slett")
                 }
                 .padding(.vertical, 20)
@@ -399,7 +399,7 @@ private struct TVPartyStart: View {
 }
 
 /// Tast i kodetastaturet: glass i ro, hvit i fokus.
-private struct TVKeyStyle: ButtonStyle {
+private struct TVPartyKeyStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         StyleBody(configuration: configuration)
     }

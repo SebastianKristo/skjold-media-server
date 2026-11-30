@@ -78,6 +78,9 @@ struct SiloPosterCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 ArtworkView(url: model.api.imageURL(item.posterUrl, width: ImageWidth.poster), aspectRatio: 2.0 / 3.0,
                             cornerRadius: PhoneMetrics.posterRadius, placeholderSymbol: item.type == .movie ? "film" : "tv")
+                    // Fixed height in rows: otherwise a card with a two-line title got less height from the row and its
+                    // poster shrank (TestFlight 30.11.2026 – «to forskjellige størrelser»)
+                    .frame(width: width, height: width.map { $0 * 1.5 })
                     .overlay(alignment: .topLeading) {
                         QualityPills(badges: item.badges, leading: leadingPill).padding(8)
                     }
@@ -98,7 +101,7 @@ struct SiloPosterCard: View {
                     Text(item.cardTitle)
                         .font(.sora(16, .semibold, relativeTo: .headline))
                         .foregroundStyle(.primary)
-                        .lineLimit(2)
+                        .lineLimit(2, reservesSpace: width != nil)
                         .multilineTextAlignment(.leading)
                     if let line = subtitle ?? defaultSubtitle {
                         Text(line)
@@ -109,6 +112,7 @@ struct SiloPosterCard: View {
                 }
             }
             .frame(width: width, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: width != nil)
             .contentShape(Rectangle())
         }
         .skjoldCardPress()
@@ -382,9 +386,10 @@ struct PillPicker<Option: Hashable>: View {
                     Text(title(option))
                         .font(.system(size: 15, weight: .semibold))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.75)
                         .foregroundStyle(isOn ? Color.black : Color.white.opacity(0.85))
-                        .padding(.horizontal, 15)
+                        // 12 pt: three labels plus the library button fit a 375 pt iPhone without «Bla gjen…»
+                        .padding(.horizontal, 12)
                         .frame(height: 38)
                         .background {
                             if isOn {
@@ -424,7 +429,9 @@ struct FloatingSegmentBar<Option: Hashable, Leading: View>: View {
             PillPicker(options: options, selection: $selection, title: title)
         }
         .padding(5)
-        .skjoldGlass(in: Capsule(), interactive: true)
+        // Not interactive glass: on iOS 26 the interactive effect on the whole capsule took the taps, so the
+        // «Anbefalt / Bla gjennom / Kategorier» buttons inside never switched (TestFlight 30.11.2026)
+        .skjoldGlass(in: Capsule())
         .frame(maxWidth: .infinity)
         .padding(.horizontal, PhoneMetrics.gutter)
         .padding(.bottom, 6)
@@ -1359,13 +1366,22 @@ struct CalendarView: View {
 
     private func weekCard(_ proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            PhoneHeader(sheet: $sheet) {
+            // Not PhoneHeader: that adds the page gutter on top of the card's own padding (title got cut off)
+            HStack(alignment: .center, spacing: 8) {
                 Text(monthTitle)
-                    .font(.sora(22, .semibold, relativeTo: .title2))
+                    .font(.sora(21, .semibold, relativeTo: .title2))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.75)
+                    .layoutPriority(1)
+                Spacer(minLength: 4)
+                if !PhoneMetrics.regular {
+                    PhoneHeaderActions(sheet: $sheet)
+                }
             }
-            HStack(spacing: 4) {
+            .padding(.horizontal, 8)
+            .padding(.top, PhoneMetrics.regular ? 8 : 2)
+            // Fits a 375 pt wide iPhone: 2 × 30 arrows + 7 × 36 days + spacing (was 380 pt and ran off the right edge)
+            HStack(spacing: 2) {
                 arrow("chevron.left", label: "Forrige uke") { shiftWeek(-1) }
                 ForEach(weekDates, id: \.self) { date in
                     dayButton(date, proxy: proxy)
@@ -1382,9 +1398,9 @@ struct CalendarView: View {
     private func arrow(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
+                .frame(width: 30, height: 30)
                 .background(Circle().fill(Color.white.opacity(0.1)))
         }
         .buttonStyle(.plain)
@@ -1406,7 +1422,7 @@ struct CalendarView: View {
                 Text("\(Self.calendar.component(.day, from: date))")
                     .font(.sora(18, .semibold, relativeTo: .headline))
                     .foregroundStyle(isSelected ? Color.black : Color.white)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 36, height: 38)
                     .background {
                         if isSelected { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white) }
                     }
