@@ -34,6 +34,8 @@ export const logStream = {
         let msg = String(o.msg ?? '');
         if (o.err?.message) msg = `${msg} ${o.err.message}`.trim();
         else if (o.item || o.method) msg = `${msg} ${JSON.stringify({ item: o.item, method: o.method, reason: o.reason })}`;
+        // Playback failures in Jellyfin carry the end of its ffmpeg log – show it under the line in Logger og varsler
+        if (Array.isArray(o.ffmpeg) && o.ffmpeg.length) msg = `${msg}\nffmpeg (${o.ffmpegLog ?? 'Jellyfin'}):\n${o.ffmpeg.join('\n')}`;
         pushLog(PINO[o.level as number] ?? 'info', msg, 'http', o.time ? new Date(o.time).toISOString() : undefined);
       } catch {
         pushLog('info', line, 'http');

@@ -207,7 +207,26 @@ function EngineLogDrawer({ onClose }: { onClose: () => void }) {
   const l = usePoll(() => engineApi.log(), 3000);
   return (
     <Drawer title="Jellyfin-logg" onClose={onClose} wide>
-      {l.error && !l.data ? <ErrorBox error={l.error} onRetry={l.reload} /> : !l.data ? <Loading /> : <pre className="a-pre">{l.data.lines.join('\n') || 'Ingen linjer ennå.'}</pre>}
+      {l.error && !l.data ? (
+        <ErrorBox error={l.error} onRetry={l.reload} />
+      ) : !l.data ? (
+        <Loading />
+      ) : (
+        <>
+          {l.data.ffmpeg && (
+            <>
+              <h3 style={{ margin: '0 0 6px' }}>Siste ffmpeg-logg</h3>
+              <p className="a-faint" style={{ margin: '0 0 8px' }}>
+                {l.data.ffmpeg.file} · {new Date(l.data.ffmpeg.modified).toLocaleString('nb-NO')}
+              </p>
+              {l.data.ffmpeg.errors.length > 0 && <pre className="a-pre" style={{ color: 'var(--a-red, #ff6b6b)' }}>{l.data.ffmpeg.errors.join('\n')}</pre>}
+              <pre className="a-pre">{l.data.ffmpeg.lines.join('\n')}</pre>
+              <h3 style={{ margin: '16px 0 6px' }}>Jellyfin</h3>
+            </>
+          )}
+          <pre className="a-pre">{l.data.lines.join('\n') || 'Ingen linjer ennå.'}</pre>
+        </>
+      )}
     </Drawer>
   );
 }

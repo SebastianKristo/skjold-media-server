@@ -20,6 +20,7 @@ import { jfUser, jfUserToken, deviceIdFor } from './users.js';
 import { audioStreams, audioTrack, subtitleTracks, summary, containerOf, type Dto } from './map.js';
 import { getDto, playableDto, nextEpisodeOf, segmentsFor, forgetItem, itemById } from './items.js';
 import { engineVtt } from './subtitles.js';
+import { latestFfmpegLog } from './ffmpegLog.js';
 import { castRequest, castDevice, castResponse, CAST_KEEPALIVE_MS } from '../../playback/cast.js';
 
 interface PlaySession {
@@ -48,6 +49,9 @@ interface PlaySession {
   segmentChain: Promise<void>;
   /** Last progress report said paused – a paused player makes no requests for a long time. */
   paused?: boolean;
+  /** A failed playlist/segment request was written to the server log (once per session). */
+  reportedError?: boolean;
+  created: number;
 }
 
 /** Media segment of a Jellyfin HLS stream (hls1/main/12.mp4, …/-1.mp4 is the fMP4 init segment). */
@@ -341,6 +345,7 @@ async function playback(req: FastifyRequest, itemId: string) {
     allowIds: new Set([d.Id, ms.Id].map((x) => x.toLowerCase())),
     keepAliveMs: cast.target ? CAST_KEEPALIVE_MS : undefined,
     segmentChain: Promise.resolve(),
+    created: Date.now(),
   });
   const [segments, next] = await Promise.all([segmentsFor(d.Id), nextEpisodeOf(userId, d).catch(() => null)]);
   req.log.info({ item: d.Name, method, reasons }, 'playback (jellyfin)');
@@ -494,6 +499,16 @@ export function registerPlayback(app: FastifyInstance) {
       return reply.code(499).send();
     }
     if (!res.ok && res.status !== 206) {
+      if (!s.reportedError && res.status !== 404) {
+        // Jellyfin answers a failed transcode with a bare 500 – put the reason from its ffmpeg log in Skjold's log
+        s.reportedError = true;
+        const body = (await res.text().catch(() => '')).slice(0, 300);
+        const ff = latestFfmpegLog(40, s.created - 5_000);
+        req.log.error(
+          { item: s.title, method: s.method, reasons: s.reasons, jellyfin: res.status, request: rest.replace(/\?.*$/, ''), body: body || undefined, ffmpegLog: ff?.file, ffmpeg: ff?.errors.length ? ff.errors : ff?.lines.slice(-8) },
+          `Avspilling feilet i Jellyfin (${res.status}) for «${s.title}»${ff?.errors.length ? `: ${ff.errors[ff.errors.length - 1]}` : ''}`,
+        );
+      } else await res.body?.cancel().catch(() => undefined);
       reply.code(res.status === 404 ? 404 : 502);
       return { error: `Jellyfin: ${res.status}` };
     }

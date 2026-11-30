@@ -52,6 +52,17 @@ export function systemConfigPatch(s: Settings): Dto {
   };
 }
 
+/** The device the chosen hardware acceleration needs, when it is missing here (null when fine or not checkable). */
+export function hwDeviceMissing(s: Settings, exists: (p: string) => boolean = fs.existsSync): string | null {
+  if (s.hwAccel === 'vaapi' || s.hwAccel === 'qsv') {
+    const dev = s.vaapiDevice || '/dev/dri/renderD128';
+    return exists(dev) ? null : dev;
+  }
+  if (s.hwAccel === 'nvenc') return exists('/dev/nvidia0') ? null : '/dev/nvidia0';
+  if (s.hwAccel === 'videotoolbox') return process.platform === 'darwin' ? null : 'VideoToolbox (bare macOS)';
+  return null;
+}
+
 /** Encoding options derived from the settings (pure – tested). */
 export function encodingPatch(s: Settings, managed: boolean): Dto {
   const x = x264For(s.transcodeQuality);
@@ -132,6 +143,14 @@ async function syncNow(): Promise<SyncResult> {
 
   await step('System/Configuration/encoding', async () => {
     const patch = encodingPatch(s, engineState.managed);
+    // Bundled Jellyfin: hardware acceleration without the device in the container makes every transcode fail at once
+    // (players only show a black picture). Fall back to software and say why instead.
+    const device = hwDeviceMissing(s);
+    if (engineState.managed && device) {
+      patch.HardwareAccelerationType = 'none';
+      patch.EnableHardwareEncoding = false;
+      recordAlert('warning', 'ffmpeg', `Maskinvareakselerasjon (${s.hwAccel}) er slått av i Jellyfin: fant ikke ${device} i containeren. Legg til enheten i Docker/Unraid (Intel/AMD GPU: /dev/dri) eller velg «Ingen» under Transkoding.`);
+    }
     if (patch.TranscodingTempPath) {
       try {
         fs.mkdirSync(patch.TranscodingTempPath, { recursive: true });

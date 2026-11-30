@@ -6,6 +6,7 @@
  * installEngine() must be called on the root Fastify instance before the route plugins are registered so the
  * interception hook (router.ts) applies to them.
  */
+import { latestFfmpegLog } from './jellyfin/ffmpegLog.js';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { requireAdmin } from '../auth.js';
 import { all, get } from '../db.js';
@@ -276,7 +277,7 @@ export async function installEngine(app: FastifyInstance) {
 
     r.get('/api/engine/log', async (req) => {
       requireAdmin(req);
-      return { lines: managed.log.slice(-200) };
+      return { lines: managed.log.slice(-200), ffmpeg: latestFfmpegLog(150) };
     });
   });
 

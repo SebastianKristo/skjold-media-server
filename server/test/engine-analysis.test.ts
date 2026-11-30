@@ -13,7 +13,7 @@ const { detectEpisodes } = await import('../src/segments/detect.js');
 const { POINT } = await import('../src/segments/fingerprint.js');
 const { segmentsFor } = await import('../src/engine/jellyfin/items.js');
 const { stripKeys, trickplayFor } = await import('../src/engine/jellyfin/playback.js');
-const { encodingPatch } = await import('../src/engine/jellyfin/settingsSync.js');
+const { encodingPatch, hwDeviceMissing } = await import('../src/engine/jellyfin/settingsSync.js');
 const { setTarget } = await import('../src/engine/jellyfin/client.js');
 const { run } = await import('../src/db.js');
 const { getSettings } = await import('../src/settings.js');
@@ -123,4 +123,12 @@ test('trickplay info: Jellyfin tile layout, sheet URL names the source that has 
   // Another version without sheets of its own: fall back to the item's sheets – and their URL
   assert.equal(trickplayFor(d, 'b'.repeat(32))!.sheetUrl, `/api/trickplay/${'a'.repeat(32)}/320/{index}.jpg`);
   assert.equal(trickplayFor({ Id: 'c'.repeat(32) }, 'c'.repeat(32)), null);
+});
+
+test('hardware acceleration without its device is detected (black picture otherwise)', () => {
+  const base = getSettings();
+  assert.equal(hwDeviceMissing({ ...base, hwAccel: 'none' }, () => false), null);
+  assert.equal(hwDeviceMissing({ ...base, hwAccel: 'vaapi', vaapiDevice: '/dev/dri/renderD128' }, () => false), '/dev/dri/renderD128');
+  assert.equal(hwDeviceMissing({ ...base, hwAccel: 'qsv', vaapiDevice: '/dev/dri/renderD128' }, () => true), null);
+  assert.equal(hwDeviceMissing({ ...base, hwAccel: 'nvenc' }, (p) => p !== '/dev/nvidia0'), '/dev/nvidia0');
 });

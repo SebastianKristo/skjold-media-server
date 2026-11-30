@@ -77,7 +77,7 @@ export const engineApi = {
   restart: () => request<EngineStatus>('/api/engine/restart', { method: 'POST' }),
   migrate: (body: { libraries?: boolean; watchState?: boolean } = {}) =>
     request<{ taskId: string }>('/api/engine/migrate', { method: 'POST', body }),
-  log: () => request<{ lines: string[] }>('/api/engine/log'),
+  log: () => request<{ lines: string[]; ffmpeg: { file: string; modified: string; lines: string[]; errors: string[] } | null }>('/api/engine/log'),
 
   plugins: () => request<InstalledPlugin[]>('/api/plugins'),
   catalog: () => request<CatalogPlugin[]>('/api/plugins/catalog'),
