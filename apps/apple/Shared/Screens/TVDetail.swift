@@ -351,7 +351,7 @@ struct TVDetailView: View {
 
     @ViewBuilder
     private func castSection(_ d: ItemDetail) -> some View {
-        TVCastRow(credits: d.cast + d.crew)
+        TVCastRow(detail: d)
     }
 
     // MARK: Loading & actions
@@ -400,12 +400,14 @@ struct TVDetailView: View {
 
 // MARK: - Skuespillere
 
-/// «Skuespillere og team»: round portraits that open the person page.
+/// «Skuespillere og team»: round portraits that open the person page – regi, skapt av og manus first, a line marked
+/// SKUESPILLERE, then the cast.
 struct TVCastRow: View {
-    let credits: [Credit]
+    let detail: ItemDetail
 
     var body: some View {
-        if !credits.isEmpty {
+        let groups = detail.creditGroups
+        if !groups.crew.isEmpty || !groups.cast.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Skuespillere og team")
                     .font(.sora(31, .semibold))
@@ -414,10 +416,11 @@ struct TVCastRow: View {
                     .accessibilityAddTraits(.isHeader)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: 40) {
-                        ForEach(credits) { credit in
-                            PersonCircle(personId: credit.personId, name: credit.name, detail: credit.displayRole,
-                                         profileUrl: credit.profileUrl, size: 160)
+                        ForEach(groups.crew) { person($0) }
+                        if !groups.crew.isEmpty && !groups.cast.isEmpty {
+                            CreditDivider(height: 160)
                         }
+                        ForEach(groups.cast) { person($0) }
                     }
                     .tvGutter()
                     .padding(.vertical, 26)
@@ -426,6 +429,11 @@ struct TVCastRow: View {
             }
             .focusSection()
         }
+    }
+
+    private func person(_ credit: Credit) -> some View {
+        PersonCircle(personId: credit.personId, name: credit.name, detail: credit.displayRole,
+                     profileUrl: credit.profileUrl, size: 160)
     }
 }
 
@@ -475,7 +483,7 @@ struct TVShowPage: View {
                         if model.canRequestDownloads, let tvdbId = showDetail.externalIds?.tvdb {
                             TVMissingEpisodesSection(tvdbId: tvdbId, seasonNumber: selectedSeason?.seasonNumber)
                         }
-                        TVCastRow(credits: detail.cast + detail.crew)
+                        TVCastRow(detail: detail)
                         if !similar.isEmpty {
                             TVShelfRow(row: TVRowModel(id: "similar", title: "Mer som dette", items: similar), focus: $cardFocus,
                                        namespace: focusNamespace)

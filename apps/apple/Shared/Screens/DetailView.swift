@@ -170,8 +170,9 @@ struct DetailView: View {
                     seasonsRow(d)
                 }
 
-                let credits = d.cast + d.crew
-                Shelf("Rolleliste og stab", items: credits) { credit in
+                // Regi, skapt av og manus først, så skuespillerne (CreditShelf)
+                let credits = d.creditGroups
+                CreditShelf("Skuespillere og team", crew: credits.crew, cast: credits.cast, portrait: layout.castSize) { credit in
                     PersonCircle(personId: credit.personId, name: credit.name, detail: credit.displayRole,
                                  profileUrl: credit.profileUrl, size: layout.castSize)
                 }

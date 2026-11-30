@@ -314,3 +314,30 @@ extension Array where Element: Hashable {
         return filter { seen.insert($0).inserted }
     }
 }
+
+// MARK: - Skuespillere og team
+
+extension Credit {
+    /// Order behind the camera: regi (0), skapt av (1), manus (2); nil for other crew jobs.
+    var crewRank: Int? {
+        let r = role.lowercased()
+        if r.contains("direct") || r.contains("regi") { return 0 }
+        if r.contains("creator") || r.contains("skaper") || r.contains("skapt") { return 1 }
+        if ["writ", "screenplay", "manus", "novel", "story"].contains(where: { r.contains($0) }) { return 2 }
+        return nil
+    }
+}
+
+extension ItemDetail {
+    /// «Skuespillere og team» split in two (owner's choice 30.11.2026): the people behind the camera first – regi,
+    /// skapt av, manus, once per person – then the cast (regulars before guest stars, as the server sends them).
+    var creditGroups: (crew: [Credit], cast: [Credit]) {
+        var seen = Set<String>()
+        let crew = self.crew
+            .compactMap { c in c.crewRank.map { (c, $0) } }
+            .sorted { $0.1 < $1.1 }
+            .map { $0.0 }
+            .filter { seen.insert($0.personId).inserted }
+        return (crew, Array(cast.prefix(40)))
+    }
+}

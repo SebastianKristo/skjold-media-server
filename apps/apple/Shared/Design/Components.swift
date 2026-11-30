@@ -323,6 +323,74 @@ struct Shelf<Items: RandomAccessCollection, Card: View>: View where Items.Elemen
     }
 }
 
+/// «Skuespillere og team»: the people behind the camera first, a thin line marked SKUESPILLERE, then the cast – one
+/// horizontal row like the other shelves.
+struct CreditShelf<Card: View>: View {
+    let title: String
+    let crew: [Credit]
+    let cast: [Credit]
+    /// Height of the portrait the divider lines up with.
+    let portrait: CGFloat
+    let card: (Credit) -> Card
+
+    @Environment(\.layout) private var layout
+
+    init(_ title: String, crew: [Credit], cast: [Credit], portrait: CGFloat, @ViewBuilder card: @escaping (Credit) -> Card) {
+        self.title = title
+        self.crew = crew
+        self.cast = cast
+        self.portrait = portrait
+        self.card = card
+    }
+
+    var body: some View {
+        if !crew.isEmpty || !cast.isEmpty {
+            VStack(alignment: .leading, spacing: 12) {
+                SectionTitle(title: title)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: layout.cardSpacing) {
+                        ForEach(crew) { card($0) }
+                        if !crew.isEmpty && !cast.isEmpty {
+                            CreditDivider(height: portrait)
+                        }
+                        ForEach(cast) { card($0) }
+                    }
+                    .padding(.horizontal, layout.gutter)
+                    #if os(tvOS)
+                    .padding(.vertical, 24)
+                    #endif
+                }
+                .scrollClipDisabled()
+                #if os(tvOS)
+                .focusSection()
+                #endif
+            }
+        }
+    }
+}
+
+/// Thin vertical line with «SKUESPILLERE» written upwards next to it, between the crew and the cast.
+struct CreditDivider: View {
+    let height: CGFloat
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Rectangle()
+                .fill(Theme.separator)
+                .frame(width: 1, height: height)
+            Text(verbatim: "SKUESPILLERE")
+                .font(.plexMono(height > 120 ? 15 : 10, medium: true))
+                .tracking(2)
+                .foregroundStyle(.secondary)
+                .fixedSize()
+                .rotationEffect(.degrees(-90))
+                .frame(width: height > 120 ? 18 : 12, height: height)
+        }
+        .padding(.horizontal, 4)
+        .accessibilityHidden(true)
+    }
+}
+
 // MARK: - States
 
 struct ErrorStateView: View {
