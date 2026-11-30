@@ -56,9 +56,10 @@ struct DetailView: View {
         }
         .background(pageBackground)
         .environment(\.colorScheme, .dark)
-        .navigationTitle(detail?.title ?? "")
+        .navigationTitle(pad ? "" : (detail?.title ?? ""))
         .inlineNavigationTitle()
         #if os(iOS)
+        .toolbar(pad ? .hidden : .automatic, for: .tabBar)
         .toolbar {
             if pad, CastManager.shared.isSupported {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -251,7 +252,7 @@ struct DetailView: View {
     private func titleView(_ d: ItemDetail) -> some View {
         if let logo = d.logoUrl {
             RemoteImage(url: model.api.imageURL(logo, width: ImageWidth.logo), contentMode: .fit, placeholderSymbol: nil)
-                .frame(maxWidth: compact ? 260 : (pad ? 620 : 460), maxHeight: compact ? 110 : (pad ? 230 : 190), alignment: .bottomLeading)
+                .frame(maxWidth: compact ? 260 : (pad ? 480 : 460), maxHeight: compact ? 110 : (pad ? 150 : 190), alignment: .bottomLeading)
                 .accessibilityLabel(d.showTitle ?? d.title)
         } else {
             Text(d.type == .episode || d.type == .season ? (d.showTitle ?? d.title) : d.title)
@@ -284,7 +285,7 @@ struct DetailView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Text(label)
-                            .font(.system(size: compact ? 24 : 30, weight: .bold))
+                            .font(.system(size: compact ? 24 : (pad ? 24 : 30), weight: pad ? .semibold : .bold))
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
                         if d.type != .show || seasons.count > 1 {
@@ -340,7 +341,7 @@ struct DetailView: View {
                 MetaPill(text: badge)
             }
         }
-        .font(.body.weight(.medium))
+        .font(pad ? .callout.weight(.medium) : .body.weight(.medium))
         .foregroundStyle(.white.opacity(0.9))
     }
 
@@ -431,7 +432,7 @@ struct DetailView: View {
             }
         } else {
             HStack(alignment: .top, spacing: pad ? 18 : 26) {
-                playColumn(d).frame(width: pad ? 380 : 300)
+                playColumn(d).frame(width: pad ? 340 : 300)
                 actionIcons(d)
             }
         }
@@ -469,9 +470,9 @@ struct DetailView: View {
                     .minimumScaleFactor(0.8)
             }
             .padding(.horizontal, 18)
-            .font(.title3.weight(.semibold))
+            .font(pad ? .headline : .title3.weight(.semibold))
             .foregroundStyle(.black)
-            .frame(maxWidth: .infinity, minHeight: 54)
+            .frame(maxWidth: .infinity, minHeight: pad ? 44 : 54)
             .background(Capsule().fill(Color.white))
             .contentShape(Capsule())
         }
@@ -529,17 +530,17 @@ struct DetailView: View {
     private func labeledIcon(_ symbol: String, label: String) -> some View {
         VStack(spacing: 8) {
             Image(systemName: symbol)
-                .font(.system(size: 21, weight: .medium))
+                .font(.system(size: pad ? 19 : 21, weight: .medium))
                 .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(.white)
-                .frame(width: 52, height: 52)
+                .frame(width: pad ? 46 : 52, height: pad ? 46 : 52)
                 .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.10), interactive: true)
             Text(label)
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.white.opacity(0.7))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
-                .frame(width: compact ? 70 : 92)
+                .frame(width: compact ? 70 : (pad ? 82 : 92))
         }
         .frame(maxWidth: compact ? .infinity : nil)
         .contentShape(Rectangle())
@@ -557,10 +558,10 @@ struct DetailView: View {
                     VStack(spacing: 8) {
                         ProgressRing(value: entry.overallProgress)
                             .frame(width: 24, height: 24)
-                            .frame(width: 52, height: 52)
+                            .frame(width: pad ? 46 : 52, height: pad ? 46 : 52)
                             .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.10))
                         Text("Laster ned").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.7))
-                            .frame(width: compact ? 70 : 92)
+                            .frame(width: compact ? 70 : (pad ? 82 : 92))
                     }
                     .frame(maxWidth: compact ? .infinity : nil)
                 } else {
@@ -629,7 +630,7 @@ struct DetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let overview = d.overview, !overview.isEmpty {
                 Text(overview)
-                    .font(compact ? .body : .title3)
+                    .font(compact || pad ? .body : .title3)
                     .foregroundStyle(.white.opacity(0.92))
                     .lineLimit(overviewExpanded ? nil : 3)
                     .frame(maxWidth: 900, alignment: .leading)
@@ -683,7 +684,7 @@ struct DetailView: View {
                 #endif
             }
         }
-        .font(compact ? .body : .title3)
+        .font(compact || pad ? .body : .title3)
         .foregroundStyle(.white.opacity(0.92))
     }
 

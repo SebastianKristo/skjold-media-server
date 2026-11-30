@@ -80,7 +80,11 @@ struct LibraryView: View {
             .padding(.vertical, 12)
         }
         .scrollClipDisabled()
+        #if os(iOS)
+        .background { PhoneCanvas() }
+        #else
         .background(Theme.background.ignoresSafeArea())
+        #endif
         .navigationTitle(genre ?? kind.title)
         #if !os(tvOS)
         .toolbar {
