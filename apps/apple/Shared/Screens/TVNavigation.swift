@@ -3,8 +3,13 @@ import SwiftUI
 
 // Apple TV-navigasjon: en sammenleggbar glassmeny til venstre. Sammenlagt viser den bare ikoner i en smal glasskapsel;
 // når fokus flyttes inn i den, folder den seg ut med profil øverst, Søk, Hjem, «Bibliotek» (Filmer, Serier, Favoritter),
-// «Mer» (For deg, Kalender) og Innstillinger. Valgt side har gull ikon; fokus gir hvit kapsel. Menyknappen på
-// fjernkontrollen flytter fokus til menyen (og går tilbake når en side er åpnet).
+// «Mer» (For deg, Kalender) og Innstillinger. Valgt side har gull ikon; fokus gir hvit kapsel.
+//
+// Fokus inn og ut av menyen:
+// - Venstre fra siden eller Tilbake på første side åpner menyen på valgt side.
+// - Høyre fra en hvilken som helst rad, eller klikk på en rad, lukker menyen og sender fokus inn på siden.
+// - Tilbake i menyen lukker den når en underside er åpen (så neste Tilbake går ett steg tilbake); på første side går
+//   Tilbake ut til Apple TV-hjemskjermen, som systemets sidemeny gjør.
 
 enum TVDestination: String, Hashable, CaseIterable, Identifiable {
     case search, home, movies, shows, favorites, discover, calendar, party, settings
@@ -52,6 +57,8 @@ enum TVDestination: String, Hashable, CaseIterable, Identifiable {
 enum TVMenuItem: Hashable {
     case profile
     case destination(TVDestination)
+    /// Den usynlige stripen rett til høyre for den åpne menyen (se `TVRootView.exitStrip`).
+    case exit
 }
 
 enum TVMenuMetrics {
@@ -66,20 +73,27 @@ enum TVMenuMetrics {
 /// Root of the signed-in Apple TV app: one NavigationStack per menu destination, the glass side menu on top.
 struct TVRootView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.resetFocus) private var resetFocus
     @State private var destination: TVDestination = .home
     @State private var paths: [TVDestination: NavigationPath] = [:]
-    /// Briefly true after a menu entry is chosen, so focus leaves the menu and lands in the new page.
+    /// Reserve når fokus ikke vil ut: menyen slås av et øyeblikk, så fokusmotoren må velge noe på siden.
     @State private var menuLocked = false
+    @State private var leaveTask: Task<Void, Never>?
     @FocusState private var menuFocus: TVMenuItem?
+    /// Fokusområdet for hele TV-appen. Siden er foretrukket standardfokus i det, så når fokus må velges på nytt
+    /// (oppstart, et fokusert element forsvinner, `resetFocus`) havner det på siden og ikke i menyen.
+    @Namespace private var rootFocus
+
+    private var expanded: Bool { menuFocus != nil }
+    private var isPushed: Bool { !(paths[destination]?.isEmpty ?? true) }
 
     var body: some View {
-        let isPushed = !(paths[destination]?.isEmpty ?? true)
-        let expanded = menuFocus != nil
         ZStack(alignment: .leading) {
             TVTabStack(path: pathBinding(destination)) {
                 TVDestinationRoot(destination: destination)
             }
             .id(destination)
+            .prefersDefaultFocus(true, in: rootFocus)
 
             // Darkens the page behind the open menu.
             LinearGradient(stops: [
@@ -93,22 +107,26 @@ struct TVRootView: View {
             .opacity(expanded ? 1 : 0)
             .allowsHitTesting(false)
 
+            if expanded {
+                exitStrip
+            }
+
             TVSideMenu(selected: destination, focus: $menuFocus, locked: menuLocked,
                        onSelect: select, onProfile: { model.showProfilePicker = true })
-                // Høyre fra menyen går alltid inn på siden. tvOS flytter bare fokus til noe som ligger rett til høyre,
-                // og ved de fleste radene (f.eks. «Filmer») står det bare tekst – da ble menyen stående åpen.
-                .onMoveCommand { direction in
-                    if direction == .right, expanded { leaveMenu() }
-                }
         }
+        .focusScope(rootFocus)
         .ignoresSafeArea(edges: .horizontal)
         .background(Brand.background.ignoresSafeArea())
         .animation(.easeInOut(duration: 0.25), value: expanded)
-        // Menu on a page root moves focus to the side menu; on a pushed page the stack pops; in the menu the system
-        // handles it (back to the Apple TV home screen).
-        .onExitCommand(perform: isPushed || expanded ? nil : { menuFocus = .destination(destination) })
+        .onExitCommand(perform: exitAction)
         // «Se sammen» from a detail page or a card menu: go to the room.
         .onChange(of: PartySession.shared.showRequest) { _, _ in select(.party) }
+        .onChange(of: menuFocus) { old, new in
+            guard new == .exit else { return }
+            // Høyre fra en rad: vis den raden (om den ikke alt vises) og gå inn på siden.
+            if case .destination(let next)? = old, next != destination { destination = next }
+            leaveMenu()
+        }
         .task(id: menuFocus) {
             // Like the system sidebar: resting on an entry shows that page behind the menu.
             guard case .destination(let next)? = menuFocus, next != destination else { return }
@@ -116,6 +134,33 @@ struct TVRootView: View {
             guard !Task.isCancelled else { return }
             destination = next
         }
+    }
+
+    /// Usynlig, fokuserbar stripe langs høyrekanten av den åpne menyen, i hele skjermens høyde.
+    /// tvOS flytter bare fokus til noe som ligger rett til høyre for raden. Ved mange rader står det bare tekst der,
+    /// eller kort som ligger under menyen; da skjedde ingenting, og menyen ble stående. Stripen ligger rett til høyre
+    /// for alle radene, så høyre treffer den alltid, og `leaveMenu()` sender fokus videre inn på siden.
+    private var exitStrip: some View {
+        Button(action: leaveMenu) {
+            Rectangle()
+                .fill(Color.black.opacity(0.02))
+                .frame(width: 60)
+                .frame(maxHeight: .infinity)
+        }
+        .buttonStyle(TVPlainFocusStyle())
+        .focused($menuFocus, equals: .exit)
+        .padding(.leading, TVMenuMetrics.leading + TVMenuMetrics.expandedWidth + 12)
+        .disabled(menuLocked)
+        .accessibilityHidden(true)
+    }
+
+    /// Tilbake-knappen: i menyen over en underside lukkes menyen; i menyen på første side svarer systemet
+    /// (ut til hjemskjermen); på første side åpnes menyen; på en underside går stakken ett steg tilbake.
+    private var exitAction: (() -> Void)? {
+        if expanded {
+            return isPushed ? { leaveMenu() } : nil
+        }
+        return isPushed ? nil : { menuFocus = .destination(destination) }
     }
 
     private func select(_ next: TVDestination) {
@@ -127,18 +172,37 @@ struct TVRootView: View {
         leaveMenu()
     }
 
-    /// Lukker menyen: den slås av et øyeblikk, så fokusmotoren må flytte fokus inn på siden.
+    /// Lukker menyen ved å flytte fokus inn på siden.
+    /// Først ber vi fokussystemet velge standardfokus på nytt i hele appen; siden er foretrukket (`rootFocus`), så fokus
+    /// går til sidens første element. Står fokus fortsatt i menyen etterpå, slås menyen av et øyeblikk som reserve.
+    /// Har siden ingenting å fokusere ennå (den laster), kommer fokus tilbake til menyen – den låser aldri fast.
     private func leaveMenu() {
-        guard !menuLocked else { return }
-        menuLocked = true
-        Task {
+        leaveTask?.cancel()
+        leaveTask = Task { @MainActor in
+            // La en ny side (etter `destination` er byttet) komme på plass før fokus flyttes.
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled, menuFocus != nil else { return }
+            resetFocus(in: rootFocus)
+
+            try? await Task.sleep(for: .milliseconds(200))
+            guard !Task.isCancelled, menuFocus != nil else { return }
+            menuLocked = true
             try? await Task.sleep(for: .milliseconds(450))
             menuLocked = false
+            // Ikke bli stående på den usynlige stripen.
+            if menuFocus == .exit { menuFocus = .destination(destination) }
         }
     }
 
     private func pathBinding(_ destination: TVDestination) -> Binding<NavigationPath> {
         Binding(get: { paths[destination] ?? NavigationPath() }, set: { paths[destination] = $0 })
+    }
+}
+
+/// Knappestil uten egen fokusvisning (for den usynlige stripen ved menyen).
+private struct TVPlainFocusStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.contentShape(Rectangle())
     }
 }
 

@@ -157,12 +157,8 @@ struct DetailView: View {
             VStack(alignment: .leading, spacing: 34) {
                 header(d)
 
-                // Bare når det finnes omtale eller regi/manus: en tom blokk ga to mellomrom og et stort tomrom
-                // mellom knappene og «Video» (episoder uten omtale)
-                if !(d.overview ?? "").isEmpty || !d.crewLines.isEmpty {
-                    overviewBlock(d)
-                        .padding(.horizontal, layout.gutter)
-                }
+                overviewBlock(d)
+                    .padding(.horizontal, layout.gutter)
 
                 if d.type == .movie || d.type == .episode, let source = d.mediaSources.first {
                     techTable(d, source: source)
@@ -448,24 +444,9 @@ struct DetailView: View {
                     .frame(maxWidth: .infinity)
             }
         } else {
-            // Med sidepanelet åpent på iPad (eller et smalt vindu) er det ikke plass til alt på én linje: da står
-            // knappen alene over de runde knappene, og blir det fortsatt for trangt, kan de rulles sidelengs.
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: pad ? 18 : 26) {
-                    playColumn(d).frame(width: pad ? 340 : 300)
-                    actionIcons(d)
-                }
-                VStack(alignment: .leading, spacing: 18) {
-                    playColumn(d).frame(width: pad ? 340 : 300)
-                    HStack(alignment: .top, spacing: pad ? 14 : 22) { actionIcons(d) }
-                }
-                VStack(alignment: .leading, spacing: 18) {
-                    playColumn(d).frame(maxWidth: pad ? 340 : 300)
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(alignment: .top, spacing: pad ? 14 : 22) { actionIcons(d) }
-                    }
-                    .scrollClipDisabled()
-                }
+            HStack(alignment: .top, spacing: pad ? 18 : 26) {
+                playColumn(d).frame(width: pad ? 340 : 300)
+                actionIcons(d)
             }
         }
     }
