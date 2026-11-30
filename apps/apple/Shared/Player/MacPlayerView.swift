@@ -1,124 +1,306 @@
 #if os(macOS)
+import AppKit
 import AVKit
 import SwiftUI
 
-/// Player window content on macOS: AVPlayerView + SwiftUI overlays (skip intro pill, next-episode card,
-/// subtitle overlay, options popover).
+// Player window on macOS. Our own controls over a plain AVPlayerLayer (no AVPlayerView chrome):
+// Top: a thin dark bar with a chevron (close, back to the detail page) and full screen.
+// Bottom: a full-width timeline line (gold played, buffered, intro / recap in blue-violet, credits in rose) on top of a
+// dark glass bar: titles + time left, transport in the middle (forrige, −10 s, spill / pause, +30 s, neste, stopp), and
+// Mer / Avspillingsinnstillinger / volum on the right. The settings panel slides up above the bar.
+
 struct MacPlayerScreen: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let request: PlayRequest
 
     @State private var controller: PlayerController?
-    @State private var showOptions = false
-    @State private var isHovering = false
+    @State private var controlsVisible = true
+    @State private var hideTask: Task<Void, Never>?
+    @State private var settingsOpen = false
+    @State private var moreOpen = false
+    @State private var showSearch = false
+    @State private var scrubbing = false
+    @State private var window: NSWindow?
+    @State private var isFullScreen = false
+    @State private var volume: Double = 1
+    @State private var muted = false
+    @State private var pip = MacPictureInPicture()
     @Namespace private var glassSpace
+
+    static let barHeight: CGFloat = 90
+    static let timelineHeight: CGFloat = 14
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             if let controller {
-                MacAVPlayerView(player: controller.player)
+                MacPlayerSurface(player: controller.player) { layer in pip.attach(layer) }
                     .ignoresSafeArea()
                 if controller.isExternalPlaybackActive {
                     externalPlayback(controller)
                 }
                 SubtitleOverlayView(controller: controller)
+                    .padding(.bottom, controlsVisible ? Self.barHeight : 0)
+                    .animation(.easeInOut(duration: 0.25), value: controlsVisible)
                 if controller.isLoading && controller.errorMessage == nil {
                     ProgressView()
                         .controlSize(.large)
                         .tint(.white)
                 }
-                overlays(controller)
+                clickCatcher(controller)
+                skipAndNext(controller)
+                if controlsVisible || settingsOpen {
+                    controls(controller)
+                        .transition(.opacity)
+                }
+                keyboardShortcuts(controller)
             }
         }
-        .onHover { isHovering = $0 }
+        .background(MacWindowReader { window = $0; isFullScreen = $0?.styleMask.contains(.fullScreen) ?? false })
+        .onContinuousHover { phase in
+            switch phase {
+            case .active: poke()
+            case .ended: if controller?.isPaused == false && !settingsOpen { withAnimation { controlsVisible = false } }
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { note in
+            if (note.object as? NSWindow) === window { isFullScreen = true }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { note in
+            if (note.object as? NSWindow) === window { isFullScreen = false }
+        }
+        .animation(.easeInOut(duration: 0.22), value: controlsVisible)
+        .animation(.spring(duration: 0.3), value: settingsOpen)
         .navigationTitle(controller?.title ?? "Skjold")
         .preferredColorScheme(.dark)
         .tint(Theme.accent)
+        .sheet(isPresented: $showSearch) {
+            if let controller {
+                NavigationStack { SubtitleSearchView(controller: controller) }
+                    .frame(minWidth: 480, minHeight: 540)
+                    .environment(model)
+                    .tint(Theme.accent)
+            }
+        }
         .task {
             guard controller == nil else { return }
             let player = PlayerController(model: model, request: request)
             player.onRequestDismiss = { dismiss() }
             controller = player
+            volume = Double(player.player.volume)
+            muted = player.player.isMuted
             player.start()
+            scheduleHide()
+        }
+        .onChange(of: controller?.isPaused) { _, paused in
+            if paused == true { showControls() } else { scheduleHide() }
+        }
+        .onChange(of: settingsOpen) { _, open in
+            if open { hideTask?.cancel() } else { scheduleHide() }
         }
         .onDisappear {
+            hideTask?.cancel()
             controller?.stop()
         }
     }
 
-    @ViewBuilder
-    private func overlays(_ controller: PlayerController) -> some View {
-        VStack {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(controller.title).font(.headline)
-                    if let line = controller.subtitleLine {
-                        Text(line).font(.subheadline).foregroundStyle(.secondary)
-                    }
+    // MARK: Layers
+
+    /// Click = spill / pause (or close the open panel), double-click = full screen.
+    private func clickCatcher(_ controller: PlayerController) -> some View {
+        Color.clear
+            .contentShape(Rectangle())
+            .onTapGesture(count: 2) { toggleFullScreen() }
+            .onTapGesture {
+                if settingsOpen || moreOpen {
+                    settingsOpen = false
+                    moreOpen = false
+                } else {
+                    controller.togglePlayPause()
+                    poke()
                 }
-                Spacer()
-                // AirPlay to an Apple TV / AirPlay TV (the stream switches to HLS with subtitles inside)
-                MacAirPlayButton(player: controller.player)
-                    .frame(width: 36, height: 36)
-                    .skjoldGlass(.clear, in: Circle(), interactive: true)
-                    .help("AirPlay")
-                Button {
-                    showOptions.toggle()
-                } label: {
-                    Image(systemName: "captions.bubble")
-                        .font(.title3)
-                        .frame(width: 36, height: 36)
-                        .skjoldGlass(.clear, in: Circle(), interactive: true)
-                }
-                .buttonStyle(.plain)
-                .help("Lyd og undertekster")
-                .popover(isPresented: $showOptions, arrowEdge: .bottom) {
-                    NavigationStack {
-                        PlayerOptionsView(controller: controller)
-                    }
-                    .frame(width: 380, height: 520)
+            }
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+    }
+
+    private func controls(_ controller: PlayerController) -> some View {
+        VStack(spacing: 0) {
+            topBar
+            Spacer(minLength: 0)
+            if settingsOpen {
+                MacPlaybackSettingsPanel(controller: controller)
                     .environment(model)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            bottomBar(controller)
+        }
+        .ignoresSafeArea()
+    }
+
+    /// Chevron (back to the detail page) on the left, full screen on the right. Leaves room for the window buttons.
+    private var topBar: some View {
+        HStack {
+            barButton("chevron.down", label: "Lukk spilleren", size: 15) { dismiss() }
+            Spacer()
+            barButton(isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                      label: isFullScreen ? "Avslutt fullskjerm" : "Fullskjerm", size: 13) { toggleFullScreen() }
+        }
+        .padding(.leading, isFullScreen ? 12 : 78)
+        .padding(.trailing, 12)
+        .frame(height: 44)
+        .frame(maxWidth: .infinity)
+        .skjoldGlass(.regular, in: Rectangle(), tint: Color.black.opacity(0.55))
+    }
+
+    private func bottomBar(_ controller: PlayerController) -> some View {
+        VStack(spacing: 0) {
+            TimelineView(.periodic(from: .now, by: 0.25)) { _ in
+                MacTimeline(
+                    duration: controller.totalDuration,
+                    time: controller.currentTime,
+                    buffered: bufferedEnd(controller),
+                    segments: controller.timelineSegments,
+                    trickplay: controller.info?.trickplay,
+                    onScrubbing: { active in
+                        scrubbing = active
+                        if active { hideTask?.cancel() } else { scheduleHide() }
+                    },
+                    onSeek: { controller.seek(to: $0) }
+                )
+            }
+            .frame(height: Self.timelineHeight)
+            .zIndex(1)
+
+            ZStack {
+                HStack(spacing: 16) {
+                    info(controller)
+                    Spacer(minLength: 16)
+                    extras(controller)
                 }
+                transport(controller)
             }
             .padding(.horizontal, 20)
-            .padding(.top, 36)
-            .opacity(isHovering || controller.isPaused || showOptions ? 1 : 0)
-            .animation(.easeInOut(duration: 0.2), value: isHovering)
+            .frame(height: Self.barHeight)
+            .frame(maxWidth: .infinity)
+            .skjoldGlass(.regular, in: Rectangle(), tint: Color.black.opacity(0.6))
+        }
+    }
 
-            Spacer()
+    /// Show title / «S1 · E5 — Episodetittel» / «36:23 / 42:36».
+    private func info(_ controller: PlayerController) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(controller.title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+            if let line = episodeLine(controller) {
+                Text(line)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                Text("\(Format.clock(controller.currentTime)) / \(Format.clock(controller.totalDuration))")
+                    .font(.system(size: 12).monospacedDigit())
+                    .foregroundStyle(.white.opacity(0.6))
+            }
+        }
+        .lineLimit(1)
+        .frame(maxWidth: 300, alignment: .leading)
+    }
 
-            // The skip button and the next-episode card share one glass container, so the pill
-            // morphs into the card when the credits start (Liquid Glass on macOS 26).
-            GlassGroup(spacing: 16) {
-            HStack(alignment: .bottom, spacing: 12) {
-                Spacer()
-                if controller.nextEpisode != nil {
-                    nextEpisodeCard(controller)
-                        .skjoldGlassID("playerAction", in: glassSpace)
-                } else if controller.activeSkipSegment != nil {
-                    Button {
-                        controller.skipActiveSegment()
-                    } label: {
-                        Label(controller.skipTitle, systemImage: "forward.fill")
-                            .font(.headline)
-                            .padding(.horizontal, 18)
-                            .padding(.vertical, 10)
-                            .skjoldGlass(in: Capsule(), interactive: true)
+    private func transport(_ controller: PlayerController) -> some View {
+        HStack(spacing: 14) {
+            barButton("backward.end.fill", label: "Forrige episode", size: 13) { controller.playPreviousEpisode() }
+                .disabled(controller.previousEpisode == nil)
+                .opacity(controller.previousEpisode == nil ? 0.3 : 1)
+            barButton("gobackward.10", label: "Tilbake 10 sekunder", size: 16) { controller.skip(by: -10); poke() }
+            Button {
+                controller.togglePlayPause()
+                poke()
+            } label: {
+                Image(systemName: controller.isPaused ? "play.fill" : "pause.fill")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 46, height: 46)
+                    .contentShape(Circle())
+                    .skjoldGlass(.clear, in: Circle(), tint: Color.black.opacity(0.6), interactive: true)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(controller.isPaused ? "Spill av" : "Pause")
+            .help(controller.isPaused ? "Spill av (mellomrom)" : "Pause (mellomrom)")
+            barButton("goforward.30", label: "Frem 30 sekunder", size: 16) { controller.skip(by: 30); poke() }
+            barButton("forward.end.fill", label: "Neste episode", size: 13) { controller.playNextEpisode() }
+                .disabled(!controller.hasNextEpisode)
+                .opacity(controller.hasNextEpisode ? 1 : 0.3)
+            barButton("stop.fill", label: "Stopp", size: 13) { dismiss() }
+        }
+    }
+
+    private func extras(_ controller: PlayerController) -> some View {
+        HStack(spacing: 6) {
+            barButton("ellipsis", label: "Mer", size: 15, rotated: true) { moreOpen.toggle() }
+                .popover(isPresented: $moreOpen, arrowEdge: .top) {
+                    MacPlayerMoreMenu(controller: controller, pip: pip) { action in
+                        moreOpen = false
+                        if action == .search { showSearch = true }
                     }
-                    .buttonStyle(.plain)
-                    .keyboardShortcut("s", modifiers: [])
-                    .skjoldGlassID("playerAction", in: glassSpace)
-                    .transition(.opacity.combined(with: .move(edge: .trailing)))
+                }
+            barButton("slider.horizontal.3", label: "Avspillingsinnstillinger", size: 14, active: settingsOpen) {
+                settingsOpen.toggle()
+            }
+            HStack(spacing: 4) {
+                Slider(value: $volume, in: 0...1)
+                    .controlSize(.mini)
+                    .frame(width: 80)
+                    .accessibilityLabel("Volum")
+                    .onChange(of: volume) { _, value in
+                        controller.player.volume = Float(value)
+                        if value > 0, muted { muted = false; controller.player.isMuted = false }
+                    }
+                barButton(volumeSymbol, label: muted ? "Slå på lyd" : "Demp", size: 14) {
+                    muted.toggle()
+                    controller.player.isMuted = muted
                 }
             }
+        }
+    }
+
+    /// Skip intro / recap pill and the next-episode card share one glass container (they morph on macOS 26).
+    private func skipAndNext(_ controller: PlayerController) -> some View {
+        VStack {
+            Spacer()
+            GlassGroup(spacing: 16) {
+                HStack(alignment: .bottom, spacing: 12) {
+                    Spacer()
+                    if controller.nextEpisode != nil {
+                        nextEpisodeCard(controller)
+                            .skjoldGlassID("playerAction", in: glassSpace)
+                    } else if controller.activeSkipSegment != nil {
+                        Button {
+                            controller.skipActiveSegment()
+                        } label: {
+                            Label(controller.skipTitle, systemImage: "forward.fill")
+                                .font(.headline)
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 10)
+                                .skjoldGlass(in: Capsule(), interactive: true)
+                        }
+                        .buttonStyle(.plain)
+                        .keyboardShortcut("s", modifiers: [])
+                        .skjoldGlassID("playerAction", in: glassSpace)
+                        .transition(.opacity.combined(with: .move(edge: .trailing)))
+                    }
+                }
             }
             .padding(.trailing, 28)
-            .padding(.bottom, 90) // above the floating AVPlayerView controls
+            .padding(.bottom, controlsVisible && !settingsOpen ? Self.barHeight + Self.timelineHeight + 16 : 28)
             .animation(.easeInOut(duration: 0.25), value: controller.activeSkipSegment?.id)
             .animation(.easeInOut(duration: 0.25), value: controller.nextEpisode?.id)
+            .animation(.easeInOut(duration: 0.25), value: controlsVisible)
         }
+        .ignoresSafeArea()
+        .opacity(settingsOpen ? 0 : 1)
     }
 
     /// «Spilles på …» while AirPlay plays the video on a TV.
@@ -164,7 +346,502 @@ struct MacPlayerScreen: View {
         .skjoldGlass(cornerRadius: 16)
         .transition(.opacity.combined(with: .move(edge: .trailing)))
     }
+
+    // MARK: Keyboard
+
+    /// Mellomrom = spill / pause, ← / → = 10 s, ⇧← / ⇧→ = 60 s, F = fullskjerm, M = demp, ⇧N / ⇧P = neste / forrige,
+    /// Esc = lukk panelet, avslutt fullskjerm eller lukk spilleren.
+    private func keyboardShortcuts(_ controller: PlayerController) -> some View {
+        ZStack {
+            Button("Spill av / pause") { controller.togglePlayPause(); poke() }.keyboardShortcut(.space, modifiers: [])
+            Button("Tilbake 10 sekunder") { controller.skip(by: -10); poke() }.keyboardShortcut(.leftArrow, modifiers: [])
+            Button("Frem 10 sekunder") { controller.skip(by: 10); poke() }.keyboardShortcut(.rightArrow, modifiers: [])
+            Button("Tilbake 1 minutt") { controller.skip(by: -60); poke() }.keyboardShortcut(.leftArrow, modifiers: .shift)
+            Button("Frem 1 minutt") { controller.skip(by: 60); poke() }.keyboardShortcut(.rightArrow, modifiers: .shift)
+            Button("Fullskjerm") { toggleFullScreen() }.keyboardShortcut("f", modifiers: [])
+            Button("Demp") { muted.toggle(); controller.player.isMuted = muted }.keyboardShortcut("m", modifiers: [])
+            Button("Neste episode") { controller.playNextEpisode() }.keyboardShortcut("n", modifiers: .shift)
+            Button("Forrige episode") { controller.playPreviousEpisode() }.keyboardShortcut("p", modifiers: .shift)
+            Button("Lukk") {
+                if settingsOpen { settingsOpen = false } else if isFullScreen { toggleFullScreen() } else { dismiss() }
+            }
+            .keyboardShortcut(.escape, modifiers: [])
+        }
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+    }
+
+    // MARK: Pieces
+
+    private func barButton(_ symbol: String, label: String, size: CGFloat, active: Bool = false, rotated: Bool = false,
+                           action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .semibold))
+                .rotationEffect(.degrees(rotated ? 90 : 0))
+                .foregroundStyle(active ? Theme.accent : Color.white.opacity(0.88))
+                .frame(width: 34, height: 34)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .help(label)
+    }
+
+    private var volumeSymbol: String {
+        if muted || volume == 0 { return "speaker.slash.fill" }
+        return volume < 0.5 ? "speaker.wave.1.fill" : "speaker.wave.2.fill"
+    }
+
+    private func episodeLine(_ controller: PlayerController) -> String? {
+        guard let item = controller.currentItemSummary, item.type == .episode else { return nil }
+        let code = [item.seasonNumber.map { "S\($0)" }, item.episodeNumber.map { "E\($0)" }].compactMap { $0 }.joined(separator: " · ")
+        return [code.isEmpty ? nil : code, item.title].compactMap { $0 }.joined(separator: " — ")
+    }
+
+    private func bufferedEnd(_ controller: PlayerController) -> Double {
+        guard let item = controller.player.currentItem else { return 0 }
+        let now = controller.currentTime
+        var end = 0.0
+        for value in item.loadedTimeRanges {
+            let range = value.timeRangeValue
+            let start = range.start.seconds, stop = range.end.seconds
+            if start.isFinite, stop.isFinite, start <= now + 1, stop >= now { end = max(end, stop) }
+        }
+        return end
+    }
+
+    private func toggleFullScreen() {
+        (window ?? NSApp.keyWindow)?.toggleFullScreen(nil)
+    }
+
+    // MARK: Auto-hide
+
+    private func poke() {
+        if !controlsVisible { controlsVisible = true }
+        scheduleHide()
+    }
+
+    private func showControls() {
+        controlsVisible = true
+        hideTask?.cancel()
+    }
+
+    private func scheduleHide() {
+        hideTask?.cancel()
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled, let controller, !controller.isPaused, !settingsOpen, !moreOpen, !scrubbing,
+                  !controller.isExternalPlaybackActive else { return }
+            controlsVisible = false
+            NSCursor.setHiddenUntilMouseMoves(true)
+        }
+    }
 }
+
+// MARK: - Timeline
+
+/// Thin full-width timeline: dark grey track, buffered (dark gold), played (Skjold gold), intro / recap (blue-violet) and
+/// credits (rose) drawn over the fill – faded where already played. Hover / drag shows the trickplay picture and time.
+struct MacTimeline: View {
+    let duration: Double
+    let time: Double
+    let buffered: Double
+    let segments: [MediaSegment]
+    let trickplay: Trickplay?
+    var onScrubbing: (Bool) -> Void
+    var onSeek: (Double) -> Void
+
+    @State private var hover: Double?
+    @State private var drag: Double?
+
+    static let introColor = Color(red: 139 / 255, green: 128 / 255, blue: 245 / 255)
+    static let creditsColor = Color(red: 240 / 255, green: 110 / 255, blue: 136 / 255)
+
+    var body: some View {
+        GeometryReader { geo in
+            let width = max(geo.size.width, 1)
+            let total = max(duration, 1)
+            let shown = drag ?? time
+            let thick = hover != nil || drag != nil
+            let x = { (t: Double) in width * CGFloat(min(max(t / total, 0), 1)) }
+            ZStack(alignment: .bottomLeading) {
+                Color.clear
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(Color(white: 0.23))
+                    Rectangle().fill(Color(red: 0.42, green: 0.35, blue: 0.21)).frame(width: x(buffered))
+                    Rectangle().fill(Theme.accent).frame(width: x(shown))
+                    if let hover, drag == nil {
+                        Rectangle().fill(Color.white.opacity(0.18)).frame(width: x(hover))
+                    }
+                    ForEach(zones) { segment in
+                        zone(segment, x: x, shown: shown)
+                    }
+                }
+                .frame(height: thick ? 8 : 4)
+                .animation(.easeOut(duration: 0.12), value: thick)
+
+                if thick {
+                    Circle()
+                        .fill(Color.white)
+                        .frame(width: 14, height: 14)
+                        .shadow(color: .black.opacity(0.5), radius: 3)
+                        .offset(x: x(shown) - 7, y: 3)
+                        .allowsHitTesting(false)
+                }
+
+                if let tip = drag ?? hover {
+                    tooltip(tip)
+                        .fixedSize()
+                        .position(x: min(max(x(tip), tooltipWidth / 2 + 6), width - tooltipWidth / 2 - 6),
+                                  y: -tooltipHeight / 2 - 4)
+                        .allowsHitTesting(false)
+                }
+            }
+            .contentShape(Rectangle())
+            .onContinuousHover(coordinateSpace: .local) { phase in
+                switch phase {
+                case .active(let point): hover = Double(min(max(point.x / width, 0), 1)) * total
+                case .ended: hover = nil
+                }
+            }
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { g in
+                        if drag == nil { onScrubbing(true) }
+                        drag = Double(min(max(g.location.x / width, 0), 1)) * total
+                    }
+                    .onEnded { g in
+                        let target = Double(min(max(g.location.x / width, 0), 1)) * total
+                        drag = nil
+                        onScrubbing(false)
+                        onSeek(target)
+                    }
+            )
+        }
+        .accessibilityElement()
+        .accessibilityLabel("Tidslinje")
+        .accessibilityValue("\(Format.clock(time)) av \(Format.clock(duration))")
+        .accessibilityAdjustableAction { direction in
+            onSeek(min(max(time + (direction == .increment ? 10 : -10), 0), duration))
+        }
+    }
+
+    private var zones: [MediaSegment] {
+        segments.filter { $0.end > $0.start && ($0.type == .intro || $0.type == .recap || $0.type == .credits) }
+    }
+
+    private func zone(_ segment: MediaSegment, x: (Double) -> CGFloat, shown: Double) -> some View {
+        let color = segment.type == .credits ? Self.creditsColor : Self.introColor
+        let left = x(segment.start)
+        let span = max(1, x(segment.end) - left)
+        let played = CGFloat(min(max((shown - segment.start) / max(segment.end - segment.start, 0.001), 0), 1))
+        return HStack(spacing: 0) {
+            Rectangle().fill(color.opacity(0.42)).frame(width: span * played)
+            Rectangle().fill(color.opacity(0.85))
+        }
+        .frame(width: span)
+        .offset(x: left)
+        .allowsHitTesting(false)
+    }
+
+    private var thumbWidth: CGFloat { 200 }
+    private var tooltipWidth: CGFloat { trickplay == nil ? 130 : thumbWidth + 10 }
+    private var tooltipHeight: CGFloat {
+        guard let trickplay else { return 28 }
+        return thumbWidth * CGFloat(trickplay.height / max(trickplay.width, 1)) + 36
+    }
+
+    private func tooltip(_ t: Double) -> some View {
+        let segment = zones.first { t >= $0.start && t < $0.end }
+        return VStack(spacing: 6) {
+            if let trickplay {
+                TrickplayThumbnail(trickplay: trickplay, time: t, width: thumbWidth)
+            }
+            HStack(spacing: 8) {
+                if let segment {
+                    HStack(spacing: 5) {
+                        Circle().frame(width: 7, height: 7)
+                        Text(Self.zoneName(segment.type))
+                    }
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(segment.type == .credits ? Self.creditsColor : Self.introColor)
+                }
+                Text(Format.clock(t))
+                    .font(.system(size: 12, weight: .semibold).monospacedDigit())
+                    .foregroundStyle(.white)
+            }
+            .padding(.bottom, trickplay == nil ? 0 : 2)
+        }
+        .padding(5)
+        .padding(.horizontal, trickplay == nil ? 4 : 0)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.black.opacity(0.85)))
+    }
+
+    static func zoneName(_ type: SegmentType) -> String {
+        switch type {
+        case .intro: "Intro"
+        case .recap: "Sammendrag"
+        case .credits: "Rulletekst"
+        case .preview: "Forhåndsvisning"
+        }
+    }
+}
+
+// MARK: - Avspillingsinnstillinger
+
+/// Full-width translucent grey panel above the bottom bar: a centred uppercase title and a two-column form
+/// (grey uppercase labels right-aligned, gold values left-aligned; ▾ marks a choice).
+struct MacPlaybackSettingsPanel: View {
+    @Environment(AppModel.self) private var model
+    let controller: PlayerController
+
+    private static let rates: [Float] = [0.5, 0.75, 1, 1.25, 1.5, 1.75, 2]
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("AVSPILLINGSINNSTILLINGER")
+                .font(.system(size: 13, weight: .heavy))
+                .tracking(1.2)
+                .foregroundStyle(.white)
+            VStack(spacing: 8) {
+                if !controller.isOffline {
+                    row("Kvalitet") {
+                        choice(qualityLabel) {
+                            ForEach(model.qualities) { quality in
+                                option(quality.label, selected: controller.quality == quality.id) { controller.selectQuality(quality.id) }
+                            }
+                        }
+                    }
+                }
+                row("Avspillingshastighet") {
+                    choice(controller.playbackRate == 1 ? "1× (normal)" : Format.rate(controller.playbackRate)) {
+                        ForEach(Self.rates, id: \.self) { rate in
+                            option(rate == 1 ? "1× (normal)" : Format.rate(rate), selected: controller.playbackRate == rate) {
+                                controller.setPlaybackRate(rate)
+                            }
+                        }
+                    }
+                }
+                row("Lydspor", disabled: controller.audioTracks.isEmpty || controller.isOffline) {
+                    if controller.audioTracks.isEmpty {
+                        value("Ingen lydspor")
+                    } else {
+                        choice(audioLabel) {
+                            ForEach(controller.audioTracks) { track in
+                                option(track.displayName, selected: controller.selectedAudioIndex == track.index) { controller.selectAudio(track.index) }
+                            }
+                        }
+                        .disabled(controller.isOffline)
+                    }
+                }
+                row("Undertekster") {
+                    choice(controller.selectedSubtitle?.displayName ?? "Av") {
+                        option("Av", selected: controller.selectedSubtitle == nil) { controller.selectSubtitle(nil) }
+                        ForEach(controller.subtitleTracks) { track in
+                            option(track.displayName, selected: controller.selectedSubtitle?.id == track.id) { controller.selectSubtitle(track) }
+                        }
+                    }
+                }
+                row("Forskyvning", disabled: !textSubtitle) {
+                    HStack(spacing: 4) {
+                        step("−1", -1)
+                        step("−0,1", -0.1)
+                        Button { controller.resetSubtitleOffset() } label: {
+                            Text(Format.offset(textSubtitle ? controller.subtitleOffset : 0))
+                                .font(.system(size: 13, weight: .bold).monospacedDigit())
+                                .foregroundStyle(Theme.accent)
+                                .frame(minWidth: 62)
+                        }
+                        .buttonStyle(.plain)
+                        .help("Nullstill")
+                        step("+0,1", 0.1)
+                        step("+1", 1)
+                    }
+                    .disabled(!textSubtitle)
+                }
+                if controller.currentItemSummary?.type == .episode {
+                    row("Automatisk avspilling") {
+                        Toggle(isOn: autoPlayNext) {
+                            Text("Neste episode")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(Theme.accent)
+                        }
+                        .toggleStyle(.checkbox)
+                    }
+                }
+            }
+            if controller.selectedSubtitle == nil {
+                Text("Slå på undertekster for å endre forskyvningen.")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.white.opacity(0.5))
+            }
+        }
+        .padding(.top, 20)
+        .padding(.bottom, 22)
+        .padding(.horizontal, 20)
+        .frame(maxWidth: .infinity)
+        .skjoldGlass(.regular, in: Rectangle(), tint: Color(white: 0.28).opacity(0.55))
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var textSubtitle: Bool { controller.selectedSubtitle?.textBased == true }
+
+    private var autoPlayNext: Binding<Bool> {
+        Binding(
+            get: { model.preferences.autoPlayNext },
+            set: { on in model.updatePreferences { $0.autoPlayNext = on } }
+        )
+    }
+
+    private var qualityLabel: String {
+        model.qualities.first(where: { $0.id == controller.quality })?.label ?? "Opprinnelig"
+    }
+
+    private var audioLabel: String {
+        controller.audioTracks.first(where: { $0.index == controller.selectedAudioIndex })?.displayName
+            ?? controller.audioTracks.first?.displayName ?? ""
+    }
+
+    private func row<Content: View>(_ label: String, disabled: Bool = false, @ViewBuilder content: () -> Content) -> some View {
+        HStack(spacing: 18) {
+            Text(label.uppercased())
+                .font(.system(size: 11, weight: .bold))
+                .tracking(0.6)
+                .foregroundStyle(.white.opacity(0.55))
+                .frame(maxWidth: .infinity, alignment: .trailing)
+            content()
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(minHeight: 26)
+        .opacity(disabled ? 0.38 : 1)
+    }
+
+    private func value(_ text: String) -> some View {
+        Text(text)
+            .font(.system(size: 13, weight: .bold))
+            .foregroundStyle(Theme.accent)
+    }
+
+    /// Gold value with a small ▾ that opens a menu of choices.
+    private func choice<Items: View>(_ current: String, @ViewBuilder items: () -> Items) -> some View {
+        Menu {
+            items()
+        } label: {
+            HStack(spacing: 5) {
+                Text(current)
+                    .font(.system(size: 13, weight: .bold))
+                    .lineLimit(1)
+                Image(systemName: "chevron.down")
+                    .font(.system(size: 8, weight: .heavy))
+            }
+            .foregroundStyle(Theme.accent)
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+    }
+
+    @ViewBuilder
+    private func option(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            if selected {
+                Label(title, systemImage: "checkmark")
+            } else {
+                Text(title)
+            }
+        }
+    }
+
+    private func step(_ title: String, _ delta: Double) -> some View {
+        Button { controller.adjustSubtitleOffset(by: delta) } label: {
+            Text(title)
+                .font(.system(size: 11, weight: .bold).monospacedDigit())
+                .foregroundStyle(.white)
+                .frame(minWidth: 34, minHeight: 22)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.12)))
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("\(title) sekund")
+    }
+}
+
+// MARK: - «Mer»
+
+enum MacPlayerMoreAction { case close, search }
+
+/// The ⋮ menu: AirPlay, Bilde i bilde, Søk etter undertekster, Lagre forskyvning and Avspillingsinfo.
+struct MacPlayerMoreMenu: View {
+    let controller: PlayerController
+    let pip: MacPictureInPicture
+    let onAction: (MacPlayerMoreAction) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: 10) {
+                MacAirPlayButton(player: controller.player)
+                    .frame(width: 22, height: 22)
+                Text("AirPlay")
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .help("Spill av på en Apple TV eller AirPlay-TV")
+            if pip.isSupported {
+                item("pip.enter", "Bilde i bilde") {
+                    pip.toggle()
+                    onAction(.close)
+                }
+            }
+            Divider().padding(.vertical, 4)
+            if !controller.isOffline {
+                item("magnifyingglass", "Søk etter undertekster …") { onAction(.search) }
+            }
+            if controller.selectedSubtitle?.textBased == true, !controller.isOffline, controller.subtitleOffset != 0 {
+                item("square.and.arrow.down", "Lagre forskyvning på serveren") {
+                    controller.saveSubtitleOffset()
+                    onAction(.close)
+                }
+            }
+            if controller.info != nil || controller.isOffline {
+                Divider().padding(.vertical, 4)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("AVSPILLINGSINFO")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.secondary)
+                    Text(controller.isOffline ? "Nedlastet fil" : (controller.info?.methodLabel ?? ""))
+                        .font(.callout)
+                    ForEach(controller.info?.transcodeReasons ?? [], id: \.self) { reason in
+                        Text(reason).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.horizontal, 10)
+                .padding(.bottom, 4)
+            }
+        }
+        .padding(8)
+        .frame(width: 280)
+    }
+
+    private func item(_ symbol: String, _ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: symbol).frame(width: 22)
+                Text(title)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 32)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+// MARK: - AppKit bridges
 
 /// System AirPlay route picker for this player's video.
 struct MacAirPlayButton: NSViewRepresentable {
@@ -182,21 +859,71 @@ struct MacAirPlayButton: NSViewRepresentable {
     }
 }
 
-struct MacAVPlayerView: NSViewRepresentable {
-    let player: AVPlayer
+/// Layer-backed view whose backing layer is the AVPlayerLayer (no system controls).
+final class MacPlayerLayerView: NSView {
+    let playerLayer = AVPlayerLayer()
 
-    func makeNSView(context: Context) -> AVPlayerView {
-        let view = AVPlayerView()
-        view.player = player
-        view.controlsStyle = .floating
-        view.showsFullScreenToggleButton = true
-        view.allowsPictureInPicturePlayback = true
-        view.videoGravity = .resizeAspect
+    override init(frame frameRect: NSRect) {
+        super.init(frame: frameRect)
+        wantsLayer = true
+    }
+
+    required init?(coder: NSCoder) {
+        super.init(coder: coder)
+        wantsLayer = true
+    }
+
+    override func makeBackingLayer() -> CALayer {
+        playerLayer.backgroundColor = NSColor.black.cgColor
+        playerLayer.videoGravity = .resizeAspect
+        return playerLayer
+    }
+}
+
+struct MacPlayerSurface: NSViewRepresentable {
+    let player: AVPlayer
+    var onLayer: (AVPlayerLayer) -> Void
+
+    func makeNSView(context: Context) -> MacPlayerLayerView {
+        let view = MacPlayerLayerView()
+        view.playerLayer.player = player
+        onLayer(view.playerLayer)
         return view
     }
 
-    func updateNSView(_ view: AVPlayerView, context: Context) {
-        if view.player !== player { view.player = player }
+    func updateNSView(_ view: MacPlayerLayerView, context: Context) {
+        if view.playerLayer.player !== player { view.playerLayer.player = player }
     }
+}
+
+/// Bilde-i-bilde for the player layer (AVPlayerView's own button is gone with the system controls).
+@MainActor
+final class MacPictureInPicture {
+    private var controller: AVPictureInPictureController?
+
+    var isSupported: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
+
+    func attach(_ layer: AVPlayerLayer) {
+        guard controller == nil, isSupported else { return }
+        controller = AVPictureInPictureController(playerLayer: layer)
+    }
+
+    func toggle() {
+        guard let controller else { return }
+        if controller.isPictureInPictureActive { controller.stopPictureInPicture() } else { controller.startPictureInPicture() }
+    }
+}
+
+/// Hands the hosting NSWindow to SwiftUI (full screen toggle and state).
+struct MacWindowReader: NSViewRepresentable {
+    var onWindow: (NSWindow?) -> Void
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        DispatchQueue.main.async { onWindow(view.window) }
+        return view
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 #endif

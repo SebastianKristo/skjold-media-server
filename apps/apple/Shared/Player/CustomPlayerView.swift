@@ -584,45 +584,6 @@ private struct SeekFeedbackView: View {
     }
 }
 
-/// One trickplay thumbnail cropped out of its sheet.
-struct TrickplayThumbnail: View {
-    @Environment(AppModel.self) private var model
-    let trickplay: Trickplay
-    let time: Double
-    let width: CGFloat
-
-    @State private var sheet: PlatformImage?
-    @State private var loadedPath: String?
-
-    var body: some View {
-        let pos = trickplay.position(at: time)
-        let path = trickplay.sheetPath(pos.sheet)
-        let height = width * CGFloat(trickplay.height / max(trickplay.width, 1))
-        ZStack(alignment: .topLeading) {
-            Color.black
-            if let sheet, loadedPath == path {
-                // Scaled from the sheet's real pixel size (thumbnail width → `width`): a last sheet may hold fewer
-                // rows / columns than `columns × rows`, and stretching it to the full grid would pick wrong tiles.
-                let scale = width / CGFloat(max(trickplay.width, 1))
-                Image(platformImage: sheet)
-                    .resizable()
-                    .interpolation(.medium)
-                    .frame(width: sheet.size.width * sheet.scale * scale, height: sheet.size.height * sheet.scale * scale)
-                    .offset(x: -width * CGFloat(pos.column), y: -height * CGFloat(pos.row))
-            }
-        }
-        .frame(width: width, height: height, alignment: .topLeading)
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .task(id: path) {
-            guard let url = model.api.url(path) else { return }
-            if let image = await ImagePipeline.shared.image(for: url) {
-                sheet = image
-                loadedPath = path
-            }
-        }
-    }
-}
-
 /// Amber progress track with a white knob; drag anywhere to scrub.
 struct PlayerScrubber: View {
     let value: Double
