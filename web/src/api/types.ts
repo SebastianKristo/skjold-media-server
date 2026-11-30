@@ -315,6 +315,17 @@ export interface DeviceProfile {
   audioCodecs: string[];
   maxHeight?: number;
   supportsHdr?: boolean;
+  /** Exact direct-play combinations (canPlayType per container). */
+  directPlay?: DirectPlayEntry[];
+  /** What the HLS player decodes (MSE for hls.js). */
+  hlsVideoCodecs?: string[];
+  hlsAudioCodecs?: string[];
+}
+
+export interface DirectPlayEntry {
+  container: string;
+  videoCodecs: string[];
+  audioCodecs: string[];
 }
 
 export interface PlaybackRequest {
@@ -325,6 +336,10 @@ export interface PlaybackRequest {
   subtitleId?: string | null;
   burnSubtitles?: boolean;
   device: DeviceProfile;
+  /** The browser could not play the direct file – ask for HLS (remux / transcode). */
+  noDirectPlay?: boolean;
+  /** The browser could not play the HLS stream either – full transcode to H.264 / AAC. */
+  forceTranscode?: boolean;
 }
 
 export interface PlaybackInfo {

@@ -389,13 +389,17 @@ async function playback(req: FastifyRequest, itemId: string) {
   } else if (ms.TranscodingUrl) {
     const tu = new URL(ms.TranscodingUrl, 'http://jellyfin');
     const raw = (tu.searchParams.get('TranscodeReasons') ?? '').split(',').filter(Boolean);
-    method = raw.some((r) => VIDEO_REASONS.has(r)) || burn ? 'transcode' : 'remux';
-    reasons = [...new Set(raw.map((r) => reasonText(r, ctx)))];
+    // With direct play turned off Jellyfin only says «DirectPlayError» – the stream's video codec tells whether it encodes
+    const outVideo = (tu.searchParams.get('VideoCodec') ?? '').toLowerCase().split(',').filter(Boolean);
+    const videoEncoded = !!outVideo.length && ctx.vcodec !== '?' && !outVideo.includes(ctx.vcodec.toLowerCase());
+    method = forceTranscode || videoEncoded || raw.some((r) => VIDEO_REASONS.has(r)) || burn ? 'transcode' : 'remux';
+    if (videoEncoded && !raw.includes('VideoCodecNotSupported')) raw.push('VideoCodecNotSupported');
+    reasons = [...new Set(raw.map((r) => reasonText(r, ctx)))].filter((r) => !(noDirect && r === 'direkteavspilling feilet'));
     if (otherAudio && !reasons.includes('annet lydspor valgt')) reasons.push('annet lydspor valgt');
     if (burn && !reasons.includes('brenner inn undertekst')) reasons.push('brenner inn undertekst');
-    if (noDirect && !b.noDirectPlay && !forceTranscode) reasons.push('direkteavspilling startet ikke');
-    else if (forceTranscode) reasons.push('omkoder alt (forrige forsøk feilet i klienten)');
-    else if (b.noDirectPlay) reasons.push('direkteavspilling feilet i klienten');
+    // Why HLS although the file itself would have been fine (Jellyfin then gives no / only a generic reason)
+    if (forceTranscode) reasons.push('omkoder alt (forrige forsøk feilet i klienten)');
+    else if (noDirect && !reasons.length) reasons.push(b.noDirectPlay ? 'direkteavspilling feilet i klienten' : 'direkteavspilling startet ikke');
     url = `/api/engine/s/${key}${stripKeys(ms.TranscodingUrl.startsWith('/') ? ms.TranscodingUrl : `/${ms.TranscodingUrl}`)}`;
   } else {
     // Neither direct play nor a stream URL: handing out the raw file anyway made the browser fail with «Formatet

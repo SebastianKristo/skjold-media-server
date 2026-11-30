@@ -97,7 +97,7 @@ const jellyfin = http.createServer((rq, rs) => {
       const direct = b.EnableDirectPlay !== false && (alwaysDirect || (b.DeviceProfile.DirectPlayProfiles as any[]).some((d) =>
         containerOk(d.Container, ms.Container) && listOk(d.VideoCodec, 'h264') && listOk(d.AudioCodec, audio)));
       const tu = pi[1] === BROKEN ? undefined
-        : `/videos/${pi[1]}/master.m3u8?MediaSourceId=${pi[1]}&api_key=hemmelig&TranscodeReasons=${b.AllowVideoStreamCopy ? 'ContainerNotSupported' : 'VideoCodecNotSupported'}`;
+        : `/videos/${pi[1]}/master.m3u8?MediaSourceId=${pi[1]}&api_key=hemmelig&TranscodeReasons=${!b.AllowVideoStreamCopy ? 'VideoCodecNotSupported' : ms.Container === 'mkv' ? 'ContainerNotSupported' : 'DirectPlayError'}`;
       return send({ PlaySessionId: 'ps1', MediaSources: [{ ...ms, SupportsDirectPlay: direct, SupportsDirectStream: true, TranscodingUrl: direct ? undefined : tu, TranscodingContainer: 'ts' }] });
     }
     const item = p.match(/^\/Items\/([0-9a-f]{32})$/);

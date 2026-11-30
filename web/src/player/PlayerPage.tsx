@@ -12,7 +12,7 @@ import { SubtitleSearchPanel, SubtitleUploadForm } from '../components/SubtitleT
 import { clamp, episodeCode, formatClock, subtitleLabel } from '../utils/format';
 import { errorMessage, useInterval } from '../utils/hooks';
 import { airplaySupported, castControls, castItem, castTime, chromecastSupported, endCastSession, isCasting, useCast } from './cast';
-import { buildDeviceProfile, isCellular, preferNativeHls, preferredQuality, safeDeviceProfile } from './deviceProfile';
+import { buildDeviceProfile, isCellular, preferNativeHls, preferredQuality } from './deviceProfile';
 import { NextEpisodeCard } from './NextEpisodeCard';
 import { clientLog, getWebPrefs, STEP_DOWN, useWebPrefs } from '../utils/webPrefs';
 import { cueLine, SUB_BG, SUB_SIZE } from '../pages/settings/subtitleStyle';
@@ -95,7 +95,10 @@ function Player({ itemId }: { itemId: string }) {
   const sessionRef = useRef<{ id: string; isHls: boolean } | null>(null);
   const requestRef = useRef(0);
   const startedRef = useRef(false);
-  const fallbackRef = useRef(false);
+  // Automatic fallback when the browser can't play what the server chose: 0 = normal, 1 = no direct play (HLS remux /
+  // transcode), 2 = full transcode to H.264 / AAC. Each step is taken at most once per item, then the error is shown.
+  const fallbackRef = useRef<0 | 1 | 2>(0);
+  const autoRequestsRef = useRef<number[]>([]);
   const skippedRef = useRef(new Set<string>());
   const lastPosRef = useRef(0);
   const pendingStartRef = useRef<number | null>(null);
@@ -133,7 +136,9 @@ function Player({ itemId }: { itemId: string }) {
           audioIndex: o.audioIndex,
           subtitleId: o.subtitleId,
           burnSubtitles: o.burn || undefined,
-          device: fallbackRef.current ? safeDeviceProfile() : buildDeviceProfile(),
+          device: buildDeviceProfile(),
+          noDirectPlay: fallbackRef.current >= 1 || undefined,
+          forceTranscode: fallbackRef.current >= 2 || undefined,
         });
         if (req !== requestRef.current) {
           if (res.isHls) api.stopHls(res.sessionId).catch(() => undefined);
@@ -214,18 +219,31 @@ function Player({ itemId }: { itemId: string }) {
             enableCEA708Captions: false,
             backBufferLength: 90,
             maxBufferLength: 30,
+            // The server starts / restarts ffmpeg for a segment (seconds on a NAS) – hls.js' 10 s first-byte timeout
+            // aborted those requests and asked again in a loop. A failing segment (5xx) is retried twice, not six times.
+            fragLoadPolicy: {
+              default: {
+                maxTimeToFirstByteMs: 60_000,
+                maxLoadTimeMs: 180_000,
+                timeoutRetry: { maxNumRetry: 2, retryDelayMs: 0, maxRetryDelayMs: 0 },
+                errorRetry: { maxNumRetry: 2, retryDelayMs: 1000, maxRetryDelayMs: 4000 },
+              },
+            },
           });
           hlsRef.current = hls;
           hls.on(Hls.Events.ERROR, (_e, data) => {
-            if (!data.fatal) return;
+            if (!data.fatal || disposed) return;
+            const code = (data.response as { code?: number } | undefined)?.code ?? 0;
+            clientLog.warn('hls.js', data.type, data.details, code || '');
             if (data.type === Hls.ErrorTypes.MEDIA_ERROR && !mediaRecovered) {
               mediaRecovered = true;
               hls.recoverMediaError();
-            } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR && netRetries < 3) {
+            } else if (data.type === Hls.ErrorTypes.NETWORK_ERROR && code < 500 && netRetries < 3) {
+              // Connection trouble: try again from the current position. A 5xx means the server's encoder failed.
               netRetries++;
               window.setTimeout(() => !disposed && hls.startLoad(lastPosRef.current), 1000 * netRetries);
-            } else {
-              setError(`Avspillingen stoppet (${data.details})`);
+            } else if (!fallBack(code >= 500 ? 'Omkodingen feilet – prøver enklere omkoding' : 'Nettleseren kan ikke spille strømmen – omkoder')) {
+              setError(code >= 500 ? 'Omkodingen feilet på serveren (se serverloggen)' : `Avspillingen stoppet (${data.details})`);
             }
           });
           hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -271,6 +289,46 @@ function Player({ itemId }: { itemId: string }) {
     },
     [startStream, quality, info, subtitleId, burned],
   );
+
+  /**
+   * The browser failed on the current answer: ask the server once for HLS instead of the direct file, and once for a
+   * full transcode (H.264 / AAC) instead of a remux. Returns false when there is nothing left to try – show the error.
+   * Never more than 4 automatic /playback calls in 20 s (no loop, whatever the browser reports).
+   */
+  const fallBack = useCallback(
+    (notice: string): boolean => {
+      if (!info) return false;
+      const stage = fallbackRef.current;
+      const next: 1 | 2 | null = info.method === 'direct' && stage < 1 ? 1 : stage < 2 ? 2 : null;
+      if (!next) return false;
+      const t = Date.now();
+      autoRequestsRef.current = [...autoRequestsRef.current.filter((x) => t - x < 20_000), t];
+      if (autoRequestsRef.current.length > 4) return false;
+      fallbackRef.current = next;
+      clientLog.warn('avspilling feilet', info.method, '→', next === 1 ? 'uten direkteavspilling' : 'full omkoding');
+      showNotice(notice);
+      restart({});
+      return true;
+    },
+    [info, restart, showNotice],
+  );
+
+  // Black picture / no sound: time runs but the browser decodes no video (a codec MSE claims but can't decode), or – in
+  // Chrome, which plays an MKV whose audio codec it lacks without a word – no audio from a file that has audio → fall back.
+  useEffect(() => {
+    if (!info || !playing) return;
+    const t = window.setTimeout(() => {
+      const v = videoRef.current as (HTMLVideoElement & { webkitAudioDecodedByteCount?: number }) | null;
+      if (!v || v.paused || v.currentTime <= 0 || v.readyState < 2) return;
+      if (v.videoWidth === 0) {
+        if (!fallBack('Ingen video fra strømmen – omkoder')) setError('Nettleseren viser ikke noe bilde fra denne videoen');
+      } else if (info.audioTracks.length > 0 && v.webkitAudioDecodedByteCount === 0 && !v.muted) {
+        clientLog.warn('ingen lyd dekodet', info.method);
+        fallBack('Ingen lyd fra filen – omkoder lyden');
+      }
+    }, 5000);
+    return () => window.clearTimeout(t);
+  }, [info, playing, fallBack]);
 
   // ---------------------------------------------------------------- progress reporting
   const report = useCallback(
@@ -721,12 +779,8 @@ function Player({ itemId }: { itemId: string }) {
   const onVideoError = () => {
     const v = videoRef.current;
     if (!v || hlsRef.current || !v.getAttribute('src') || !info) return;
-    if (!info.isHls && !fallbackRef.current) {
-      fallbackRef.current = true;
-      showNotice('Nettleseren kan ikke spille filen direkte – bytter til omkoding');
-      restart({});
-      return;
-    }
+    clientLog.warn('videofeil', v.error?.code, v.error?.message, info.method);
+    if (fallBack(info.isHls ? 'Nettleseren kan ikke spille strømmen – omkoder' : 'Nettleseren kan ikke spille filen direkte – bytter til omkoding')) return;
     setError(v.error?.code === 4 ? 'Formatet støttes ikke av nettleseren' : 'Avspillingsfeil');
   };
 

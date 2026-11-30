@@ -149,13 +149,29 @@ MediaSegment = { id: string, type: "intro" | "recap" | "credits" | "preview", st
 ```ts
 { mediaSourceId?: string, quality?: QualityId /* default original */, startPosition?: number,
   audioIndex?: number, subtitleId?: string | null, burnSubtitles?: boolean,
-  device: DeviceProfile }
+  device: DeviceProfile,
+  noDirectPlay?: boolean,   // the client could not play the direct file → HLS (remux / transcode)
+  forceTranscode?: boolean } // the client could not play the HLS stream either → full transcode, H.264 + AAC in MPEG-TS
 DeviceProfile = { name: string, /* "web" | "ios" | "tvos" | "macos" | "android" | "androidtv" */
   containers: string[],   // direct-play containers e.g. ["mp4","mov","m4v"] (+"mkv","webm" on android)
   videoCodecs: string[],  // "h264","hevc","av1","vp9"
   audioCodecs: string[],  // "aac","mp3","ac3","eac3","opus","flac"
-  maxHeight?: number, supportsHdr?: boolean }
+  maxHeight?: number, supportsHdr?: boolean,
+  // Optional, more exact (the web client sends them, from canPlayType / MediaSource.isTypeSupported):
+  directPlay?: { container: string /* "mp4,m4v,mov" */, videoCodecs: string[], audioCodecs: string[] }[],
+                          // direct play only when container + video + audio codec are in ONE entry
+  hlsVideoCodecs?: string[], hlsAudioCodecs?: string[] } // what the HLS player decodes (default videoCodecs / audioCodecs)
 ```
+* `direct` is only answered when the server agrees the client can open the file (container + codecs). An empty
+  `containers` list means no direct play (Jellyfin reads an empty container as «any»).
+* A client that asks for the same file again and again without ever reporting `start` (`/api/playback/progress`) gets
+  HLS from the third attempt within 30 s. The web client falls back by itself: direct fails → `noDirectPlay`, the HLS
+  stream fails (or shows no picture / plays no sound) → `forceTranscode`; then the error is shown.
+* Jellyfin mode: when ffmpeg fails in Jellyfin (HLS request answered 5xx), Skjold writes ffmpeg's error from Jellyfin's
+  transcode log to its own log, and with hardware coding on it switches Jellyfin to software coding (warning + alert,
+  `GET /api/engine/status` → `hwFallback`) and retries. VAAPI/QSV without `/dev/dri` falls back at start. The fallback
+  ends when `hwAccel` / `vaapiDevice` / `hwEncoding` are changed. If software fails too, the segment gets
+  `502 { error: "Omkodingen feilet på serveren (ffmpeg: …)" }`.
 Response:
 ```ts
 PlaybackInfo = { sessionId: string, method: "direct" | "remux" | "transcode",
