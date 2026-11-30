@@ -73,8 +73,7 @@ struct BrandMark: View {
 struct MediaLogo: View {
     var height: CGFloat = 28
 
-    /// Gradient (top, bottom) per triangle, back (yellow) to front (white).
-    static let colors: [(Color, Color)] = [
+    private static let colors: [(Color, Color)] = [
         (Color(red: 1, green: 0.902, blue: 0.427), Color(red: 1, green: 0.714, blue: 0.153)),
         (Color(red: 1, green: 0.714, blue: 0.153), Color(red: 1, green: 0.482, blue: 0)),
         (Color(red: 1, green: 0.439, blue: 0.588), Color(red: 1, green: 0.239, blue: 0.431)),
@@ -82,75 +81,35 @@ struct MediaLogo: View {
         (Color.white, Color(red: 0.906, green: 0.863, blue: 1)),
     ]
 
-    /// The white gloss over every triangle (strongest at the top).
-    static let gloss = Gradient(stops: [
-        .init(color: .white.opacity(0.5), location: 0),
-        .init(color: .white.opacity(0.06), location: 0.45),
-        .init(color: .white.opacity(0), location: 1),
-    ])
-
-    /// Logo units (viewBox 720 × 600) between two neighbouring triangles.
-    static let triangleSpacing: CGFloat = 62
-
-    /// Triangle `index` (0 = yellow at the back … 4 = white in front) in its place in the fan.
-    /// `scale` = points per logo unit; `origin` = where the viewBox' top-left corner (150, 222) lands.
-    static func trianglePath(index: Int, scale: CGFloat, origin: CGPoint = .zero) -> Path {
-        func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
-            CGPoint(x: origin.x + (x - 150) * scale, y: origin.y + (y - 222) * scale)
-        }
-        let x = 190 + CGFloat(index) * triangleSpacing
-        var path = Path()
-        path.move(to: pt(x, 322))
-        path.addQuadCurve(to: pt(x + 51.56, 292.69), control: pt(x, 262))
-        path.addLine(to: pt(x + 368.44, 481.31))
-        path.addQuadCurve(to: pt(x + 368.44, 542.69), control: pt(x + 420, 512))
-        path.addLine(to: pt(x + 51.56, 731.31))
-        path.addQuadCurve(to: pt(x, 702), control: pt(x, 762))
-        path.closeSubpath()
-        return path
-    }
-
-    /// Top and bottom of triangle `index` – the gradients run vertically between them.
-    static func triangleSpan(index: Int, scale: CGFloat, origin: CGPoint = .zero) -> (top: CGPoint, bottom: CGPoint) {
-        let x = origin.x + (190 + CGFloat(index) * triangleSpacing - 150) * scale
-        return (CGPoint(x: x, y: origin.y + 40 * scale), CGPoint(x: x, y: origin.y + 540 * scale))
-    }
-
     var body: some View {
         Canvas { context, size in
             let scale = size.height / 600
+            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: (x - 150) * scale, y: (y - 222) * scale) }
             for (i, pair) in Self.colors.enumerated() {
-                let path = Self.trianglePath(index: i, scale: scale)
-                let span = Self.triangleSpan(index: i, scale: scale)
+                let x = 190 + CGFloat(i) * 62
+                var path = Path()
+                path.move(to: pt(x, 322))
+                path.addQuadCurve(to: pt(x + 51.56, 292.69), control: pt(x, 262))
+                path.addLine(to: pt(x + 368.44, 481.31))
+                path.addQuadCurve(to: pt(x + 368.44, 542.69), control: pt(x + 420, 512))
+                path.addLine(to: pt(x + 51.56, 731.31))
+                path.addQuadCurve(to: pt(x, 702), control: pt(x, 762))
+                path.closeSubpath()
+                let top = pt(x, 262), bottom = pt(x, 762)
                 context.drawLayer { layer in
                     layer.addFilter(.shadow(color: .black.opacity(0.4), radius: 20 * scale, x: 0, y: 20 * scale))
-                    layer.fill(path, with: .linearGradient(Gradient(colors: [pair.0, pair.1]), startPoint: span.top, endPoint: span.bottom))
+                    layer.fill(path, with: .linearGradient(Gradient(colors: [pair.0, pair.1]), startPoint: top, endPoint: bottom))
                 }
                 // gloss
-                context.fill(path, with: .linearGradient(Self.gloss, startPoint: span.top, endPoint: span.bottom))
+                context.fill(path, with: .linearGradient(Gradient(stops: [
+                    .init(color: .white.opacity(0.5), location: 0),
+                    .init(color: .white.opacity(0.06), location: 0.45),
+                    .init(color: .white.opacity(0), location: 1),
+                ]), startPoint: top, endPoint: bottom))
             }
         }
         .frame(width: height * 720 / 600, height: height)
         .accessibilityHidden(true)
-    }
-}
-
-/// One triangle of the «Vifte» logo as a Shape, laid out in a rect with the logo's 6 : 5 proportions
-/// (so five of them stacked in the same frame make the whole logo). Fill with `MediaLogoTriangle.gradient(index)`.
-struct MediaLogoTriangle: Shape {
-    let index: Int
-
-    func path(in rect: CGRect) -> Path {
-        let scale = min(rect.width / 720, rect.height / 600)
-        let origin = CGPoint(x: rect.midX - 360 * scale, y: rect.midY - 300 * scale)
-        return MediaLogo.trianglePath(index: index, scale: scale, origin: origin)
-    }
-
-    /// The triangle's own colours (it spans y 262…762 of the 222…822 viewBox).
-    static func gradient(_ index: Int) -> LinearGradient {
-        let pair = MediaLogo.colors[min(max(index, 0), MediaLogo.colors.count - 1)]
-        return LinearGradient(colors: [pair.0, pair.1],
-                              startPoint: UnitPoint(x: 0.5, y: 40.0 / 600), endPoint: UnitPoint(x: 0.5, y: 540.0 / 600))
     }
 }
 

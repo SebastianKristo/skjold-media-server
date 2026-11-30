@@ -19,10 +19,10 @@ struct ConnectView: View {
             BrandWordmark(height: 30)
                 .padding(.top, 8)
         } bottom: {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 18) {
                 OnboardingTitle(title: "Koble til\nserveren din",
                                 subtitle: "Skriv inn adressen du bruker for Skjold.")
-                    .padding(.bottom, 6)
+                    .padding(.bottom, 10)
 
                 if !browser.servers.isEmpty { discovered }
 
@@ -54,7 +54,7 @@ struct ConnectView: View {
                 }
 
                 OnboardingPrimaryButton(title: "Fortsett", isLoading: isConnecting, action: connect)
-                    .padding(.top, 4)
+                    .padding(.top, 10)
             }
             .animation(.spring(duration: 0.35), value: errorMessage)
             .animation(.spring(duration: 0.35), value: showAdvanced)
@@ -79,10 +79,10 @@ struct ConnectView: View {
                 Image(systemName: "gearshape")
                 Text("Avanserte valg")
                 Image(systemName: "chevron.down")
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 15, weight: .semibold))
                     .rotationEffect(.degrees(showAdvanced ? 180 : 0))
             }
-            .font(.system(size: 16, weight: .medium))
+            .font(.title3.weight(.medium))
             .foregroundStyle(OnboardingPalette.secondary)
             .padding(.horizontal, 6)
             .contentShape(Rectangle())
@@ -92,15 +92,15 @@ struct ConnectView: View {
     }
 
     private var advancedOptions: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 10) {
             VStack(spacing: 0) {
                 HStack {
                     Text("Protokoll")
                     Spacer(minLength: 12)
                     CapsuleSegmented(options: AppModel.ConnectProtocol.allCases.map { ($0, $0.label) }, selection: $proto)
                 }
-                .padding(.horizontal, 18)
-                .frame(minHeight: 48)
+                .padding(.horizontal, 20)
+                .frame(minHeight: 62)
 
                 FieldDivider()
 
@@ -122,16 +122,16 @@ struct ConnectView: View {
                             if digits != value { portText = digits }
                         }
                 }
-                .padding(.horizontal, 18)
-                .frame(minHeight: 48)
+                .padding(.horizontal, 20)
+                .frame(minHeight: 62)
             }
-            .font(.system(size: 17))
+            .font(.title3)
             .foregroundStyle(.white)
             .background(RoundedRectangle(cornerRadius: 22, style: .continuous).fill(Color.white.opacity(0.07)))
             .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).stroke(OnboardingPalette.fieldStroke, lineWidth: 1))
 
             Text(helpText)
-                .font(.footnote)
+                .font(.callout)
                 .foregroundStyle(OnboardingPalette.tertiary)
                 .padding(.horizontal, 8)
                 .fixedSize(horizontal: false, vertical: true)

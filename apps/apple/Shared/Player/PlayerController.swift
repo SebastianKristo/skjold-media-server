@@ -60,12 +60,6 @@ final class PlayerController {
     var totalDuration: Double { duration }
     /// True when a following episode is known (enables the "next" transport button).
     var hasNextEpisode: Bool { nextCandidate != nil }
-    /// Intro / recap / credits – coloured stretches on the timeline (the same data the skip button uses).
-    var timelineSegments: [MediaSegment] { segments }
-    /// The episode before this one in the same season («Forrige»; nil for movies, the first episode and offline files).
-    private(set) var previousEpisode: ItemSummary?
-    /// «Avspillingshastighet» (0,5–2). Kept across episodes and stream reloads via `AVPlayer.defaultRate`.
-    private(set) var playbackRate: Float = 1
 
     // MARK: Hooks for the platform UI
 
@@ -182,7 +176,6 @@ final class PlayerController {
         autoSkipped = []
         hasReportedStart = false
         nextCandidate = nil
-        previousEpisode = nil
         segments = []
         duration = 0
         currentTime = 0
@@ -215,7 +208,6 @@ final class PlayerController {
             self.detail = detail
             self.summary = detail.summary
             applyTitles(detail.summary)
-            loadPreviousEpisode(for: detail.summary)
             let source = chosenSource(in: detail)
             let requestedAudio = itemId == request.itemId ? request.audioIndex : nil
             if let requestedAudio, (source?.audioTracks ?? []).contains(where: { $0.index == requestedAudio }) {
@@ -609,37 +601,6 @@ final class PlayerController {
         }
     }
 
-    func playPreviousEpisode() {
-        guard let previous = previousEpisode else { return }
-        report(event: "stop", paused: true)
-        stopRemoteSession()
-        loadTask?.cancel()
-        clearNextOffer()
-        loadTask = Task { [weak self] in
-            await self?.begin(itemId: previous.id, startPosition: nil)
-        }
-    }
-
-    /// The API only names the next episode – look the previous one up among the season's episodes.
-    private func loadPreviousEpisode(for item: ItemSummary) {
-        guard item.type == .episode, let seasonId = item.seasonId else { return }
-        let current = item.id
-        Task { [weak self] in
-            guard let self, let list = try? await self.model.api.children(seasonId), self.itemId == current else { return }
-            let episodes = list.filter { $0.type == .episode }.sorted { ($0.episodeNumber ?? 0) < ($1.episodeNumber ?? 0) }
-            if let index = episodes.firstIndex(where: { $0.id == current }), index > 0 {
-                self.previousEpisode = episodes[index - 1]
-            }
-        }
-    }
-
-    func setPlaybackRate(_ rate: Float) {
-        playbackRate = rate
-        player.defaultRate = rate
-        if player.timeControlStatus != .paused { player.rate = rate }
-        flash("Hastighet \(Format.rate(rate))")
-    }
-
     func togglePlayPause() {
         if player.timeControlStatus == .paused { player.play() } else { player.pause() }
     }
@@ -839,8 +800,14 @@ final class PlayerController {
             item.extendedLanguageTag = "und"
             items.append(item)
         }
+        #if os(tvOS)
+        // Apple TV shows these top left in the player: «Episodens tittel» over «S1 · E1 · Serie · 41 minutter».
+        add(.commonIdentifierTitle, headline.isEmpty ? title : headline)
+        add(.iTunesMetadataTrackSubTitle, detailLine?.replacingOccurrences(of: " • ", with: " · "))
+        #else
         add(.commonIdentifierTitle, title)
         add(.iTunesMetadataTrackSubTitle, subtitleLine)
+        #endif
         add(.commonIdentifierDescription, summary?.overview)
         add(.iTunesMetadataContentRating, summary?.officialRating)
         return items

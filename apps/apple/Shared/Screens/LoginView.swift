@@ -54,12 +54,12 @@ struct LoginView: View {
     // MARK: Password form (+ alternatives)
 
     private var passwordForm: some View {
-            VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 18) {
                 OnboardingTitle(title: setupMode ? "Opprett\nadministrator" : "Logg inn",
                                 subtitle: setupMode
                                     ? "Serveren er ny. Den første kontoen blir administrator."
                                     : "Logg inn med en eksisterende konto.")
-                    .padding(.bottom, 6)
+                    .padding(.bottom, 10)
 
                 OnboardingFieldBox(isError: errorMessage != nil) {
                     if setupMode {
@@ -109,9 +109,9 @@ struct LoginView: View {
                             focus = .password
                         } label: {
                             Image(systemName: showPassword ? "eye.slash" : "eye")
-                                .font(.system(size: 17, weight: .medium))
+                                .font(.system(size: 20, weight: .medium))
                                 .foregroundStyle(OnboardingPalette.secondary)
-                                .frame(width: 40, height: 40)
+                                .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -126,7 +126,7 @@ struct LoginView: View {
                 }
 
                 OnboardingPrimaryButton(title: setupMode ? "Opprett konto" : "Logg inn", isLoading: isWorking, action: submit)
-                    .padding(.top, 4)
+                    .padding(.top, 6)
 
                 if !setupMode {
                     alternatives
@@ -135,11 +135,11 @@ struct LoginView: View {
                 Text(setupMode
                      ? "Du kan legge til flere brukere senere under Innstillinger."
                      : "Glemt passordet? Spør administratoren av serveren.")
-                    .font(.footnote)
+                    .font(.callout)
                     .foregroundStyle(OnboardingPalette.tertiary)
                     .multilineTextAlignment(.center)
                     .frame(maxWidth: .infinity)
-                    .padding(.top, 2)
+                    .padding(.top, 6)
             }
             .animation(.spring(duration: 0.35), value: errorMessage)
             .animation(.spring(duration: 0.35), value: alternativeError)
@@ -158,10 +158,10 @@ struct LoginView: View {
         let showSkjold = false
         #endif
         if showCode || showPasskey || showSkjold {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 12) {
                 OnboardingOrDivider()
-                GlassGroup(spacing: 10) {
-                    VStack(spacing: 10) {
+                GlassGroup(spacing: 12) {
+                    VStack(spacing: 12) {
                         if showCode {
                             OnboardingSecondaryButton(title: "Logg inn med kode", systemImage: "qrcode") {
                                 alternativeError = nil
@@ -242,18 +242,18 @@ struct LoginView: View {
             }
         } label: {
             HStack(spacing: 10) {
-                SkjoldAppIcon(size: 26)
+                SkjoldAppIcon(size: 30)
                 Text(model.serverInfo?.name ?? model.serverURL?.host() ?? "Skjold")
-                    .font(.subheadline.weight(.semibold))
+                    .font(.headline)
                     .foregroundStyle(.white)
                     .lineLimit(1)
                 Image(systemName: "chevron.down")
                     .font(.system(size: 13, weight: .bold))
                     .foregroundStyle(OnboardingPalette.secondary)
             }
-            .padding(.leading, 7)
-            .padding(.trailing, 14)
-            .padding(.vertical, 7)
+            .padding(.leading, 8)
+            .padding(.trailing, 16)
+            .padding(.vertical, 8)
             .skjoldGlass(in: Capsule(), tint: Color(red: 0.55, green: 0.22, blue: 0.10).opacity(0.30), interactive: true)
             .contentShape(Capsule())
         }

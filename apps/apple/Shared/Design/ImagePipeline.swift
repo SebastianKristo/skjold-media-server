@@ -150,8 +150,12 @@ struct RemoteImage: View {
 
     var body: some View {
         ZStack {
-            // The placeholder stays under a filling image while it fades in (no dark dip mid-fade).
-            if let placeholderSymbol, image == nil || contentMode == .fill {
+            if let image {
+                Image(platformImage: image)
+                    .resizable()
+                    .aspectRatio(contentMode: contentMode)
+                    .transition(.opacity)
+            } else if let placeholderSymbol {
                 Rectangle()
                     .fill(Theme.placeholder)
                     .overlay {
@@ -159,12 +163,6 @@ struct RemoteImage: View {
                             .font(.title2)
                             .foregroundStyle(.secondary)
                     }
-            }
-            if let image {
-                Image(platformImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: contentMode)
-                    .transition(.opacity)
             }
         }
         .task(id: url) {
@@ -178,8 +176,7 @@ struct RemoteImage: View {
             }
             let loaded = await ImagePipeline.shared.image(for: url)
             guard !Task.isCancelled else { return }
-            // Fades in once loaded (≈200 ms); cached images appear at once.
-            withAnimation(.easeOut(duration: 0.2)) { image = loaded }
+            withAnimation(.easeOut(duration: 0.25)) { image = loaded }
         }
     }
 }
