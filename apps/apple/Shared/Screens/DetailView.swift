@@ -14,6 +14,7 @@ struct DetailView: View {
     @Environment(\.layout) private var layout
     @Environment(\.navigate) private var navigate
     @Environment(\.openURL) private var openURL
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     let itemId: String
 
@@ -207,13 +208,19 @@ struct DetailView: View {
     private func header(_ d: ItemDetail) -> some View {
         ZStack(alignment: .topLeading) {
             artwork(d)
+            // Title, meta and buttons rise in once, a few tens of milliseconds apart (Motion.swift).
             VStack(alignment: .leading, spacing: 16) {
                 titleView(d)
+                    .skjoldAppear()
                 switcher(d)
+                    .skjoldAppear(delay: 0.04)
                 metaLine(d)
+                    .skjoldAppear(delay: 0.07)
                 ratingLine(d)
+                    .skjoldAppear(delay: 0.1)
                 actions(d)
                     .padding(.top, 8)
+                    .skjoldAppear(delay: 0.13)
             }
             .padding(.horizontal, layout.gutter)
             .padding(.top, compact ? artHeight * 0.52 : artHeight * 0.24)
@@ -229,7 +236,8 @@ struct DetailView: View {
         return Color.clear
             .frame(maxWidth: .infinity)
             .frame(height: artHeight)
-            .overlay { RemoteImage(url: model.api.imageURL(path, width: ImageWidth.backdrop), placeholderSymbol: nil) }
+            // Fades in when loaded and cross-fades if the artwork changes (e.g. after «Rett treff»).
+            .overlay { RemoteImage(url: model.api.imageURL(path, width: ImageWidth.backdrop), placeholderSymbol: nil, fadeDuration: 0.45) }
             .clipped()
             .mask {
                 LinearGradient(stops: [
@@ -532,6 +540,8 @@ struct DetailView: View {
             Image(systemName: symbol)
                 .font(.system(size: pad ? 19 : 21, weight: .medium))
                 .contentTransition(.symbolEffect(.replace))
+                // Favoritt / sett / lastet ned: a small bounce when the state flips (not with Reduce Motion).
+                .symbolEffect(.bounce, value: reduceMotion ? "" : symbol)
                 .foregroundStyle(.white)
                 .frame(width: pad ? 46 : 52, height: pad ? 46 : 52)
                 .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.10), interactive: true)
@@ -635,7 +645,7 @@ struct DetailView: View {
                     .lineLimit(overviewExpanded ? nil : 3)
                     .frame(maxWidth: 900, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
-                    .onTapGesture { withAnimation(.easeInOut) { overviewExpanded.toggle() } }
+                    .onTapGesture { withAnimation(Motion.respecting(Motion.standard, reduceMotion: reduceMotion)) { overviewExpanded.toggle() } }
                     .accessibilityAddTraits(.isButton)
             }
             // «Regi: …» / «Manus: …» / «Skapt av: …»
@@ -729,6 +739,7 @@ struct DetailView: View {
             HStack {
                 Text(episodes.isEmpty ? "Episoder" : "\(episodes.count) episoder")
                     .font(.title2.weight(.bold))
+                    .contentTransition(.numericText())
                 Spacer()
                 #if !os(tvOS)
                 if d.type == .show, let season = seasons.first(where: { $0.id == selectedSeasonId }) {
@@ -741,8 +752,17 @@ struct DetailView: View {
                 #endif
             }
             .padding(.horizontal, layout.gutter)
+            // Switching season cross-fades the list (keyed on the season the episodes belong to, so a reload of
+            // the same season does not animate).
             episodeList
+                .id(episodeListKey)
+                .transition(.opacity)
         }
+        .animation(Motion.fade, value: episodeListKey)
+    }
+
+    private var episodeListKey: String {
+        episodes.first.map { $0.seasonId ?? $0.id } ?? ""
     }
 
     @ViewBuilder
@@ -807,7 +827,7 @@ struct DetailView: View {
                 .padding(.horizontal, layout.gutter)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 22) {
-                    ForEach(seasons) { season in
+                    StaggeredForEach(seasons) { season in
                         SiloPosterCard(item: season, width: 200,
                                        subtitle: season.childCount.map { $0 == 1 ? "1 episode" : "\($0) episoder" })
                     }
@@ -936,7 +956,7 @@ struct DetailView: View {
     private func togglePlayed(_ d: ItemDetail) async {
         do {
             let data = try await model.api.setPlayed(d.id, !d.userData.played)
-            detail?.userData = data
+            withAnimation(Motion.quick) { detail?.userData = data }
             model.libraryVersion += 1
         } catch {
             notice = error.localizedDescription
@@ -946,7 +966,7 @@ struct DetailView: View {
     private func toggleFavorite(_ d: ItemDetail) async {
         do {
             let data = try await model.api.setFavorite(d.id, !d.userData.favorite)
-            detail?.userData = data
+            withAnimation(Motion.quick) { detail?.userData = data }
             model.libraryVersion += 1
         } catch {
             notice = error.localizedDescription

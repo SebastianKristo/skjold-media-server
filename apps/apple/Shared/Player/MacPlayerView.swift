@@ -221,6 +221,8 @@ struct MacPlayerScreen: View {
             } label: {
                 Image(systemName: controller.isPaused ? "play.fill" : "pause.fill")
                     .font(.system(size: 17, weight: .semibold))
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(Motion.quick, value: controller.isPaused)
                     .foregroundStyle(.white)
                     .frame(width: 46, height: 46)
                     .contentShape(Circle())
@@ -295,8 +297,9 @@ struct MacPlayerScreen: View {
             }
             .padding(.trailing, 28)
             .padding(.bottom, controlsVisible && !settingsOpen ? Self.barHeight + Self.timelineHeight + 16 : 28)
-            .animation(.easeInOut(duration: 0.25), value: controller.activeSkipSegment?.id)
-            .animation(.easeInOut(duration: 0.25), value: controller.nextEpisode?.id)
+            // «Hopp over intro» and the next-episode card slide in from the right on a soft spring.
+            .animation(Motion.respecting(Motion.entrance, reduceMotion: Motion.prefersReducedMotion), value: controller.activeSkipSegment?.id)
+            .animation(Motion.respecting(Motion.entrance, reduceMotion: Motion.prefersReducedMotion), value: controller.nextEpisode?.id)
             .animation(.easeInOut(duration: 0.25), value: controlsVisible)
         }
         .ignoresSafeArea()

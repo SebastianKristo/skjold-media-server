@@ -271,9 +271,9 @@ struct TVBackdrop: View {
             if let url {
                 Color.clear
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .overlay { RemoteImage(url: url, placeholderSymbol: nil) }
+                    // RemoteImage keeps the old picture until the new one has loaded, then cross-fades (no dark dip).
+                    .overlay { RemoteImage(url: url, placeholderSymbol: nil, fadeDuration: 0.6) }
                     .clipped()
-                    .id(url)
                     .transition(.opacity)
             }
             LinearGradient(stops: [

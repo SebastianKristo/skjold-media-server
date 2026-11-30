@@ -68,7 +68,7 @@ struct EpisodeRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .skjoldCardPress()
 
             #if !os(tvOS)
             if let onDownload {
@@ -231,6 +231,8 @@ struct DownloadStatusButton: View {
             .font(.title3)
             .frame(width: 32, height: 32)
             .contentShape(Rectangle())
+            // Last ned → laster ned → lastet ned: a quick cross-fade between the states.
+            .animation(Motion.quick, value: entry?.state)
         }
         .buttonStyle(.borderless)
         .disabled(entry != nil)

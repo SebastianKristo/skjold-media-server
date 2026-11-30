@@ -99,7 +99,7 @@ struct TVRecommendedView: View {
             }
         }
         .focusScope(focusNamespace)
-        .animation(.spring(duration: 0.45, bounce: 0.08), value: heroCollapsed)
+        .animation(Motion.respecting(Motion.standard, reduceMotion: Motion.prefersReducedMotion), value: heroCollapsed)
         .task(id: "\(model.libraryVersion)") { await load() }
         .task(id: hero?.id) { await loadHeroDetail() }
         .onChange(of: focusedKey) { _, key in

@@ -133,19 +133,29 @@ enum ImageWidth {
     #endif
 }
 
-/// Async image view backed by `ImagePipeline`. Shows a neutral placeholder while loading.
+/// Async image view backed by `ImagePipeline`. Shows a neutral placeholder (with a soft shimmer) while loading.
+/// A loaded image fades in and settles from 103 % (Motion.swift); when the url changes the old picture stays until the
+/// new one is ready and the two cross-fade (heroes, backdrops). Cached images appear at once.
 struct RemoteImage: View {
     let url: URL?
     var contentMode: ContentMode = .fill
     var placeholderSymbol: String? = "photo"
+    /// Length of the fade / cross-fade (seconds). Large backdrops use a slower one.
+    var fadeDuration: Double = Motion.imageReveal
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var image: PlatformImage?
+    /// The url the shown image belongs to – its identity, so a new picture cross-fades with the old one.
+    @State private var shownURL: URL?
 
-    init(url: URL?, contentMode: ContentMode = .fill, placeholderSymbol: String? = "photo") {
+    init(url: URL?, contentMode: ContentMode = .fill, placeholderSymbol: String? = "photo", fadeDuration: Double = Motion.imageReveal) {
         self.url = url
         self.contentMode = contentMode
         self.placeholderSymbol = placeholderSymbol
-        _image = State(initialValue: url.flatMap { ImagePipeline.shared.cachedImage(for: $0) })
+        self.fadeDuration = fadeDuration
+        let cached = url.flatMap { ImagePipeline.shared.cachedImage(for: $0) }
+        _image = State(initialValue: cached)
+        _shownURL = State(initialValue: cached == nil ? nil : url)
     }
 
     var body: some View {
@@ -159,28 +169,48 @@ struct RemoteImage: View {
                             .font(.title2)
                             .foregroundStyle(.secondary)
                     }
+                    .skjoldShimmer(image == nil && url != nil)
             }
             if let image {
                 Image(platformImage: image)
                     .resizable()
                     .aspectRatio(contentMode: contentMode)
-                    .transition(.opacity)
+                    .id(shownURL)
+                    .transition(reveal)
             }
         }
         .task(id: url) {
             guard let url else {
                 image = nil
+                shownURL = nil
                 return
             }
+            if shownURL == url, image != nil { return }
             if let hit = ImagePipeline.shared.cachedImage(for: url) {
-                image = hit
+                if image == nil {
+                    image = hit
+                    shownURL = url
+                } else {
+                    withAnimation(.easeInOut(duration: fadeDuration)) { show(hit, for: url) }
+                }
                 return
             }
             let loaded = await ImagePipeline.shared.image(for: url)
             guard !Task.isCancelled else { return }
-            // Fades in once loaded (≈200 ms); cached images appear at once.
-            withAnimation(.easeOut(duration: 0.2)) { image = loaded }
+            withAnimation(.easeOut(duration: fadeDuration)) { show(loaded, for: url) }
         }
+    }
+
+    private func show(_ loaded: PlatformImage?, for url: URL) {
+        image = loaded
+        shownURL = loaded == nil ? nil : url
+    }
+
+    /// Fades in and settles from 103 %; the old picture just fades out. Reduce Motion: fade only.
+    private var reveal: AnyTransition {
+        reduceMotion
+            ? .opacity
+            : .asymmetric(insertion: .opacity.combined(with: .scale(scale: Motion.imageSettleScale)), removal: .opacity)
     }
 }
 

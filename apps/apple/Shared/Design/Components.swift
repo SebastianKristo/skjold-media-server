@@ -130,7 +130,7 @@ struct MediaCard<Artwork: View, Caption: View>: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldCardPress()
         #endif
     }
 
@@ -163,6 +163,7 @@ struct PosterCard: View {
                         ProgressBar(value: item.userData.progress).padding(8)
                     }
                 }
+                .skjoldZoomSource(item.id)
         } caption: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.title)
@@ -201,6 +202,7 @@ struct ThumbCard: View {
                 .overlay(alignment: .topTrailing) {
                     PlayedBadge(item: item).padding(6)
                 }
+                .skjoldZoomSource(item.id)
         } caption: {
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.cardTitle)
@@ -275,7 +277,7 @@ struct PersonCircle: View {
                 caption
             }
         }
-        .buttonStyle(.plain)
+        .skjoldCardPress()
         #endif
     }
 }
@@ -302,7 +304,8 @@ struct Shelf<Items: RandomAccessCollection, Card: View>: View where Items.Elemen
                 SectionTitle(title: title)
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack(alignment: .top, spacing: layout.cardSpacing) {
-                        ForEach(items) { item in
+                        // The first cards fade and rise in once, the first time the shelf appears (Motion.swift).
+                        StaggeredForEach(items) { item in
                             card(item)
                         }
                     }
@@ -345,6 +348,8 @@ struct LoadingView: View {
         ProgressView()
             .largeControlSize()
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            // Fades in after a short pause, so a fast load never flashes a spinner.
+            .skjoldAppear(delay: 0.25)
     }
 }
 

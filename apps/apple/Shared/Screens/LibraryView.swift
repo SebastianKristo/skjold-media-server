@@ -54,7 +54,7 @@ struct LibraryView: View {
                         .padding(.top, 40)
                 } else {
                     LazyVGrid(columns: columns, alignment: .leading, spacing: layout.cardSpacing * 1.6) {
-                        ForEach(items) { item in
+                        StaggeredForEach(items) { item in
                             PosterCard(item: item)
                                 .onAppear {
                                     if item.id == items.last?.id { Task { await loadMore() } }

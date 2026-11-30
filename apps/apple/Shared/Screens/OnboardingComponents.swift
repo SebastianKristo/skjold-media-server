@@ -298,36 +298,7 @@ struct OnboardingPrimaryButton: View {
     }
 }
 
-/// Subtle press feedback for custom buttons. On tvOS the focused button lifts and gets a light rim.
-struct PressScaleStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        PressScaleBody(configuration: configuration)
-    }
-
-    private struct PressScaleBody: View {
-        let configuration: ButtonStyleConfiguration
-        @Environment(\.isFocused) private var isFocused
-
-        var body: some View {
-            #if os(tvOS)
-            configuration.label
-                .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.05 : 1))
-                .brightness(isFocused ? 0.06 : 0)
-                .shadow(color: .black.opacity(isFocused ? 0.45 : 0), radius: 18, y: 10)
-                .overlay {
-                    Capsule().stroke(Color.white.opacity(isFocused ? 0.85 : 0), lineWidth: 2)
-                }
-                .animation(.spring(duration: 0.25), value: isFocused)
-                .animation(.spring(duration: 0.25), value: configuration.isPressed)
-            #else
-            configuration.label
-                .scaleEffect(configuration.isPressed ? 0.97 : 1)
-                .opacity(configuration.isPressed ? 0.9 : 1)
-                .animation(.spring(duration: 0.25), value: configuration.isPressed)
-            #endif
-        }
-    }
-}
+// PressScaleStyle ligger i Design/Motion.swift (felles bevegelsesspråk).
 
 /// Full-width Liquid Glass capsule for alternative actions («Logg inn med kode», «Logg inn med passkey» …).
 struct OnboardingSecondaryButton: View {

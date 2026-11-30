@@ -41,7 +41,8 @@ struct RouteDestination: View {
             #if os(tvOS)
             TVDetailView(itemId: id)
             #else
-            DetailView(itemId: id)
+            // iOS 18+: zooms out of the poster that was tapped (Motion.swift); a normal push otherwise.
+            DetailView(itemId: id).skjoldZoomDestination(id)
             #endif
         case .person(let id):
             #if os(tvOS)
@@ -64,6 +65,8 @@ struct RouteDestination: View {
 struct TabRoot<Content: View>: View {
     private let content: Content
     @State private var path = NavigationPath()
+    /// Poster → detail zoom transition (iOS 18+) within this stack.
+    @Namespace private var zoomNamespace
 
     init(@ViewBuilder content: () -> Content) {
         self.content = content()
@@ -82,6 +85,7 @@ struct TabRoot<Content: View>: View {
         .safeAreaInset(edge: .bottom, spacing: 0) { CastMiniPlayerSlot() }
         #endif
         .environment(\.navigate, NavigateAction { route in path.append(route) })
+        .environment(\.skjoldZoomNamespace, zoomNamespace)
     }
 }
 
@@ -115,7 +119,7 @@ private struct PhoneMainView: View {
                 RegularTabs()
             }
         }
-        .animation(.spring(duration: 0.35), value: cast.showsMiniPlayer)
+        .animation(Motion.standard, value: cast.showsMiniPlayer)
         // Expanded Chromecast controller (opened from the mini-controller)
         .sheet(isPresented: Binding(get: { cast.showExpanded }, set: { cast.showExpanded = $0 })) {
             CastExpandedView()

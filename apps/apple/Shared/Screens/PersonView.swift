@@ -87,7 +87,7 @@ struct PersonView: View {
                 if !person.items.isEmpty {
                     SectionTitle(title: "Filmer og serier")
                     LazyVGrid(columns: columns, alignment: .leading, spacing: layout.cardSpacing * 1.6) {
-                        ForEach(person.items) { credit in
+                        StaggeredForEach(person.items) { credit in
                             PosterCard(item: credit.summary, caption: credit.role.isEmpty ? nil : credit.role)
                         }
                     }

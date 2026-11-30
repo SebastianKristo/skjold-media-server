@@ -163,6 +163,7 @@ struct CustomPlayerView: View {
     @State private var scrubTime: Double?
     @State private var sheetPage: PlayerSheetPage?
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // Double-tap the left / right side to skip 15 s (each extra tap adds 15 s, like YouTube)
     @State private var lastTapSide = 0
     @State private var lastTapTime = Date.distantPast
@@ -218,15 +219,16 @@ struct CustomPlayerView: View {
             if let page = sheetPage {
                 PlayerSheetCard(controller: controller, root: page) { sheetPage = nil }
                     .environment(controller.model)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                     .zIndex(10)
             }
         }
         .background { keyboardShortcuts }
-        .animation(.spring(duration: 0.32), value: sheetPage)
+        // The «Undertekster» / «Innstillinger» card springs up from the bottom.
+        .animation(Motion.respecting(Motion.entrance, reduceMotion: reduceMotion), value: sheetPage)
         .preferredColorScheme(.dark)
         .persistentSystemOverlays(.hidden)
-        .animation(.easeInOut(duration: 0.22), value: controlsVisible)
+        .animation(.easeInOut(duration: 0.25), value: controlsVisible)
         .animation(.easeInOut(duration: 0.3), value: controller.isExternalPlaybackActive)
         .onAppear { scheduleHide() }
         .onChange(of: controller.isExternalPlaybackActive) { _, external in
@@ -395,6 +397,9 @@ struct CustomPlayerView: View {
             if controller.activeSkipSegment != nil { return controller.skipTitle }
             return nil
         }()
+        // A container that is always there, so the capsule's arrival and departure are animated (spring slide from the
+        // right; fade only with Reduce Motion) and the countdown digits roll.
+        ZStack {
         if let title {
             VStack {
                 Spacer()
@@ -404,6 +409,7 @@ struct CustomPlayerView: View {
                         if controller.nextEpisode != nil { controller.playNextEpisode() } else { controller.skipActiveSegment() }
                     } label: {
                         Text(title)
+                            .contentTransition(.numericText(countsDown: true))
                             .font(.system(size: 19, weight: .semibold))
                             .foregroundStyle(.black)
                             .padding(.horizontal, 26)
@@ -417,9 +423,11 @@ struct CustomPlayerView: View {
             }
             .padding(.horizontal, sizeClass == .regular ? 40 : 20)
             .padding(.bottom, controlsVisible ? 150 : 40)
-            .transition(.opacity.combined(with: .move(edge: .trailing)))
-            .animation(.spring(duration: 0.35), value: controlsVisible)
+            .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .trailing)))
+            .animation(Motion.respecting(Motion.standard, reduceMotion: reduceMotion), value: controlsVisible)
         }
+        }
+        .animation(Motion.respecting(Motion.entrance, reduceMotion: reduceMotion), value: title)
     }
 
     // MARK: Hardware keyboard (iPad)
@@ -471,6 +479,9 @@ struct CustomPlayerView: View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size * 0.4, weight: .bold))
+                // Spill av ⇄ pause morphs instead of popping.
+                .contentTransition(.symbolEffect(.replace))
+                .animation(Motion.quick, value: symbol)
                 .foregroundStyle(.white)
                 .frame(width: size, height: size)
                 .skjoldGlass(.clear, in: Circle(), tint: Color.black.opacity(0.45), interactive: true)

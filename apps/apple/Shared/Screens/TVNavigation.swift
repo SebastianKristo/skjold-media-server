@@ -160,6 +160,7 @@ struct TVDestinationRoot: View {
 
 struct TVSideMenu: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let selected: TVDestination
     var focus: FocusState<TVMenuItem?>.Binding
     let locked: Bool
@@ -193,7 +194,8 @@ struct TVSideMenu: View {
                 .strokeBorder(Color.white.opacity(0.1), lineWidth: 1)
         }
         .shadow(color: .black.opacity(expanded ? 0.45 : 0.25), radius: expanded ? 40 : 18, x: 0, y: 12)
-        .animation(.spring(duration: 0.38, bounce: 0.12), value: expanded)
+        // Opens and closes on a soft spring without visible bounce; a plain fade with Reduce Motion.
+        .animation(Motion.respecting(Motion.standard, reduceMotion: reduceMotion), value: expanded)
         .frame(maxHeight: .infinity, alignment: .center)
         .padding(.leading, TVMenuMetrics.leading)
         .contentShape(Rectangle())

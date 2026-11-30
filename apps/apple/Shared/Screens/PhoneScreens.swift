@@ -93,6 +93,7 @@ struct SiloPosterCard: View {
                         RoundedRectangle(cornerRadius: PhoneMetrics.posterRadius, style: .continuous)
                             .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
                     }
+                    .skjoldZoomSource(item.id, cornerRadius: PhoneMetrics.posterRadius)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(item.cardTitle)
                         .font(.sora(16, .semibold, relativeTo: .headline))
@@ -110,7 +111,7 @@ struct SiloPosterCard: View {
             .frame(width: width, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldCardPress()
         .itemContextMenu(item)
         .accessibilityLabel([item.cardTitle, subtitle ?? defaultSubtitle].compactMap { $0 }.joined(separator: ", "))
     }
@@ -143,6 +144,7 @@ struct PadPosterCard: View {
                                 .padding(.bottom, 7)
                         }
                     }
+                    .skjoldZoomSource(item.id, cornerRadius: 7)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(item.cardTitle)
                         .font(.system(size: 17, weight: .regular))
@@ -159,7 +161,7 @@ struct PadPosterCard: View {
             .frame(width: width, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldCardPress()
         .itemContextMenu(item)
         .accessibilityLabel([item.cardTitle, subtitle ?? defaultSubtitle].compactMap { $0 }.joined(separator: ", "))
     }
@@ -225,7 +227,7 @@ struct PadRow: View {
             PadSectionHeader(title: title, subtitle: subtitle, route: route)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 14) {
-                    ForEach(items) { PadPosterCard(item: $0) }
+                    StaggeredForEach(items) { PadPosterCard(item: $0) }
                 }
                 .padding(.horizontal, PhoneMetrics.gutter)
             }
@@ -283,7 +285,7 @@ struct SiloContinueCard: View {
             .frame(width: width, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldCardPress()
         .itemContextMenu(item)
         .accessibilityLabel("Spill av \(item.cardTitle)")
     }
@@ -368,13 +370,14 @@ struct PillPicker<Option: Hashable>: View {
     @Binding var selection: Option
     let title: (Option) -> String
     @Namespace private var namespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 2) {
             ForEach(options, id: \.self) { option in
                 let isOn = option == selection
                 Button {
-                    withAnimation(.spring(duration: 0.32)) { selection = option }
+                    withAnimation(Motion.respecting(Motion.standard, reduceMotion: reduceMotion)) { selection = option }
                 } label: {
                     Text(title(option))
                         .font(.system(size: 15, weight: .semibold))
@@ -704,23 +707,23 @@ struct PhoneHomeView: View {
         let resume = PhoneFormat.dedupe(home.continueWatching + home.nextUp)
         if !resume.isEmpty {
             PhoneRow("Fortsett å se", symbol: "play.circle.fill") {
-                ForEach(resume) { SiloContinueCard(item: $0) }
+                StaggeredForEach(resume) { SiloContinueCard(item: $0) }
             }
         }
         if !home.recentShows.isEmpty {
             PhoneRow("Nylig lagt til – serier", route: .library(.shows, genre: nil)) {
-                ForEach(home.recentShows) { SiloPosterCard(item: $0) }
+                StaggeredForEach(home.recentShows) { SiloPosterCard(item: $0) }
             }
         }
         if !home.recentMovies.isEmpty {
             PhoneRow("Nylig lagt til – filmer", route: .library(.movies, genre: nil)) {
-                ForEach(home.recentMovies) { SiloPosterCard(item: $0) }
+                StaggeredForEach(home.recentMovies) { SiloPosterCard(item: $0) }
             }
         }
         ForEach(home.rows, id: \.title) { row in
             if !row.items.isEmpty {
                 PhoneRow(row.title) {
-                    ForEach(row.items) { SiloPosterCard(item: $0) }
+                    StaggeredForEach(row.items) { SiloPosterCard(item: $0) }
                 }
             }
         }
@@ -853,32 +856,32 @@ private struct LibraryRecommendedSection: View {
         VStack(alignment: .leading, spacing: 30) {
             if !resume.isEmpty {
                 PhoneRow("Fortsett å se", symbol: "play.circle.fill") {
-                    ForEach(resume) { SiloContinueCard(item: $0) }
+                    StaggeredForEach(resume) { SiloContinueCard(item: $0) }
                 }
             }
             if !recent.isEmpty {
                 PhoneRow("Nylig lagt til", route: .library(kind, genre: nil)) {
-                    ForEach(recent) { SiloPosterCard(item: $0) }
+                    StaggeredForEach(recent) { SiloPosterCard(item: $0) }
                 }
             }
             if !episodes.isEmpty {
                 PhoneRow("Nylig sendte episoder") {
-                    ForEach(episodes) { SiloPosterCard(item: $0) }
+                    StaggeredForEach(episodes) { SiloPosterCard(item: $0) }
                 }
             }
             if !topRated.isEmpty {
                 PhoneRow("Høyest vurdert") {
-                    ForEach(topRated) { SiloPosterCard(item: $0) }
+                    StaggeredForEach(topRated) { SiloPosterCard(item: $0) }
                 }
             }
             if !unwatched.isEmpty {
                 PhoneRow("Ikke sett ennå") {
-                    ForEach(unwatched) { SiloPosterCard(item: $0) }
+                    StaggeredForEach(unwatched) { SiloPosterCard(item: $0) }
                 }
             }
             ForEach(genreRows) { row in
                 PhoneRow(row.name, route: .library(kind, genre: row.name)) {
-                    ForEach(row.items) { SiloPosterCard(item: $0) }
+                    StaggeredForEach(row.items) { SiloPosterCard(item: $0) }
                 }
             }
             if !loaded {
@@ -963,7 +966,7 @@ private struct LibraryBrowseSection: View {
             .padding(.horizontal, PhoneMetrics.gutter)
 
             LazyVGrid(columns: columns, spacing: 22) {
-                ForEach(items) { item in
+                StaggeredForEach(items) { item in
                     SiloPosterCard(item: item, width: nil)
                         .onAppear {
                             if item.id == items.last?.id { Task { await loadMore() } }
@@ -1026,7 +1029,7 @@ private struct LibraryCategoriesSection: View {
 
     var body: some View {
         LazyVGrid(columns: columns, spacing: 12) {
-            ForEach(genres) { genre in
+            StaggeredForEach(genres) { genre in
                 NavigationLink(value: Route.library(kind, genre: genre.name)) {
                     ArtworkView(url: model.api.imageURL(genre.backdropUrl, width: ImageWidth.thumb), aspectRatio: 16.0 / 10.0,
                                 cornerRadius: 16, placeholderSymbol: "square.grid.2x2")
@@ -1049,7 +1052,7 @@ private struct LibraryCategoriesSection: View {
                             .padding(12)
                         }
                 }
-                .buttonStyle(.plain)
+                .skjoldCardPress()
             }
         }
         .padding(.horizontal, PhoneMetrics.gutter)
@@ -1121,18 +1124,18 @@ struct DiscoverView: View {
     private var forYou: some View {
         if !topRated.isEmpty {
             PhoneRow("Høyt vurdert i biblioteket ditt") {
-                ForEach(topRated) { SiloPosterCard(item: $0) }
+                StaggeredForEach(topRated) { SiloPosterCard(item: $0) }
             }
         }
         if !recent.isEmpty {
             PhoneRow("Nylig lagt til") {
-                ForEach(recent) { SiloPosterCard(item: $0) }
+                StaggeredForEach(recent) { SiloPosterCard(item: $0) }
             }
         }
         ForEach(home?.rows ?? [], id: \.title) { row in
             if !row.items.isEmpty {
                 PhoneRow(row.title) {
-                    ForEach(row.items) { SiloPosterCard(item: $0) }
+                    StaggeredForEach(row.items) { SiloPosterCard(item: $0) }
                 }
             }
         }
@@ -1149,7 +1152,7 @@ struct DiscoverView: View {
                 .padding(.top, 40)
         } else {
             LazyVGrid(columns: columns, spacing: 22) {
-                ForEach(grid) { SiloPosterCard(item: $0, width: nil) }
+                StaggeredForEach(grid) { SiloPosterCard(item: $0, width: nil) }
             }
             .padding(.horizontal, PhoneMetrics.gutter)
         }
@@ -1200,12 +1203,12 @@ struct CalendarEntryCard: View {
     var body: some View {
         if entry.isInLibrary {
             NavigationLink(value: Route.item(entry.librarySummary.id)) { label }
-                .buttonStyle(.plain)
+                .skjoldCardPress()
                 .itemContextMenu(entry.librarySummary)
                 .accessibilityLabel(accessibilityText)
         } else {
             Button { onRequest(entry) } label: { label }
-                .buttonStyle(.plain)
+                .skjoldCardPress()
                 .accessibilityLabel(accessibilityText)
                 .accessibilityHint(model.canRequestDownloads ? model.requestVerb : "")
         }
@@ -1241,6 +1244,7 @@ struct CalendarEntryCard: View {
                     RoundedRectangle(cornerRadius: PhoneMetrics.posterRadius, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
                 }
+                .skjoldZoomSource(entry.librarySummary.id, cornerRadius: PhoneMetrics.posterRadius)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .font(.sora(16, .semibold, relativeTo: .headline))
@@ -1425,7 +1429,7 @@ struct CalendarView: View {
         let items = days.first { $0.date == isoDay(date) }?.items ?? []
         if !items.isEmpty {
             PhoneRow(Self.longDay(date).capitalized(with: Locale(identifier: "nb_NO"))) {
-                ForEach(items) { entry in
+                StaggeredForEach(items) { entry in
                     CalendarEntryCard(entry: entry) { requestEntry = $0 }
                 }
             }

@@ -185,7 +185,7 @@ struct TVPlayerInfoCard: View {
         }
         .padding(.top, 70)
         .padding(.trailing, 90)
-        .animation(.spring(duration: 0.45, bounce: 0.1), value: controller.nextEpisode?.id)
+        .animation(Motion.entrance, value: controller.nextEpisode?.id)
         .allowsHitTesting(false)
         .ignoresSafeArea()
         .environment(\.colorScheme, .dark)

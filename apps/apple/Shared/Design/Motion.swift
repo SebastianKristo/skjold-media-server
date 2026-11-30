@@ -1,0 +1,365 @@
+import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+// MARK: - Bevegelsesspråket
+//
+// Felles for alle Skjold Media-klientene (web og Android bruker de samme verdiene):
+// - mikrointeraksjoner (trykk, fokus, små tilstandsskift) 120–200 ms,
+// - innganger og overganger 250–400 ms,
+// - fjær uten synlig sprett, bare opasitet / skala / forskyvning,
+// - aldri animasjon på hver dataoppdatering,
+// - «Reduser bevegelse» gir en enkel toning eller ingenting.
+
+enum Motion {
+    /// Mikrointeraksjoner: trykk, fokus, små tilstandsskift (160 ms).
+    static let quick = Animation.easeOut(duration: 0.16)
+    /// Trykk på kort og knapper: rask fjær uten sprett.
+    static let press = Animation.spring(response: 0.22, dampingFraction: 0.9)
+    /// De fleste overganger (paneler, kort, menyer): fjær uten synlig sprett.
+    static let standard = Animation.spring(response: 0.35, dampingFraction: 0.85)
+    /// Innganger (rader, overskrifter, kort i spilleren).
+    static let entrance = Animation.spring(response: 0.4, dampingFraction: 0.9)
+    /// Krysstoning av innhold (episodelister, tekst, tellere).
+    static let fade = Animation.easeInOut(duration: 0.28)
+    /// Den eneste animasjonen når «Reduser bevegelse» er på: en kort, rolig toning.
+    static let reduced = Animation.easeInOut(duration: 0.2)
+
+    /// Bilder toner inn på 300 ms og «setter seg» fra denne skalaen.
+    static let imageReveal: Double = 0.3
+    static let imageSettleScale: CGFloat = 1.03
+
+    /// Trinnvis inngang i rader og rutenett: 35 ms mellom kortene, bare de første åtte, 8 pt løft.
+    static let staggerStep: Double = 0.035
+    static let staggerLimit = 8
+    static let rise: CGFloat = 8
+    /// Kort som kommer til syne senere enn dette etter at raden dukket opp (rulling), vises uten inngang.
+    static let staggerWindow: TimeInterval = 0.6
+
+    /// Systeminnstillingen «Reduser bevegelse» for kode utenfor visninger (visninger bruker miljøverdien).
+    static var prefersReducedMotion: Bool {
+        #if os(macOS)
+        NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        #else
+        UIAccessibility.isReduceMotionEnabled
+        #endif
+    }
+
+    /// `animation`, eller den korte toningen når «Reduser bevegelse» er på.
+    static func respecting(_ animation: Animation, reduceMotion: Bool) -> Animation {
+        reduceMotion ? reduced : animation
+    }
+}
+
+// MARK: - Inngang
+
+/// Holder tiden en rad eller et rutenett først ble vist, så bare kortene som er synlige da får inngangen.
+final class EntranceClock {
+    private var start: Date?
+
+    /// Sekunder siden første kort i raden dukket opp (0 for det første).
+    func elapsed() -> TimeInterval {
+        let now = Date()
+        guard let start else {
+            self.start = now
+            return 0
+        }
+        return now.timeIntervalSince(start)
+    }
+}
+
+/// Toner inn og løfter seg 8 pt første gang visningen dukker opp – aldri igjen ved ny data eller tilbakenavigering.
+private struct SkjoldAppearModifier: ViewModifier {
+    let delay: Double
+    let clock: EntranceClock?
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var shown: Bool
+
+    init(delay: Double, enabled: Bool = true, clock: EntranceClock? = nil) {
+        self.delay = delay
+        self.clock = clock
+        #if os(tvOS)
+        // Apple TV: no entrance – a fully transparent card can miss the first focus, and focus has its own motion.
+        _shown = State(initialValue: true)
+        #else
+        _shown = State(initialValue: !enabled)
+        #endif
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown || reduceMotion ? 0 : Motion.rise)
+            .onAppear {
+                guard !shown else { return }
+                if let clock, clock.elapsed() > Motion.staggerWindow {
+                    shown = true
+                    return
+                }
+                withAnimation(reduceMotion ? Motion.reduced : Motion.entrance.delay(delay)) { shown = true }
+            }
+    }
+}
+
+extension View {
+    /// Første inngang: toning + 8 pt løft (bare toning med «Reduser bevegelse»).
+    func skjoldAppear(delay: Double = 0) -> some View {
+        modifier(SkjoldAppearModifier(delay: delay))
+    }
+
+    /// Trinnvis inngang for kort nummer `index` i en rad. Bare de første åtte animeres.
+    func skjoldAppear(index: Int, clock: EntranceClock?) -> some View {
+        modifier(SkjoldAppearModifier(delay: Double(min(index, Motion.staggerLimit)) * Motion.staggerStep,
+                                      enabled: index < Motion.staggerLimit, clock: clock))
+    }
+}
+
+/// `ForEach` der de første kortene toner inn trinnvis første gang raden vises.
+struct StaggeredForEach<Data: RandomAccessCollection, Content: View>: View where Data.Element: Identifiable {
+    let data: Data
+    let content: (Data.Element) -> Content
+
+    @State private var clock = EntranceClock()
+
+    init(_ data: Data, @ViewBuilder content: @escaping (Data.Element) -> Content) {
+        self.data = data
+        self.content = content
+    }
+
+    var body: some View {
+        ForEach(Array(data.enumerated()), id: \.element.id) { index, element in
+            content(element)
+                .skjoldAppear(index: index, clock: clock)
+        }
+    }
+}
+
+// MARK: - Trykk
+
+/// Diskret trykkrespons for egne knapper (skala 0,97). På Apple TV løfter den fokuserte knappen seg og får en lys kant.
+struct PressScaleStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        PressScaleBody(configuration: configuration)
+    }
+
+    private struct PressScaleBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.isFocused) private var isFocused
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            #if os(tvOS)
+            configuration.label
+                .scaleEffect(configuration.isPressed ? 0.97 : (isFocused ? 1.05 : 1))
+                .brightness(isFocused ? 0.06 : 0)
+                .shadow(color: .black.opacity(isFocused ? 0.45 : 0), radius: 18, y: 10)
+                .overlay {
+                    Capsule().stroke(Color.white.opacity(isFocused ? 0.85 : 0), lineWidth: 2)
+                }
+                .animation(Motion.respecting(Motion.standard, reduceMotion: reduceMotion), value: isFocused)
+                .animation(Motion.press, value: configuration.isPressed)
+            #else
+            configuration.label
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+                .opacity(configuration.isPressed ? 0.9 : 1)
+                .animation(Motion.press, value: configuration.isPressed)
+            #endif
+        }
+    }
+}
+
+#if !os(tvOS)
+/// Kort (plakater, «Fortsett å se», kategorier, personer): krymper til 0,97 mens det holdes, og forteller
+/// zoom-kilden at det er dette kortet som åpnes. Ser ellers ut som `.plain`. Apple TV bruker `.card` (fokusløft).
+struct CardPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        CardPressBody(configuration: configuration)
+    }
+
+    private struct CardPressBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+        var body: some View {
+            configuration.label
+                .environment(\.skjoldCardPressed, configuration.isPressed)
+                .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
+                .opacity(configuration.isPressed ? 0.92 : 1)
+                .animation(Motion.press, value: configuration.isPressed)
+        }
+    }
+}
+#endif
+
+extension View {
+    /// Trykkrespons for kort: `CardPressStyle` på iPhone, iPad og Mac, `.plain` på Apple TV (fokusløftet tar over).
+    @ViewBuilder
+    func skjoldCardPress() -> some View {
+        #if os(tvOS)
+        self.buttonStyle(.plain)
+        #else
+        self.buttonStyle(CardPressStyle())
+        #endif
+    }
+}
+
+private struct CardPressedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+private struct ZoomNamespaceKey: EnvironmentKey {
+    static let defaultValue: Namespace.ID? = nil
+}
+
+extension EnvironmentValues {
+    /// Sant mens kortet rundt holdes nede (satt av `CardPressStyle`).
+    var skjoldCardPressed: Bool {
+        get { self[CardPressedKey.self] }
+        set { self[CardPressedKey.self] = newValue }
+    }
+
+    /// Navnerommet for zoom-overgangen plakat → detaljside (ett per navigasjonsstabel, satt av `TabRoot`).
+    var skjoldZoomNamespace: Namespace.ID? {
+        get { self[ZoomNamespaceKey.self] }
+        set { self[ZoomNamespaceKey.self] = newValue }
+    }
+}
+
+// MARK: - Zoom plakat → detaljside (iOS 18+)
+//
+// Samme element kan stå i flere rader (f.eks. «Nylig lagt til» og «Topp vurdert»). For at zoomen skal starte fra
+// plakaten som faktisk ble trykket, bærer bare det sist trykkede kortet elementets id som kilde; de andre har en
+// egen, unik id. Detaljsiden zoomer bare når den åpnes fra et slikt kort – ellers vanlig push.
+
+@Observable
+final class ZoomSourceTracker {
+    static let shared = ZoomSourceTracker()
+
+    /// Kortet som sist ble trykket, og elementet det viser.
+    private(set) var activeCard: UUID?
+    private(set) var activeItem: String?
+
+    func press(card: UUID, item: String) {
+        activeCard = card
+        activeItem = item
+    }
+}
+
+private struct ZoomSourceModifier: ViewModifier {
+    let itemId: String
+    let cornerRadius: CGFloat
+
+    @Environment(\.skjoldZoomNamespace) private var namespace
+    @Environment(\.skjoldCardPressed) private var pressed
+    @State private var card = UUID()
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if let namespace {
+            if #available(iOS 18, *) {
+                let tracker = ZoomSourceTracker.shared
+                let sourceID = tracker.activeCard == card ? itemId : "kort-\(card.uuidString)"
+                content
+                    .matchedTransitionSource(id: sourceID, in: namespace) { source in
+                        source.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                    }
+                    .onChange(of: pressed) { _, isPressed in
+                        if isPressed { tracker.press(card: card, item: itemId) }
+                    }
+            } else {
+                content
+            }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+/// Bestemmer én gang (når siden bygges) om detaljsiden skal zoome inn fra et kort, så overgangen ikke bytter
+/// underveis og siden aldri bygges på nytt.
+private struct ZoomDestinationModifier: ViewModifier {
+    @Environment(\.skjoldZoomNamespace) private var namespace
+    @State private var sourceID: String?
+
+    init(itemId: String) {
+        let tracker = ZoomSourceTracker.shared
+        _sourceID = State(initialValue: tracker.activeItem == itemId && !Motion.prefersReducedMotion ? itemId : nil)
+    }
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if let namespace, let sourceID {
+            if #available(iOS 18, *) {
+                content.navigationTransition(.zoom(sourceID: sourceID, in: namespace))
+            } else {
+                content
+            }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+extension View {
+    /// Plakaten detaljsiden zoomer ut fra (iOS 18+; ellers ingen endring).
+    func skjoldZoomSource(_ itemId: String, cornerRadius: CGFloat = Theme.cardRadius) -> some View {
+        modifier(ZoomSourceModifier(itemId: itemId, cornerRadius: cornerRadius))
+    }
+
+    /// Detaljsiden zoomer inn fra plakaten som ble trykket (iOS 18+; ellers vanlig push).
+    func skjoldZoomDestination(_ itemId: String) -> some View {
+        modifier(ZoomDestinationModifier(itemId: itemId))
+    }
+}
+
+// MARK: - Lasting
+
+/// Et mykt lysskjær som glir over plassholderen mens bildet lastes. Vises ikke med «Reduser bevegelse».
+private struct ShimmerModifier: ViewModifier {
+    let active: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content.overlay {
+            if active && !reduceMotion {
+                ShimmerBand()
+            }
+        }
+    }
+}
+
+private struct ShimmerBand: View {
+    @State private var phase: CGFloat = -0.6
+
+    var body: some View {
+        GeometryReader { geo in
+            LinearGradient(colors: [.white.opacity(0), .white.opacity(0.07), .white.opacity(0)],
+                           startPoint: .leading, endPoint: .trailing)
+                .frame(width: geo.size.width * 0.6, height: geo.size.height)
+                .offset(x: phase * geo.size.width * 1.6)
+        }
+        .clipped()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+        .onAppear {
+            withAnimation(.easeInOut(duration: 1.4).repeatForever(autoreverses: false)) { phase = 1 }
+        }
+    }
+}
+
+extension View {
+    /// Lysskjær over en plassholder mens noe lastes.
+    func skjoldShimmer(_ active: Bool = true) -> some View {
+        modifier(ShimmerModifier(active: active))
+    }
+}
