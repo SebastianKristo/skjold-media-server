@@ -345,16 +345,11 @@ struct SidebarHeader: View {
 
     var body: some View {
         HStack(spacing: 10) {
-            BrandMark(height: 18)
-                .frame(width: 36, height: 36)
-                .background(Circle().fill(Brand.card))
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Skjold Media").font(.sora(16, .semibold, relativeTo: .headline))
-                Text(model.serverInfo?.name ?? "Medieserver")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
+            MediaLogo(height: 30)
+                .accessibilityLabel("Skjold Media")
+            Text(model.serverInfo?.name ?? "Medieserver")
+                .font(.sora(16, .semibold, relativeTo: .headline))
+                .lineLimit(1)
             Spacer(minLength: 0)
             if !model.network.isConnected {
                 Image(systemName: "wifi.slash")

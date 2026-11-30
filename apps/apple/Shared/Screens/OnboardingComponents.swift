@@ -115,18 +115,21 @@ struct SkjoldWordmark: View {
     }
 }
 
-/// Small rounded "app icon" used in the server chip: the five-bar Skjold mark on the brand card colour.
+/// Small rounded app icon used in the server chip: the Skjold Media icon «Vifte» (Appikon-Vifte in the asset catalogs).
 struct SkjoldAppIcon: View {
     var size: CGFloat = 28
     var body: some View {
-        RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-            .fill(Brand.card)
-            .overlay { BrandMark(height: size * 0.42) }
+        Image("Appikon-Vifte")
+            .resizable()
+            .interpolation(.high)
+            .scaledToFill()
+            .frame(width: size, height: size)
+            .clipShape(RoundedRectangle(cornerRadius: size * 0.26, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
                     .stroke(Color.white.opacity(0.18), lineWidth: 0.5)
             }
-            .frame(width: size, height: size)
+            .accessibilityHidden(true)
     }
 }
 

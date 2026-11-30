@@ -88,6 +88,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(SKJOLD_BUNDLE_PREFIX).app
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        # Alternative appikoner (Innstillinger → Appikon, se Shared/App/AppIconChoice.swift). actool legger dem inn i
+        # CFBundleIcons i Info.plist. Ikonene lages av media/brand/lag-ikoner.mjs.
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-StorOgLiten AppIcon-Skjermstabel"
+        ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         PRODUCT_NAME: Skjold
         TARGETED_DEVICE_FAMILY: "1,2"
@@ -154,7 +158,7 @@ targets:
     sources:
       - path: Shared
       - path: Resources/PrivacyInfo.xcprivacy
-      # Lagdelt app-ikon (parallakse) og Top Shelf-bilder. Lages av tools/make_icons.py.
+      # Lagdelt app-ikon (parallakse) og Top Shelf-bilder. Lages av media/brand/lag-ikoner.mjs.
       - path: Resources/TVAssets.xcassets
       - path: Resources/Fonts
         type: folder

@@ -28,6 +28,8 @@ struct SkjoldApp: App {
         WindowGroup {
             RootView()
                 .environment(model)
+                // Dock-ikonet brukeren har valgt i Innstillinger → Appikon.
+                .onAppear { AppIconSwitcher.applySavedIcon() }
         }
         .defaultSize(width: 1280, height: 820)
         .commands {

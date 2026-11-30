@@ -12,6 +12,8 @@ struct SettingsView: View {
     @State private var showPasswordSheet = false
     @State private var showLinkDevice = false
     @State private var imageCacheSize: Int64 = 0
+    @State private var appIcon: AppIconChoice = .vifte
+    @State private var appIconError: String?
 
     var body: some View {
         Form {
@@ -22,11 +24,19 @@ struct SettingsView: View {
             #endif
             accountSection
             serverSection
+            #if !os(tvOS)
+            if AppIconSwitcher.isSupported {
+                appIconSection
+            }
+            #endif
             appSection
         }
         .formStyle(.grouped)
         .navigationTitle("Innstillinger")
-        .task { imageCacheSize = ImagePipeline.shared.diskUsage }
+        .task {
+            imageCacheSize = ImagePipeline.shared.diskUsage
+            appIcon = AppIconSwitcher.current
+        }
         .sheet(isPresented: $showPasswordSheet) {
             NavigationStack { ChangePasswordView() }
                 .tint(Theme.accent)
@@ -176,6 +186,79 @@ struct SettingsView: View {
             }
         }
     }
+
+    #if !os(tvOS)
+    /// «Appikon»: tre valg med forhåndsvisning. Glass-kort fra Theme.swift; det valgte er tonet i aksentfargen.
+    private var appIconSection: some View {
+        Section {
+            GlassGroup(spacing: 10) {
+                HStack(spacing: 10) {
+                    ForEach(AppIconChoice.allCases) { choice in
+                        appIconButton(choice)
+                    }
+                }
+            }
+            .padding(.vertical, 6)
+        } header: {
+            Text("Appikon")
+        } footer: {
+            if let appIconError {
+                Text(appIconError).foregroundStyle(.red)
+            } else {
+                #if os(macOS)
+                Text("Ikonet i Dock byttes mens appen kjører. Finder og Launchpad viser standardikonet.")
+                #else
+                Text("Velg hvilket ikon Skjold Media har på Hjem-skjermen.")
+                #endif
+            }
+        }
+    }
+
+    private func appIconButton(_ choice: AppIconChoice) -> some View {
+        let selected = appIcon == choice
+        return Button {
+            selectAppIcon(choice)
+        } label: {
+            VStack(spacing: 8) {
+                AppIconPreview(choice: choice, size: 58)
+                Text(choice.title)
+                    .font(.sora(12, selected ? .semibold : .regular, relativeTo: .caption))
+                    .foregroundStyle(selected ? Color.primary : Color.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 12)
+            .padding(.horizontal, 4)
+            .contentShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .skjoldGlass(selected ? .regular : .clear, cornerRadius: 18, tint: selected ? Theme.accent.opacity(0.28) : nil, interactive: true)
+            .overlay {
+                if selected {
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Theme.accent, lineWidth: 1.5)
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(choice.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func selectAppIcon(_ choice: AppIconChoice) {
+        guard choice != appIcon else { return }
+        let previous = appIcon
+        appIcon = choice
+        appIconError = nil
+        Task {
+            do {
+                try await AppIconSwitcher.set(choice)
+            } catch {
+                appIcon = previous
+                appIconError = "Kunne ikke bytte appikon: \(error.localizedDescription)"
+            }
+        }
+    }
+    #endif
 
     private var appSection: some View {
         Section("Appen") {
