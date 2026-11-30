@@ -247,13 +247,13 @@ export function LibrariesPage() {
               <Row label="Forhåndsvisninger i tidslinjen" help="Små bilder når du drar i tidslinjen.">
                 <Select label="Forhåndsvisninger i tidslinjen" value={s.trickplayMode} onChange={(v) => f.set('trickplayMode', v)} options={MARKER_OPTIONS} />
               </Row>
-              <Row label="Intromarkører" help="Finner introen så «Hopp over intro» kan vises." disabledReason={jf ? `${JF} kommer markørene fra Jellyfin (f.eks. Intro Skipper).` : null}>
-                <Select label="Intromarkører" disabled={jf} value={s.introMarkersMode} onChange={(v) => f.set('introMarkersMode', v)} options={MARKER_OPTIONS} />
+              <Row label="Intromarkører" help="Finner introen så «Hopp over intro» kan vises.">
+                <Select label="Intromarkører" value={s.introMarkersMode} onChange={(v) => f.set('introMarkersMode', v)} options={MARKER_OPTIONS} />
               </Row>
-              <Row label="Rulletekstmarkører" help="Finner rulleteksten for «Neste episode»." disabledReason={jf ? `${JF} kommer markørene fra Jellyfin.` : null}>
-                <Select label="Rulletekstmarkører" disabled={jf} value={s.creditsMarkersMode} onChange={(v) => f.set('creditsMarkersMode', v)} options={MARKER_OPTIONS} />
+              <Row label="Rulletekstmarkører" help="Finner rulleteksten for «Neste episode».">
+                <Select label="Rulletekstmarkører" value={s.creditsMarkersMode} onChange={(v) => f.set('creditsMarkersMode', v)} options={MARKER_OPTIONS} />
               </Row>
-              <Row label="Hopp-over-markører" help={jf ? 'Jellyfin, med manuelle markører fra Skjold på toppen.' : 'Lydavtrykk sammenlignet mellom episoder, pluss kapittelnavn.'}>
+              <Row label="Hopp-over-markører" help={jf ? 'Lydavtrykk sammenlignet mellom episoder, pluss kapittelnavn – og markører fra Jellyfin-plugins som Intro Skipper.' : 'Lydavtrykk sammenlignet mellom episoder, pluss kapittelnavn.'}>
                 <Button onClick={() => setDrawer('markorer')}>Vis dekning</Button>
               </Row>
             </Section>

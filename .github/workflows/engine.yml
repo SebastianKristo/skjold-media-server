@@ -1,8 +1,8 @@
 name: Medie-motor (Jellyfin) e2e
 
 # Builds the real image (Skjold + bundled Jellyfin), starts it with dummy media named after real titles and
-# checks through Skjold's own API that Jellyfin matched them against TMDB, that playback (HLS through Skjold)
-# works and that the plugin catalog is reachable. Needs internet access (TMDB, repo.jellyfin.org).
+# checks through Skjold's own API that Jellyfin matched them against TMDB, that playback (HLS through Skjold) and
+# seeking work, that trickplay and intro markers appear and that the plugin catalog is reachable. Needs internet access (TMDB, repo.jellyfin.org).
 
 on:
   push:
@@ -39,8 +39,8 @@ jobs:
           mk() { mkdir -p "$(dirname "$1")"; ffmpeg -v error -y -f lavfi -i "testsrc2=size=1280x720:rate=24" -f lavfi -i "sine=frequency=440:sample_rate=48000" \
             -t "$2" -map 0:v -map 1:a -c:v libx264 -preset ultrafast -pix_fmt yuv420p -c:a ac3 "$1"; }
           mk "e2e-media/movies/The Matrix (1999)/The Matrix (1999).mkv" 30
-          mk "e2e-media/tv/Breaking Bad/Season 01/Breaking Bad - S01E01.mkv" 20
-          mk "e2e-media/tv/Breaking Bad/Season 01/Breaking Bad - S01E02.mkv" 20
+          # Episodes: 240 s, the same 30 s intro at 8 s / 25 s and the same credits – intro detection, trickplay and seeking
+          node server/scripts/test-media.mjs episodes "e2e-media/tv/Breaking Bad/Season 01" "Breaking Bad - S01E" 240 2
           find e2e-media -type f
 
       - uses: docker/setup-buildx-action@v3

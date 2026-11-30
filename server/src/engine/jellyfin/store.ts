@@ -36,4 +36,17 @@ db.exec(`
     file_key TEXT, size INTEGER, error TEXT, item_json TEXT, created_at TEXT NOT NULL
   );
   CREATE INDEX IF NOT EXISTS jf_downloads_user ON jf_downloads(user_id);
+  -- Skjold's own intro/credits detection for Jellyfin items (analysis.ts): audio fingerprints per media source and the
+  -- seasons already analysed (signature = episodes + file sizes + marker kinds, so changed seasons are analysed again)
+  CREATE TABLE IF NOT EXISTS jf_fingerprints (
+    media_source_id TEXT NOT NULL, region TEXT NOT NULL, region_start REAL NOT NULL, file_size INTEGER NOT NULL,
+    data BLOB NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY (media_source_id, region)
+  );
+  CREATE TABLE IF NOT EXISTS jf_segment_scans (season_id TEXT PRIMARY KEY, signature TEXT NOT NULL, scanned_at TEXT NOT NULL);
+  CREATE TABLE IF NOT EXISTS jf_state (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 `);
+
+// jf_segments.source: 'manual' (Skjold editor, only used with an override row) or 'detected' / 'chapter' (analysis.ts)
+if (!db.prepare('PRAGMA table_info(jf_segments)').all().some((c: any) => c.name === 'source')) {
+  db.exec("ALTER TABLE jf_segments ADD COLUMN source TEXT NOT NULL DEFAULT 'manual'");
+}

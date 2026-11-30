@@ -598,10 +598,13 @@ struct TrickplayThumbnail: View {
         ZStack(alignment: .topLeading) {
             Color.black
             if let sheet, loadedPath == path {
+                // Scaled from the sheet's real pixel size (thumbnail width → `width`): a last sheet may hold fewer
+                // rows / columns than `columns × rows`, and stretching it to the full grid would pick wrong tiles.
+                let scale = width / CGFloat(max(trickplay.width, 1))
                 Image(platformImage: sheet)
                     .resizable()
                     .interpolation(.medium)
-                    .frame(width: width * CGFloat(trickplay.columns), height: height * CGFloat(trickplay.rows))
+                    .frame(width: sheet.size.width * sheet.scale * scale, height: sheet.size.height * sheet.scale * scale)
                     .offset(x: -width * CGFloat(pos.column), y: -height * CGFloat(pos.row))
             }
         }

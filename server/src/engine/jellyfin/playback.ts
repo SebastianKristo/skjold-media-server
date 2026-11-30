@@ -44,7 +44,16 @@ interface PlaySession {
   allowIds: Set<string>;
   /** Cast sessions (and queued cast episodes) live longer than 10 min without requests. */
   keepAliveMs?: number;
+  /** Segment requests to Jellyfin, one at a time (see the HLS proxy). */
+  segmentChain: Promise<void>;
+  /** Last progress report said paused – a paused player makes no requests for a long time. */
+  paused?: boolean;
 }
+
+/** Media segment of a Jellyfin HLS stream (hls1/main/12.mp4, …/-1.mp4 is the fMP4 init segment). */
+const SEGMENT_RE = /\/hls1\/[^/]+\/-?\d+\.(?:ts|mp4|m4s|aac)$/i;
+const SEGMENT_ABORT_GRACE_MS = 2000;
+const PAUSED_KEEPALIVE_MS = 4 * 3600_000;
 
 const sessions = new Map<string, PlaySession>();
 const sourcePaths = new Map<string, { path: string; container: string }>();
@@ -160,9 +169,14 @@ function pickSubtitle(subs: Track[], prefs: { subtitleMode: string; subtitleLang
   }
 }
 
-function trickplayFor(d: Dto, msId: string) {
-  const byWidth = d.Trickplay?.[msId] ?? d.Trickplay?.[d.Id];
-  if (!byWidth) return null;
+/**
+ * Trickplay info from the item's `Trickplay` field: { [mediaSourceId]: { [width]: TrickplayInfo } }. The sheet URL
+ * names the source whose sheets were found (Jellyfin serves /Videos/{id}/Trickplay/{width}/{index}.jpg?mediaSourceId=).
+ */
+export function trickplayFor(d: Dto, msId: string) {
+  const key = d.Trickplay?.[msId] ? msId : d.Trickplay?.[d.Id] ? d.Id : null;
+  const byWidth = key ? d.Trickplay[key] : null;
+  if (!key || !byWidth) return null;
   const widths = Object.keys(byWidth).map(Number).sort((a, b) => a - b);
   if (!widths.length) return null;
   const w = widths.find((x) => x >= 320) ?? widths[widths.length - 1]!;
@@ -175,17 +189,17 @@ function trickplayFor(d: Dto, msId: string) {
     columns: t.TileWidth,
     rows: t.TileHeight,
     count: t.ThumbnailCount,
-    sheetUrl: `/api/trickplay/${msId}/${w}/{index}.jpg`,
+    sheetUrl: `/api/trickplay/${key.replace(/-/g, '')}/${w}/{index}.jpg`,
   };
 }
 
 /** Remove credentials from a Jellyfin URL / playlist line (Jellyfin may embed ApiKey in TranscodingUrl). */
-function stripKeys(u: string) {
+export function stripKeys(u: string) {
   return u
-    .replace(/([?&])(api_key|apikey)=[^&\s]*/gi, '$1')
+    .replace(/([?&])(api_key|apikey)=[^&\s"]*/gi, '$1')
     .replace(/\?&+/g, '?')
     .replace(/&&+/g, '&')
-    .replace(/[?&](?=\s|$)/gm, '');
+    .replace(/[?&](?=["\s]|$)/gm, '');
 }
 
 async function stopJellyfin(s: PlaySession) {
@@ -221,7 +235,9 @@ export function endSession(key: string) {
 
 setInterval(() => {
   const t = Date.now();
-  for (const s of sessions.values()) if (t - s.lastAccess > (s.keepAliveMs ?? 10 * 60_000)) endSession(s.key);
+  // A paused player makes no requests (and reports progress only once), so it keeps its session much longer –
+  // otherwise resuming / seeking after a long pause hit «Avspillingsøkten er utløpt».
+  for (const s of sessions.values()) if (t - s.lastAccess > (s.keepAliveMs ?? (s.paused ? PAUSED_KEEPALIVE_MS : 10 * 60_000))) endSession(s.key);
 }, 60_000).unref();
 
 async function playback(req: FastifyRequest, itemId: string) {
@@ -324,6 +340,7 @@ async function playback(req: FastifyRequest, itemId: string) {
     title: d.Type === 'Episode' ? `${d.SeriesName ?? ''} – ${d.Name}` : d.Name,
     allowIds: new Set([d.Id, ms.Id].map((x) => x.toLowerCase())),
     keepAliveMs: cast.target ? CAST_KEEPALIVE_MS : undefined,
+    segmentChain: Promise.resolve(),
   });
   const [segments, next] = await Promise.all([segmentsFor(d.Id), nextEpisodeOf(userId, d).catch(() => null)]);
   req.log.info({ item: d.Name, method, reasons }, 'playback (jellyfin)');
@@ -425,14 +442,57 @@ export function registerPlayback(app: FastifyInstance) {
     s.lastAccess = Date.now();
     const sp = new URLSearchParams(req.url.split('?')[1] ?? '');
     for (const k of [...sp.keys()]) if (/^(api_?key|token)$/i.test(k)) sp.delete(k);
-    const token = await jfUserToken(s.userId);
     const q = sp.toString();
-    const res = await jfFetch('GET', `/${rest}${q ? `?${q}` : ''}`, {
-      token,
-      deviceId: s.deviceId,
-      headers: req.headers.range ? { Range: String(req.headers.range) } : {},
-      timeoutMs: 5 * 60_000,
+    // Seeking: AVPlayer cancels its in-flight segment request on every seek and asks for the segment at the new
+    // position. A far segment makes Jellyfin restart ffmpeg while it holds a per-playlist lock that does not observe
+    // cancellation, so every abandoned request was still processed (one ffmpeg start each) before the segment the
+    // player now wants – rapid seeks / double-taps / scrubbing queued up several restarts (seconds each on a NAS).
+    // Segment requests of a session therefore go to Jellyfin one at a time, and a request whose player has already
+    // hung up while it waited here is dropped without reaching Jellyfin. An abandoned request that is already in
+    // Jellyfin gets a short grace period (it usually finishes the restart the next request needs anyway).
+    const isSegment = SEGMENT_RE.test(rest);
+    const hangup = new AbortController();
+    let gone = false;
+    reply.raw.once('close', () => {
+      if (reply.raw.writableFinished) return;
+      gone = true;
+      if (isSegment) setTimeout(() => hangup.abort(), SEGMENT_ABORT_GRACE_MS).unref();
+      else hangup.abort();
     });
+    let release = () => {};
+    if (isSegment) {
+      const prev = s.segmentChain;
+      let done!: () => void;
+      const mine = new Promise<void>((r) => (done = r));
+      s.segmentChain = prev.then(() => mine);
+      release = () => done();
+      await prev;
+      if (gone) {
+        release();
+        return reply.code(499).send();
+      }
+    }
+    let res: Response;
+    try {
+      const token = await jfUserToken(s.userId);
+      res = await jfFetch('GET', `/${rest}${q ? `?${q}` : ''}`, {
+        token,
+        deviceId: s.deviceId,
+        headers: req.headers.range ? { Range: String(req.headers.range) } : {},
+        timeoutMs: 5 * 60_000,
+        signal: hangup.signal,
+      });
+    } catch (e) {
+      release();
+      if (gone) return reply.code(499).send();
+      throw e;
+    }
+    release();
+    s.lastAccess = Date.now();
+    if (gone) {
+      await res.body?.cancel().catch(() => undefined);
+      return reply.code(499).send();
+    }
     if (!res.ok && res.status !== 206) {
       reply.code(res.status === 404 ? 404 : 502);
       return { error: `Jellyfin: ${res.status}` };
@@ -465,6 +525,7 @@ export function registerPlayback(app: FastifyInstance) {
     if (s && s.itemId === b.itemId && s.userId === userId) {
       s.position = position;
       s.lastAccess = Date.now();
+      s.paused = !!b.paused && b.event !== 'stop';
       const token = await jfUserToken(userId);
       const info = {
         ItemId: s.itemId, MediaSourceId: s.mediaSourceId, PlaySessionId: s.playSessionId, PositionTicks: ticks(position), IsPaused: !!b.paused,

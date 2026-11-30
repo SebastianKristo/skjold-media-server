@@ -562,6 +562,9 @@ export function registerBrowse() {
       run('DELETE FROM jf_segment_overrides WHERE item_id = ?', id);
       run('DELETE FROM jf_segments WHERE item_id = ?', id);
     }
+    // …and Skjold's own detection (chapters + audio fingerprints) for the seasons involved
+    const { queueSeasonsOf } = await import('./analysis.js');
+    await queueSeasonsOf(ids).catch((e) => console.warn(`[engine] markører: ${e?.message ?? e}`));
     const tasks = await jf<Dto[]>('GET', '/ScheduledTasks').catch(() => [] as Dto[]);
     const t =
       tasks.find((x) => /intro|credits|segment/i.test(`${x.Key} ${x.Name}`) && !/clean/i.test(x.Key ?? '')) ?? null;

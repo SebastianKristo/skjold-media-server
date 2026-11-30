@@ -24,6 +24,7 @@ import { registerDownloads, resumeEngineDownloads } from './jellyfin/downloads.j
 import { registerAdmin, queueMigration } from './jellyfin/admin.js';
 import { registerPluginRoutes, OFFICIAL_REPOSITORY } from './jellyfin/plugins.js';
 import { debugItem } from './jellyfin/debug.js';
+import { startJellyfinAnalysis } from './jellyfin/analysis.js';
 import type { Dto } from './jellyfin/map.js';
 import fs from 'node:fs';
 
@@ -124,6 +125,8 @@ async function afterReady() {
     queueMigration({ libraries: s.jellyfinManaged, watchState: hasBuiltinState });
   }
   await pruneUsers().catch(() => undefined);
+  // Intro/credits detection for Jellyfin items + trickplay for libraries that existed before (analysis.ts)
+  startJellyfinAnalysis();
   await resumeEngineDownloads(async (itemId, msId) => {
     const d = await itemById(itemId, 'MediaSources');
     return d?.MediaSources?.find((m: Dto) => m.Id === msId) ?? d?.MediaSources?.[0] ?? null;

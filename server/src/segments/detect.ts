@@ -5,7 +5,8 @@ import { getSettings } from '../settings.js';
 import { fingerprint, findSharedRegion, type SharedRegion } from './fingerprint.js';
 import type { Chapter } from '../library/probe.js';
 
-interface Ep {
+/** An episode for detection (builtin item or Jellyfin item – ids are only used as keys). */
+export interface Ep {
   id: string;
   sourceId: string;
   path: string;
@@ -16,9 +17,11 @@ interface Ep {
 const INTRO_MAX_REGION = 600; // seconds analysed from the start
 const CREDITS_REGION = 360; // seconds analysed at the end
 
-type SegType = 'intro' | 'credits' | 'recap' | 'preview';
+export type SegType = 'intro' | 'credits' | 'recap' | 'preview';
+export type DetectedSegment = { type: SegType; start: number; end: number; source: string };
+export type FingerprintFn = (ep: Ep, region: 'start' | 'end') => Promise<{ data: Uint32Array; start: number }>;
 
-function chapterSegments(chapters: Chapter[], duration: number): { type: SegType; start: number; end: number }[] {
+export function chapterSegments(chapters: Chapter[], duration: number): { type: SegType; start: number; end: number }[] {
   const out: { type: SegType; start: number; end: number }[] = [];
   for (const c of chapters) {
     const t = (c.title ?? '').toLowerCase().trim();
@@ -33,17 +36,21 @@ function chapterSegments(chapters: Chapter[], duration: number): { type: SegType
   return out;
 }
 
-async function getFingerprint(ep: Ep, region: 'start' | 'end'): Promise<{ data: Uint32Array; start: number }> {
-  const cached = get<{ data: Uint8Array; region_start: number }>(
-    'SELECT data, region_start FROM fingerprints WHERE media_source_id = ? AND region = ?',
-    ep.sourceId, region,
-  );
-  if (cached) {
-    const buf = Buffer.from(cached.data);
-    const arr = new Uint32Array(buf.length / 4);
-    for (let i = 0; i < arr.length; i++) arr[i] = buf.readUInt32LE(i * 4);
-    return { data: arr, start: cached.region_start };
-  }
+/** Packs / unpacks a fingerprint for the database (little-endian uint32). */
+export function packFingerprint(data: Uint32Array): Buffer {
+  const buf = Buffer.alloc(data.length * 4);
+  data.forEach((v, i) => buf.writeUInt32LE(v, i * 4));
+  return buf;
+}
+export function unpackFingerprint(data: Uint8Array): Uint32Array {
+  const buf = Buffer.from(data);
+  const arr = new Uint32Array(buf.length / 4);
+  for (let i = 0; i < arr.length; i++) arr[i] = buf.readUInt32LE(i * 4);
+  return arr;
+}
+
+/** Fingerprint of the analysed region at the start (intro) or end (credits) of an episode – no caching. */
+export async function computeFingerprint(ep: Ep, region: 'start' | 'end'): Promise<{ data: Uint32Array; start: number }> {
   let start = 0;
   let dur: number;
   if (region === 'start') {
@@ -52,12 +59,19 @@ async function getFingerprint(ep: Ep, region: 'start' | 'end'): Promise<{ data: 
     dur = Math.min(CREDITS_REGION, ep.duration * 0.25);
     start = Math.max(0, ep.duration - dur);
   }
-  const data = await fingerprint(ep.path, start, dur);
-  const buf = Buffer.alloc(data.length * 4);
-  data.forEach((v, i) => buf.writeUInt32LE(v, i * 4));
+  return { data: await fingerprint(ep.path, start, dur), start };
+}
+
+async function getFingerprint(ep: Ep, region: 'start' | 'end'): Promise<{ data: Uint32Array; start: number }> {
+  const cached = get<{ data: Uint8Array; region_start: number }>(
+    'SELECT data, region_start FROM fingerprints WHERE media_source_id = ? AND region = ?',
+    ep.sourceId, region,
+  );
+  if (cached) return { data: unpackFingerprint(cached.data), start: cached.region_start };
+  const { data, start } = await computeFingerprint(ep, region);
   run(
     'INSERT OR REPLACE INTO fingerprints (media_source_id, region, region_start, data, created_at) VALUES (?, ?, ?, ?, ?)',
-    ep.sourceId, region, start, buf, now(),
+    ep.sourceId, region, start, packFingerprint(data), now(),
   );
   return { data, start };
 }
@@ -87,9 +101,18 @@ function episodesOfSeason(seasonId: string): Ep[] {
   ).map((r) => ({ id: r.id, sourceId: r.sid, path: r.path, duration: r.duration, chapters: json<Chapter[]>(r.chapters, []) }));
 }
 
-export async function detectSeason(seasonId: string, progress: (p: number) => void = () => {}, kinds: { intro: boolean; credits: boolean } = { intro: true, credits: true }) {
-  const eps = episodesOfSeason(seasonId).filter((e) => e.duration > 120);
-  const results = new Map<string, { type: SegType; start: number; end: number; source: string }[]>();
+/**
+ * Shared-region detection for the episodes of one season (sorted by episode number): chapter names first, then intros
+ * (start region) and credits (end region) found by comparing audio fingerprints with neighbouring episodes.
+ * Used by builtin (detectSeason) and by the Jellyfin engine (engine/jellyfin/segments.ts).
+ */
+export async function detectEpisodes(
+  eps: Ep[],
+  kinds: { intro: boolean; credits: boolean },
+  getFp: FingerprintFn,
+  progress: (p: number) => void = () => {},
+): Promise<Map<string, DetectedSegment[]>> {
+  const results = new Map<string, DetectedSegment[]>();
   for (const e of eps) results.set(e.id, chapterSegments(e.chapters, e.duration).map((s) => ({ ...s, source: 'chapter' })));
 
   if (eps.length >= 2) {
@@ -98,8 +121,8 @@ export async function detectSeason(seasonId: string, progress: (p: number) => vo
       const key = `${Math.min(i, j)}:${Math.max(i, j)}:${region}`;
       if (!pairCache.has(key)) {
         const [lo, hi] = [Math.min(i, j), Math.max(i, j)];
-        const fa = await getFingerprint(eps[lo]!, region);
-        const fb = await getFingerprint(eps[hi]!, region);
+        const fa = await getFp(eps[lo]!, region);
+        const fb = await getFp(eps[hi]!, region);
         const r = findSharedRegion(fa.data, fb.data, region === 'start' ? { minLength: 15, maxLength: 150 } : { minLength: 15 });
         pairCache.set(key, r);
       }
@@ -130,7 +153,7 @@ export async function detectSeason(seasonId: string, progress: (p: number) => vo
           if (found) break;
         }
         if (!found) continue;
-        const fp = await getFingerprint(ep, region);
+        const fp = await getFp(ep, region);
         let start = fp.start + found.start;
         let end = fp.start + found.end;
         if (type === 'intro' && start < 2) start = 0;
@@ -142,7 +165,14 @@ export async function detectSeason(seasonId: string, progress: (p: number) => vo
       }
     }
   }
-  for (const [id, segs] of results) saveDetected(id, segs.filter((x) => (x.type !== 'intro' || kinds.intro) && (x.type !== 'credits' || kinds.credits)), kinds);
+  for (const [id, segs] of results) results.set(id, segs.filter((x) => (x.type !== 'intro' || kinds.intro) && (x.type !== 'credits' || kinds.credits)));
+  return results;
+}
+
+export async function detectSeason(seasonId: string, progress: (p: number) => void = () => {}, kinds: { intro: boolean; credits: boolean } = { intro: true, credits: true }) {
+  const eps = episodesOfSeason(seasonId).filter((e) => e.duration > 120);
+  const results = await detectEpisodes(eps, kinds, getFingerprint, progress);
+  for (const [id, segs] of results) saveDetected(id, segs, kinds);
 }
 
 export async function detectMovieChapters(itemId: string) {

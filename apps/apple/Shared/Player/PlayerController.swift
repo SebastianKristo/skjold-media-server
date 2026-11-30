@@ -85,6 +85,15 @@ final class PlayerController {
     @ObservationIgnored private var duration: Double = 0
     @ObservationIgnored private(set) var currentTime: Double = 0
     @ObservationIgnored private var pendingSeek: Double?
+    // Seeking («chase seek», Apple QA1820): one AVPlayer seek at a time, the newest target wins. Every seek makes
+    // AVPlayer cancel its segment request and ask for a new one – over HLS from the server (Jellyfin restarts the
+    // transcoder for a far segment) a burst of seeks from scrubbing / double-taps queued up restarts.
+    @ObservationIgnored private var seekInFlight = false
+    @ObservationIgnored private var chaseTarget: Double?
+    @ObservationIgnored private var playAfterSeek = false
+    @ObservationIgnored private var seekGeneration = 0
+    /// Target of a seek that has not finished yet – shown on the timeline (and reported) instead of the old position.
+    @ObservationIgnored private(set) var seekTarget: Double?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
     @ObservationIgnored private var rateObservation: NSKeyValueObservation?
@@ -334,6 +343,11 @@ final class PlayerController {
         loadArtwork(into: item)
         #endif
         pendingSeek = start > 1 ? start : nil
+        seekGeneration += 1
+        seekInFlight = false
+        chaseTarget = nil
+        seekTarget = nil
+        playAfterSeek = false
 
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in self?.itemStatusChanged() }
@@ -381,12 +395,13 @@ final class PlayerController {
             if duration <= 0, item.duration.seconds.isFinite { duration = item.duration.seconds }
             applyLegibleSelection()
             updateNowPlaying(force: true)
-            if let seekTarget = pendingSeek {
+            if let target = pendingSeek {
+                // Start / resume position, or a seek the user made while the item was still loading
                 pendingSeek = nil
-                player.seek(to: CMTime(seconds: seekTarget, preferredTimescale: 600),
-                            toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
-                    Task { @MainActor in self?.player.play() }
-                }
+                seekTarget = target
+                chaseTarget = target
+                playAfterSeek = true
+                if !seekInFlight { performChaseSeek() }
             }
             notifyIfChanged()
         case .failed:
@@ -422,11 +437,13 @@ final class PlayerController {
 
     // MARK: Periodic tick
 
-    private func tick(_ time: Double) {
-        guard time.isFinite, !stopped else { return }
+    private func tick(_ reported: Double) {
+        guard reported.isFinite, !stopped else { return }
         let now = Date()
         let delta = now.timeIntervalSince(lastTick)
         lastTick = now
+        // While a seek runs AVPlayer still reports the old position – keep the target so the knob doesn't jump back
+        let time = seekTarget ?? reported
         currentTime = time
 
         if !cues.isEmpty {
@@ -515,9 +532,45 @@ final class PlayerController {
     }
 
     func seek(to seconds: Double) {
-        player.seek(to: CMTime(seconds: max(0, seconds), preferredTimescale: 600),
+        guard seconds.isFinite else { return }
+        let target = duration > 1 ? min(max(0, seconds), duration - 0.5) : max(0, seconds)
+        seekTarget = target
+        currentTime = target
+        guard let item = player.currentItem, item.status == .readyToPlay else {
+            // Still loading (start, quality / audio switch): seek there when ready instead of to the start position
+            pendingSeek = target
+            notifyIfChanged()
+            return
+        }
+        chaseTarget = target
+        if !seekInFlight { performChaseSeek() }
+    }
+
+    /// Seeks to `chaseTarget`; when a newer target arrived meanwhile, seeks again once this seek has finished.
+    private func performChaseSeek() {
+        guard let target = chaseTarget else {
+            seekInFlight = false
+            return
+        }
+        chaseTarget = nil
+        seekInFlight = true
+        let generation = seekGeneration
+        player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)) { [weak self] _ in
-            Task { @MainActor in self?.updateNowPlaying(force: true) }
+            Task { @MainActor in
+                guard let self, generation == self.seekGeneration else { return }
+                if self.chaseTarget != nil {
+                    self.performChaseSeek()
+                    return
+                }
+                self.seekInFlight = false
+                self.seekTarget = nil
+                if self.playAfterSeek {
+                    self.playAfterSeek = false
+                    self.player.play()
+                }
+                self.updateNowPlaying(force: true)
+            }
         }
     }
 

@@ -56,6 +56,8 @@ export interface JfRequest {
   deviceId?: string;
   timeoutMs?: number;
   headers?: Record<string, string>;
+  /** Aborts the request (e.g. the client hung up) – combined with the timeout. */
+  signal?: AbortSignal;
 }
 
 /** Low-level request returning the raw Response (for streaming / proxying). */
@@ -80,11 +82,12 @@ export async function jfFetch(method: string, path: string, opts: JfRequest = {}
       method,
       headers,
       body,
-      signal: AbortSignal.timeout(opts.timeoutMs ?? 30_000),
+      signal: opts.signal ? AbortSignal.any([opts.signal, AbortSignal.timeout(opts.timeoutMs ?? 30_000)]) : AbortSignal.timeout(opts.timeoutMs ?? 30_000),
       redirect: 'manual',
     });
   } catch (e: any) {
     if (e?.name === 'TimeoutError') throw new HttpError(504, 'Medie-motoren (Jellyfin) svarte ikke i tide');
+    if (opts.signal?.aborted) throw new HttpError(499, 'Forespørselen ble avbrutt');
     throw new HttpError(503, 'Får ikke kontakt med medie-motoren (Jellyfin)');
   }
 }

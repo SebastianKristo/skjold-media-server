@@ -196,6 +196,36 @@ await api('/api/playback/progress', { method: 'POST', body: { itemId: matrix.id,
 await api('/api/playback/progress', { method: 'POST', body: { itemId: matrix.id, sessionId: pb.sessionId, position: 4, paused: true, event: 'stop' } });
 await api(`/api/hls/${pb.sessionId}`, { method: 'DELETE' });
 
+// ---- Seeking, trickplay and intro markers on the episodes (engine.yml makes them with scripts/test-media.mjs:
+// 240 s, the same 30 s intro at 8 s / 25 s, the same 40 s credits at the end) ----
+const { checkSeeking, IOS } = await import('./seek-check.mjs');
+const apiWithToken = Object.assign((p, o) => api(p, o), { get token() { return token; } });
+for (const quality of ['original', '480p-1']) {
+  await checkSeeking({ base, api: apiWithToken, ok: assert, log, itemId: show.eps[0].id, device: IOS, quality, label: show.eps[0].title });
+}
+
+const playbackOf = async (id) => {
+  const r = (await api(`/api/items/${id}/playback`, { method: 'POST', body: { device: IOS } })).data;
+  await api(`/api/hls/${r.sessionId}`, { method: 'DELETE', allowError: true });
+  return r;
+};
+const tp = await until('trickplay for episoden (Jellyfin)', async () => (await playbackOf(show.eps[0].id)).trickplay, 600_000, 10_000);
+assert(tp.count >= Math.floor(show.eps[0].runtime / tp.interval) - 1 && tp.columns > 0 && tp.rows > 0, `trickplay: ${tp.count} bilder à ${tp.width}×${tp.height}, ${tp.columns}×${tp.rows} per ark, hvert ${tp.interval} s`);
+const sheet = await fetch(base + tp.sheetUrl.replace('{index}', '0'));
+const sheetBytes = (await sheet.arrayBuffer()).byteLength;
+assert(sheet.status === 200 && /^image\/jpeg/.test(sheet.headers.get('content-type') ?? '') && sheetBytes > 1000, `trickplay-ark 0 → ${sheet.status} ${sheet.headers.get('content-type')} (${sheetBytes} byte)`);
+
+for (const [i, ep] of show.eps.slice(0, 2).entries()) {
+  const want = 8 + i * 17;
+  const intro = await until(`intro funnet i ${ep.title} (Skjolds egen gjenkjenning)`, async () => {
+    const segs = (await playbackOf(ep.id)).segments ?? [];
+    return segs.find((x) => x.type === 'intro') ?? null;
+  }, 600_000, 10_000);
+  assert(Math.abs(intro.start - want) <= 1.5 && Math.abs(intro.end - (want + 30)) <= 1.5, `intro ${intro.start.toFixed(2)}–${intro.end.toFixed(2)} s (ventet ${want}–${want + 30} ±1,5)`);
+}
+const markers = (await api('/api/admin/markers')).data;
+assert(markers.supported && markers.shows.some((x) => x.intro >= 2), `Hopp-over-markører: ${markers.shows.map((x) => `${x.title} intro ${x.intro}/${x.episodes}`).join(', ')}`);
+
 // ---- Plugins ----
 const installed = (await api('/api/plugins')).data;
 assert(installed.length > 0, `installerte plugins (${installed.map((p) => p.name).join(', ')})`);

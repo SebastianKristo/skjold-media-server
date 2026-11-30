@@ -209,21 +209,35 @@ export async function nextEpisodeOf(userId: string, d: Dto): Promise<Dto | null>
   return i >= 0 ? eps[i + 1] ?? null : null;
 }
 
-// ---------- Segments (Jellyfin media segments + Skjold manual overrides) ----------
+// ---------- Segments (Jellyfin media segments + Skjold detection + Skjold manual overrides) ----------
 
+/**
+ * An item with a Skjold override uses only its manual segments. Otherwise Jellyfin's media segments (segment provider
+ * plugins such as Intro Skipper) come first and Skjold's own detection (analysis.ts – chapter names and audio
+ * fingerprints, like builtin) fills in the kinds Jellyfin has none of.
+ */
 export async function segmentsFor(itemId: string) {
   if (get('SELECT item_id FROM jf_segment_overrides WHERE item_id = ?', itemId)) {
     return all<{ id: string; type: string; start: number; end: number }>(
-      'SELECT id, type, start, "end" FROM jf_segments WHERE item_id = ? ORDER BY start',
+      `SELECT id, type, start, "end" FROM jf_segments WHERE item_id = ? AND source = 'manual' ORDER BY start`,
       itemId,
     ).map((s) => ({ ...s, source: 'manual' as const }));
   }
+  let fromJf: NonNullable<ReturnType<typeof segment>>[] = [];
   try {
     const r = await jf<{ Items: Dto[] }>('GET', `/MediaSegments/${itemId}`);
-    return (r.Items ?? []).map(segment).filter((s): s is NonNullable<typeof s> => !!s).sort((a, b) => a.start - b.start);
+    fromJf = (r.Items ?? []).map(segment).filter((s): s is NonNullable<typeof s> => !!s);
   } catch {
-    return [];
+    /* no segments / no provider */
   }
+  const have = new Set(fromJf.map((s) => s.type));
+  const own = all<{ id: string; type: string; start: number; end: number; source: string }>(
+    `SELECT id, type, start, "end", source FROM jf_segments WHERE item_id = ? AND source <> 'manual'`,
+    itemId,
+  )
+    .filter((s) => !have.has(s.type as any))
+    .map((s) => ({ id: s.id, type: s.type, start: s.start, end: s.end, source: (s.source === 'chapter' ? 'chapter' : 'detected') as 'chapter' | 'detected' }));
+  return [...fromJf, ...own].sort((a, b) => a.start - b.start);
 }
 
 // ---------- Libraries ----------

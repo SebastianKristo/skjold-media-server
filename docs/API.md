@@ -508,13 +508,20 @@ Env defaults: `SKJOLD_ENGINE=jellyfin`, `SKJOLD_JELLYFIN_BIN` (default `/jellyfi
 
 Engine-mode notes: every Skjold user gets a hidden Jellyfin user (watch state / favourites live in Jellyfin). HLS from Jellyfin is
 proxied under the capability path `/api/engine/s/<sessionId>/videos/…` (public like `/api/hls/*`; the Jellyfin API key never reaches
-clients). `SubtitleTrack.id` is `js_<mediaSourceId>_<key>`; cue edits and offsets are stored in Skjold. Manual segments
-(`PUT /segments`) are Skjold overrides on top of Jellyfin's media segments (Intro→intro, Outro→credits, Recap, Preview).
+clients). Media segment requests of one session go to Jellyfin one at a time, and a request the player has already
+cancelled (AVPlayer does on every seek) is dropped before it reaches Jellyfin – Jellyfin restarts ffmpeg for a far segment
+under a lock, so abandoned seeks would otherwise queue up restarts. A paused session (last progress report `paused`) is
+kept 4 h instead of 10 min. `SubtitleTrack.id` is `js_<mediaSourceId>_<key>`; cue edits and offsets are stored in Skjold.
+Segments: Jellyfin's media segments (Intro→intro, Outro→credits, Recap, Preview – needs a provider plugin such as Intro
+Skipper) + Skjold's own detection for episodes (same detector as builtin, run per season by the server; builtin results for
+the same files are reused) for the kinds Jellyfin has none of; manual segments (`PUT /segments`) are Skjold overrides on top.
 Identify accepts pasted TMDB/IMDb links or ids in `q`; results also carry `providerIds`, `imdbId`, `tvdbId`, `provider`.
 
 ## Trickplay (forhåndsvisning i tidslinjen)
 Thumbnail sheets (JPEG grids) for scrubbing previews. Thumbnail `i` is in sheet `floor(i / (columns*rows))`, at column
-`i % columns` and row `floor(i / columns) % rows`; it shows time `i * interval`. Generated in the background after a scan
+`i % columns` and row `floor(i / columns) % rows`; it covers `[i * interval, (i + 1) * interval)` (Jellyfin takes the frame in the
+middle), so a client shows thumbnail `floor(t / interval)` for time `t`. Scale a sheet from its real pixel size (`width` px per
+thumbnail) – a last sheet may hold fewer rows. Generated in the background after a scan
 (builtin engine: ffmpeg, 320 px wide every 10 s, 10×10 per sheet) or taken from Jellyfin's trickplay (engine mode).
 `GET /api/trickplay/:itemId/:width/:index.jpg` – no token needed (like images). `null` in PlaybackInfo until generated.
 
@@ -539,7 +546,7 @@ Unknown keys are ignored. In Jellyfin mode the marked (J) settings are also writ
 | `cwWeeks` / `cwMaxItems` / `cwSeasonPremieres` | 1–520 (16) / 1–100 (20) / bool (true) | «Fortsett å se» window, max (continue + next up together), next-up season premieres (episode 1 of season ≥ 2). Both engines (`/api/home`) |
 | `playedThresholdPct` | 50–100 (90) | played threshold; J: `MaxResumePct` |
 | `playCompletion` | `threshold` \| `credits` \| `earliest` (earliest) | when progress marks an item played (builtin); credits = first credits marker in the second half, threshold without marker |
-| `trickplayMode` / `introMarkersMode` / `creditsMarkersMode` | `never` \| `scheduled` \| `scheduledAndAdded` | builtin: generated in the maintenance window and/or after scans/playback; J (trickplay only): `EnableTrickplayImageExtraction` / `ExtractTrickplayImagesDuringLibraryScan` + task triggers. Markers in Jellyfin mode come from Jellyfin |
+| `trickplayMode` / `introMarkersMode` / `creditsMarkersMode` | `never` \| `scheduled` \| `scheduledAndAdded` | builtin: generated in the maintenance window and/or after scans/playback; J: trickplay = `EnableTrickplayImageExtraction` / `ExtractTrickplayImagesDuringLibraryScan` + task triggers («Generate Trickplay Images» is also started once for existing libraries); markers = Skjold's own detection (chapter names + audio fingerprints, per season, new/changed seasons found every minute; `scheduled` = «Analyser media») stored as Skjold segments – Jellyfin media segments (e.g. Intro Skipper) win per kind, manual Skjold markers win over both |
 | `dbCacheSizeMB` | 2–2048 (16) | `PRAGMA cache_size` of the Skjold database |
 | `libraryOrder` | string[] | order of `GET /api/libraries` (both engines) |
 | `autoCollections` | bool (false) | J only: `AutomaticallyAddToCollection` |
@@ -553,7 +560,7 @@ Unknown keys are ignored. In Jellyfin mode the marked (J) settings are also writ
 | `transcodeQuality` | `auto` \| `speed` \| `quality` | libx264 preset/CRF for HLS: veryfast/21, superfast/23, medium/19; J: `EncoderPreset`, `H264Crf`/`H265Crf` |
 | `transcodeTempDir` | path (`<data>/transcode`) | HLS session folders; J (bundled Jellyfin only): `TranscodingTempPath` = `<dir>/jellyfin` |
 | `downloadsDir` | path (`<data>/downloads`) | converted offline files (both engines); existing files are moved when changed |
-| `throttleBufferSec` | 0–3600 (60) | builtin: the ffmpeg HLS encoder gets SIGSTOP when it is more than N s ahead of the last requested segment and SIGCONT when within N/2 or a missing segment is requested; 0 = off; J: `EnableThrottling` / `ThrottleDelaySeconds` |
+| `throttleBufferSec` | 0–3600 (60) | builtin: the ffmpeg HLS encoder gets SIGSTOP when it is more than N s ahead of the last requested segment and SIGCONT when within N/2 or a missing segment is requested; 0 = off; J: not used – Jellyfin's `EnableThrottling` is always off (a paused transcoder stalls seeking) |
 | `backgroundPreset` | x264 preset (veryfast) | download conversions (both engines) |
 | `hdrToneMapping` / `toneMapAlgorithm` | bool (true) / `hable` \| `reinhard` \| `mobius` \| `bt2390` | builtin: zscale+tonemap (bt2390 needs jellyfin-ffmpeg `tonemapx`, else hable); J: `EnableTonemapping` / `TonemappingAlgorithm` |
 | `disableVideoTranscoding` | bool (false) | builtin: playback that needs video transcoding fails with 409; J: user policy `EnableVideoPlaybackTranscoding=false` |
@@ -591,7 +598,7 @@ Quality ids `1080p-20`, `1080p-2` and `720p-2` were added.
 | GET · POST | `/api/admin/trash` · `/api/admin/trash/empty?libraryId=` | admin | trash list / delete missing files now |
 | GET | `/api/admin/collections` | admin | Jellyfin BoxSets (`supported: false` with the builtin engine) |
 | GET | `/api/admin/subtitle-files` | admin | downloaded / uploaded / edited / offset subtitles |
-| GET | `/api/admin/markers` | admin | marker coverage per show (builtin) |
+| GET | `/api/admin/markers` | admin | marker coverage per show (builtin; Jellyfin mode: Skjold's detection + manual markers) |
 | GET / DELETE | `/api/admin/downloads` · `/:id` | admin | all users' prepared downloads |
 | GET | `/api/admin/providers` | admin | subtitle / marker / metadata providers with `status: connected\|needsSetup\|disconnected` |
 | POST | `/api/admin/providers/opensubtitles/test` | admin | `{ ok, detail?, error? }` |

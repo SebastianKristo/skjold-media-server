@@ -529,7 +529,13 @@ export default async function adminExtraRoutes(app: FastifyInstance) {
           return 0;
         }
       })();
-      return { supported: false, reason: 'Med Jellyfin som motor kommer markørene fra Jellyfin (f.eks. Intro Skipper-pluginen). Manuelle markører lagres i Skjold.', overrides, modes, shows: [] };
+      // Skjold detects intro/credits for Jellyfin items itself (engine/jellyfin/analysis.ts), on top of Jellyfin plugins
+      if (engineState.ready) {
+        const { markerCoverage } = await import('../engine/jellyfin/analysis.js');
+        const shows = await markerCoverage().catch(() => null);
+        if (shows) return { supported: true, modes, overrides, shows };
+      }
+      return { supported: false, reason: 'Med Jellyfin som motor finner Skjold intro og rulletekst selv (lydavtrykk og kapitler), i tillegg til markører fra Jellyfin-plugins som Intro Skipper. Manuelle markører lagres i Skjold.', overrides, modes, shows: [] };
     }
     const shows = all<any>(
       `SELECT sh.id, sh.title, COUNT(e.id) AS episodes,

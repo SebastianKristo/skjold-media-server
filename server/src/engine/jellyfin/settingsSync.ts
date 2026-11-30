@@ -7,7 +7,7 @@
  *                                  PreferredMetadataLanguage / MetadataCountryCode ← metadataLanguage
  *  /System/Configuration/encoding  HardwareAccelerationType, VaapiDevice, QsvDevice, EnableHardwareEncoding, EnableTonemapping,
  *                                  TonemappingAlgorithm, EncodingThreadCount, EncoderPreset, H264Crf/H265Crf, TranscodingTempPath
- *                                  (bundled Jellyfin only – same file system), EnableThrottling / ThrottleDelaySeconds
+ *                                  (bundled Jellyfin only – same file system), EnableThrottling = false (seeking)
  *  LibraryOptions (per library)    EnableRealtimeMonitor ← libraryAutoScan, EnableTrickplayImageExtraction /
  *                                  ExtractTrickplayImagesDuringLibraryScan ← trickplayMode, AutomaticallyAddToCollection ← autoCollections,
  *                                  EnableAutomaticSeriesGrouping = false (bundled Jellyfin; recursive refresh when it was on)
@@ -29,7 +29,7 @@ const HOUR_TICKS = 36_000_000_000;
 
 export const SYNC_KEYS: (keyof Settings)[] = [
   'playedThresholdPct', 'libraryMonitorDelaySec', 'metadataLanguage', 'hwAccel', 'vaapiDevice', 'hwEncoding', 'hdrToneMapping', 'toneMapAlgorithm',
-  'transcodeThreads', 'transcodeQuality', 'transcodeTempDir', 'throttleBufferSec', 'libraryAutoScan', 'trickplayMode', 'autoCollections',
+  'transcodeThreads', 'transcodeQuality', 'transcodeTempDir', 'libraryAutoScan', 'trickplayMode', 'autoCollections',
   'disableVideoTranscoding', 'libraryScanIntervalHours', 'maintenanceStartHour', 'maintenanceEndHour', 'cleanCacheWeekly', 'optimizeDbWeekly', 'engineMode',
 ];
 
@@ -66,8 +66,9 @@ export function encodingPatch(s: Settings, managed: boolean): Dto {
     EncoderPreset: s.transcodeQuality === 'auto' ? 'auto' : x.preset,
     H264Crf: x.crf + 2, // Jellyfin's default 23 ≈ Skjold's 21 with veryfast
     H265Crf: x.crf + 7,
-    EnableThrottling: s.throttleBufferSec > 0,
-    ThrottleDelaySeconds: Math.max(s.throttleBufferSec, 1),
+    // Never throttle in Jellyfin: Jellyfin itself turned throttling off on all servers (migration «DisableTranscodingThrottling»)
+    // because a paused ffmpeg stalls players that seek or buffer ahead. throttleBufferSec only applies to builtin.
+    EnableThrottling: false,
   };
   if (managed) patch.TranscodingTempPath = path.join(s.transcodeTempDir, 'jellyfin');
   return patch;
@@ -259,6 +260,10 @@ export async function jellyfinAnalyze(): Promise<string[]> {
     await jf('POST', `/ScheduledTasks/Running/${t.Id}`).catch(() => undefined);
     started.push(t.Name ?? t.Key);
   }
+  // Skjold's own intro/credits detection (analysis.ts) for seasons not analysed yet
+  const { queueSeasonScan } = await import('./analysis.js');
+  const seasons = await queueSeasonScan('scheduled').catch(() => 0);
+  if (seasons) started.push(`Intro/rulletekst (${seasons} sesonger)`);
   return started;
 }
 

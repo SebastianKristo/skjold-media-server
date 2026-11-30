@@ -459,8 +459,8 @@ export function TranscodingPage() {
                   options={[{ value: 0, label: 'Ubegrenset' }, ...[1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ value: n, label: String(n) }))]}
                 />
               </Row>
-              <Row label="Strupebuffer" help="Transkoderen tar pause når den er så langt foran avspillingen. 0 = aldri pause." advanced>
-                <NumberField value={s.throttleBufferSec} min={0} max={3600} unit="sekunder" label="Strupebuffer" onChange={(v) => f.set('throttleBufferSec', v)} />
+              <Row label="Strupebuffer" help="Transkoderen tar pause når den er så langt foran avspillingen. 0 = aldri pause." disabledReason={f.jf ? `${JF} strupes aldri transkoderen – det gjør spoling raskere.` : null} advanced>
+                <NumberField value={s.throttleBufferSec} min={0} max={3600} unit="sekunder" label="Strupebuffer" disabled={f.jf} onChange={(v) => f.set('throttleBufferSec', v)} />
               </Row>
               <Row label="Midlertidig mappe" help={f.jf ? 'Den innebygde Jellyfin bruker undermappen jellyfin/ her.' : 'Der videobiter skrives mens noe spilles. Rask disk anbefales.'} advanced stack>
                 <TextField wide mono label="Midlertidig mappe" value={s.transcodeTempDir} onChange={(v) => f.set('transcodeTempDir', v)} />
