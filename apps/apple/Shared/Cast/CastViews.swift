@@ -420,24 +420,28 @@ struct CastExpandedView: View {
 /// «Cast» in the detail page's action row: the cast button inside Skjold's round glass icon.
 struct CastActionButton: View {
     var compact: Bool
+    /// Samme størrelse som de andre runde knappene på detaljsiden (46 pt på iPad), så teksten står på linje.
+    var circle: CGFloat = 52
+    var labelWidth: CGFloat = 92
     @State private var cast = CastManager.shared
 
     var body: some View {
         VStack(spacing: 8) {
             ZStack {
                 Circle().fill(Color.clear)
-                    .frame(width: 52, height: 52)
+                    .frame(width: circle, height: circle)
                     .skjoldGlass(.clear, in: Circle(), tint: cast.isConnected ? Theme.accent.opacity(0.35) : Color.white.opacity(0.10), interactive: true)
                 // The whole circle is the button (the glyph is drawn 24 pt in the middle)
                 CastButton(tint: cast.isConnected ? UIColor(Theme.accent) : .white)
-                    .frame(width: 52, height: 52)
+                    .frame(width: circle, height: circle)
             }
             Text(cast.isConnected ? (cast.deviceName ?? "Caster") : "Cast")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(.white.opacity(0.7))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
-                .frame(width: compact ? 70 : 92)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(width: compact ? 70 : labelWidth)
         }
         .frame(maxWidth: compact ? .infinity : nil)
         .accessibilityElement(children: .contain)

@@ -207,25 +207,29 @@ struct DetailView: View {
     // MARK: Header
 
     private func header(_ d: ItemDetail) -> some View {
-        ZStack(alignment: .topLeading) {
+        // Høyden følger innholdet (tittel, knapper), ikke bildet: bildet ligger bak og toner ut under teksten.
+        // Før satte bildet høyden, så det ble et stort tomrom mellom knappene og omtalen på iPad og Mac.
+        // Title, meta and buttons rise in once, a few tens of milliseconds apart (Motion.swift).
+        VStack(alignment: .leading, spacing: 16) {
+            titleView(d)
+                .skjoldAppear()
+            switcher(d)
+                .skjoldAppear(delay: 0.04)
+            metaLine(d)
+                .skjoldAppear(delay: 0.07)
+            ratingLine(d)
+                .skjoldAppear(delay: 0.1)
+            actions(d)
+                .padding(.top, 8)
+                .skjoldAppear(delay: 0.13)
+        }
+        .padding(.horizontal, layout.gutter)
+        .padding(.top, compact ? artHeight * 0.52 : artHeight * 0.24)
+        .frame(maxWidth: compact ? .infinity : 900, alignment: .leading)
+        .frame(maxWidth: .infinity, minHeight: compact ? artHeight : 0, alignment: .topLeading)
+        .background(alignment: .top) {
             artwork(d)
-            // Title, meta and buttons rise in once, a few tens of milliseconds apart (Motion.swift).
-            VStack(alignment: .leading, spacing: 16) {
-                titleView(d)
-                    .skjoldAppear()
-                switcher(d)
-                    .skjoldAppear(delay: 0.04)
-                metaLine(d)
-                    .skjoldAppear(delay: 0.07)
-                ratingLine(d)
-                    .skjoldAppear(delay: 0.1)
-                actions(d)
-                    .padding(.top, 8)
-                    .skjoldAppear(delay: 0.13)
-            }
-            .padding(.horizontal, layout.gutter)
-            .padding(.top, compact ? artHeight * 0.52 : artHeight * 0.24)
-            .frame(maxWidth: compact ? .infinity : 900, alignment: .leading)
+                .allowsHitTesting(false)
         }
     }
 
@@ -504,7 +508,7 @@ struct DetailView: View {
         }
         #if os(iOS)
         if CastManager.shared.isSupported, d.type == .movie || d.type == .episode || d.type == .show || d.type == .season {
-            CastActionButton(compact: compact)
+            CastActionButton(compact: compact, circle: actionCircleSize, labelWidth: pad ? 82 : 92)
         }
         #endif
         #if !os(tvOS)
@@ -513,23 +517,32 @@ struct DetailView: View {
             labeledButton("play.rectangle", label: "Trailer") { openURL(url) }
         }
         #endif
+        #if os(tvOS)
         Menu {
             moreMenuItems(d)
         } label: {
             labeledIcon("ellipsis", label: "Mer")
         }
-        #if os(iOS)
-        // Not .menuStyle(.button): on iOS 26 that drew a large bordered glass button around the whole label,
-        // so «Mer» was bigger than the other circles and its text sat inside it
-        .buttonStyle(.plain)
-        #else
         .menuStyle(.button)
         .buttonStyle(.plain)
-        #endif
-        #if !os(tvOS)
-        .menuIndicator(.hidden)
-        #endif
         .accessibilityLabel("Flere valg")
+        #else
+        // Bare sirkelen er menyen, teksten står under den (som de andre knappene). Med hele etiketten i menyen
+        // ble glasset på iPad 26 løftet og forstørret over teksten («Mer» havnet inni en stor boble).
+        VStack(spacing: 8) {
+            Menu {
+                moreMenuItems(d)
+            } label: {
+                actionCircle("ellipsis", interactive: false)
+            }
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .accessibilityLabel("Flere valg")
+            actionCaption("Mer")
+                .accessibilityHidden(true)
+        }
+        .frame(maxWidth: compact ? .infinity : nil)
+        #endif
     }
 
     private func labeledButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
@@ -544,25 +557,36 @@ struct DetailView: View {
 
     private func labeledIcon(_ symbol: String, label: String) -> some View {
         VStack(spacing: 8) {
-            Image(systemName: symbol)
-                .font(.system(size: pad ? 19 : 21, weight: .medium))
-                .contentTransition(.symbolEffect(.replace))
-                // Favoritt / sett / lastet ned: a small bounce when the state flips (not with Reduce Motion).
-                .symbolEffect(.bounce, value: reduceMotion ? "" : symbol)
-                .foregroundStyle(.white)
-                .frame(width: pad ? 46 : 52, height: pad ? 46 : 52)
-                .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.10), interactive: true)
-            Text(label)
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.white.opacity(0.7))
-                .multilineTextAlignment(.center)
-                .lineLimit(2)
-                // Two lines when needed («Merk som sett» was cut to «Merk so…» on iPhone)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(width: compact ? 70 : (pad ? 82 : 92))
+            actionCircle(symbol)
+            actionCaption(label)
         }
         .frame(maxWidth: compact ? .infinity : nil)
         .contentShape(Rectangle())
+    }
+
+    /// Størrelsen på de runde knappene (også Cast-knappen, så alle står på samme linje).
+    private var actionCircleSize: CGFloat { pad ? 46 : 52 }
+
+    private func actionCircle(_ symbol: String, interactive: Bool = true) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: pad ? 19 : 21, weight: .medium))
+            .contentTransition(.symbolEffect(.replace))
+            // Favoritt / sett / lastet ned: a small bounce when the state flips (not with Reduce Motion).
+            .symbolEffect(.bounce, value: reduceMotion ? "" : symbol)
+            .foregroundStyle(.white)
+            .frame(width: actionCircleSize, height: actionCircleSize)
+            .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.10), interactive: interactive)
+    }
+
+    private func actionCaption(_ label: String) -> some View {
+        Text(label)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(.white.opacity(0.7))
+            .multilineTextAlignment(.center)
+            .lineLimit(2)
+            // Two lines when needed («Merk som sett» was cut to «Merk so…» on iPhone)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(width: compact ? 70 : (pad ? 82 : 92))
     }
 
     #if !os(tvOS)

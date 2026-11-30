@@ -221,7 +221,7 @@ private struct RegularTabs: View {
             .tabViewSidebarHeader {
                 // The sidebar header is hosted on its own by UIKit (and rebuilt on rotation) – it does not inherit the
                 // environment, so pass the model explicitly (TestFlight crash 30.11.2026: rotating the iPad)
-                SidebarHeader()
+                SidebarHeader(liftsIntoBar: true)
                     .environment(model)
             }
             .skjoldTabBarMinimizesOnScroll()
@@ -325,13 +325,15 @@ private struct MacMainView: View {
 struct SidebarHeader: View {
     @Environment(AppModel.self) private var model
 
+    /// iPad (eierens ønske 30.11.2026): det skrevne merket (Vifte + SKJOLD) står på samme linje som knappen som
+    /// skjuler sidepanelet. Overskriften ligger under navigasjonslinjen, så den løftes opp dit og tar ikke plass.
+    var liftsIntoBar = false
+    private var lift: CGFloat { liftsIntoBar ? 58 : 0 }
+
     var body: some View {
         HStack(spacing: 10) {
-            MediaLogo(height: 30)
-                .accessibilityLabel("Skjold Media")
-            Text(model.serverInfo?.name ?? "Medieserver")
-                .font(.sora(16, .semibold, relativeTo: .headline))
-                .lineLimit(1)
+            BrandWordmark(height: 19)
+                .accessibilityLabel("Skjold Media – \(model.serverInfo?.name ?? "medieserver")")
             Spacer(minLength: 0)
             if !model.network.isConnected {
                 Image(systemName: "wifi.slash")
@@ -340,7 +342,9 @@ struct SidebarHeader: View {
             }
         }
         .padding(.horizontal, 8)
-        .padding(.vertical, 6)
+        .frame(height: 44)
+        .offset(y: -lift)
+        .padding(.bottom, liftsIntoBar ? -lift + 8 : 0)
         .accessibilityElement(children: .combine)
     }
 }

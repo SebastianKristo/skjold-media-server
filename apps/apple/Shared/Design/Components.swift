@@ -393,21 +393,196 @@ struct CreditDivider: View {
 
 // MARK: - States
 
+/// Feilsiden (eierens ønske 30.11.2026): ikke Apples standard «ContentUnavailableView» og glassknapp, men en egen side
+/// i Skjold-stil – merket i en myk glød, liten etikett, stor tittel, forklaring og hvit kapselknapp (som oppsettet).
+/// Teksten og fargen følger hva som er galt; når medie-motoren starter, prøver siden igjen av seg selv.
 struct ErrorStateView: View {
     let message: String
     var retry: (() -> Void)?
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var breathe = false
+    @State private var countdown: Int?
+
+    /// Sekunder mellom hvert nytt forsøk mens medie-motoren starter.
+    private static let autoRetrySeconds = 6
+
+    private enum Kind {
+        case starting, engine, offline, signedOut, notFound, generic
+    }
+
+    private var kind: Kind {
+        let m = message.lowercased()
+        if m.contains("motoren") && m.contains("starter") { return .starting }
+        if m.contains("motoren") { return .engine }
+        if m.contains("får ikke kontakt") || m.contains("frakoblet") || m.contains("tidsavbrudd") { return .offline }
+        if m.contains("logg inn på nytt") { return .signedOut }
+        if m.contains("fant ikke") { return .notFound }
+        return .generic
+    }
+
+    private var tint: Color {
+        switch kind {
+        case .starting: Brand.gold
+        case .offline: Color(red: 0.49, green: 0.55, blue: 1)
+        case .notFound, .signedOut: Brand.khaki
+        case .engine, .generic: Color(red: 1, green: 0.45, blue: 0.38)
+        }
+    }
+
+    private var eyebrow: String {
+        switch kind {
+        case .starting: "STRAKS KLAR"
+        case .engine: "MEDIE-MOTOREN"
+        case .offline: "INGEN KONTAKT"
+        case .signedOut: "INNLOGGING"
+        case .notFound: "FINNES IKKE"
+        case .generic: "FEIL"
+        }
+    }
+
+    private var title: String {
+        switch kind {
+        case .starting: "Medie-motoren starter"
+        case .engine: "Medie-motoren svarer ikke"
+        case .offline: "Får ikke kontakt med serveren"
+        case .signedOut: "Du er logget ut"
+        case .notFound: "Fant ikke innholdet"
+        case .generic: "Noe gikk galt"
+        }
+    }
+
+    /// Forklaringen: egen tekst for de kjente tilfellene, ellers meldingen fra serveren.
+    private var detail: String {
+        switch kind {
+        case .starting: "Jellyfin våkner på serveren. Det tar som regel under et minutt – siden prøver igjen av seg selv."
+        case .offline: message.replacingOccurrences(of: "Får ikke kontakt med serveren.", with: "")
+            .trimmingCharacters(in: .whitespaces).isEmpty
+            ? "Sjekk at serveren er på, og at du er på samme nett eller har fjerntilgang."
+            : message
+        default: message
+        }
+    }
+
+    private var symbol: String? {
+        switch kind {
+        case .starting: nil
+        case .engine: "bolt.horizontal.circle"
+        case .offline: "wifi.exclamationmark"
+        case .signedOut: "person.crop.circle.badge.exclamationmark"
+        case .notFound: "questionmark.square.dashed"
+        case .generic: "exclamationmark.triangle"
+        }
+    }
+
+    #if os(tvOS)
+    private let scale: CGFloat = 1.7
+    #else
+    private let scale: CGFloat = 1
+    #endif
+
     var body: some View {
-        ContentUnavailableView {
-            Label("Noe gikk galt", systemImage: "exclamationmark.triangle")
-        } description: {
-            Text(message)
-        } actions: {
+        VStack(spacing: 0) {
+            emblem
+                .padding(.bottom, 26 * scale)
+
+            Text(verbatim: eyebrow)
+                .font(.plexMono(12 * scale, medium: true))
+                .tracking(2.4 * scale)
+                .foregroundStyle(tint)
+                .padding(.bottom, 10 * scale)
+
+            Text(title)
+                .font(.sora(27 * scale, .semibold, relativeTo: .title))
+                .foregroundStyle(Theme.label)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.bottom, 10 * scale)
+
+            Text(detail)
+                .font(.system(size: 16 * scale))
+                .foregroundStyle(Brand.muted)
+                .multilineTextAlignment(.center)
+                .lineSpacing(3)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: 440 * scale)
+
             if let retry {
-                Button("Prøv igjen", action: retry)
-                    .skjoldPrimaryButton()
+                Button {
+                    countdown = nil
+                    retry()
+                } label: {
+                    Label("Prøv igjen", systemImage: "arrow.clockwise")
+                        .font(.system(size: 16 * scale, weight: .bold))
+                        .foregroundStyle(.black)
+                        .padding(.horizontal, 26 * scale)
+                        .frame(minHeight: 48 * scale)
+                        .background(Capsule().fill(Color(white: 0.94)))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(PressScaleStyle())
+                .padding(.top, 28 * scale)
+
+                if kind == .starting, let countdown {
+                    Text("Prøver igjen om \(countdown) s")
+                        .font(.plexMono(12 * scale))
+                        .foregroundStyle(Brand.muted)
+                        .monospacedDigit()
+                        .contentTransition(.numericText(countsDown: true))
+                        .padding(.top, 12 * scale)
+                }
             }
         }
+        .padding(.horizontal, 32)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .skjoldAppear(delay: 0.05)
+        .onAppear {
+            guard !reduceMotion else { return }
+            withAnimation(.easeInOut(duration: 2.4).repeatForever(autoreverses: true)) { breathe = true }
+        }
+        .task(id: message) {
+            // Medie-motoren starter: tell ned og prøv igjen av deg selv (siden lages på nytt hvis det feiler igjen).
+            guard kind == .starting, let retry else { return }
+            for left in stride(from: Self.autoRetrySeconds, to: 0, by: -1) {
+                withAnimation(.snappy) { countdown = left }
+                try? await Task.sleep(for: .seconds(1))
+                if Task.isCancelled { return }
+            }
+            countdown = nil
+            retry()
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    /// Merket eller symbolet i en rund flate med en pustende glød i feilens farge.
+    private var emblem: some View {
+        let size = 96 * scale
+        return ZStack {
+            Circle()
+                .fill(RadialGradient(colors: [tint.opacity(0.42), tint.opacity(0)], center: .center,
+                                     startRadius: 0, endRadius: size * 1.15))
+                .frame(width: size * 2.4, height: size * 2.4)
+                .scaleEffect(breathe ? 1.08 : 0.92)
+                .opacity(breathe ? 1 : 0.7)
+            Circle()
+                .fill(Brand.card)
+                .frame(width: size, height: size)
+                .overlay(Circle().strokeBorder(
+                    LinearGradient(colors: [tint.opacity(0.7), .white.opacity(0.06)], startPoint: .top, endPoint: .bottom),
+                    lineWidth: 1.5))
+                .shadow(color: .black.opacity(0.5), radius: 24, y: 12)
+            if let symbol {
+                Image(systemName: symbol)
+                    .font(.system(size: 38 * scale, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .symbolRenderingMode(.hierarchical)
+            } else {
+                MediaLogo(height: 40 * scale)
+                    .opacity(breathe ? 1 : 0.75)
+            }
+        }
+        .frame(height: size * 1.4)
+        .accessibilityHidden(true)
     }
 }
 
