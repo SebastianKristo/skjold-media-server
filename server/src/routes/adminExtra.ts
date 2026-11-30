@@ -232,11 +232,11 @@ async function libraryRoots(app: FastifyInstance, req: FastifyRequest): Promise<
 async function attention(health: Awaited<ReturnType<typeof libraryHealth>>) {
   const s = getSettings();
   const out: { id: string; level: 'warning' | 'error'; title: string; text: string; href: string; action: string }[] = [];
-  if (!engineActive() && !s.tmdbApiKey) out.push({ id: 'tmdb', level: 'warning', title: 'TMDB-nøkkel mangler', text: 'Uten nøkkel hentes ikke omslag, beskrivelser eller rollelister.', href: '/admin/integrasjoner/leverandorer', action: 'Sett opp' });
-  if (!s.openSubtitlesApiKey) out.push({ id: 'opensubtitles', level: 'warning', title: 'OpenSubtitles er ikke satt opp', text: 'Søk etter undertekster på nett krever en API-nøkkel.', href: '/admin/integrasjoner/leverandorer', action: 'Sett opp' });
-  if (!s.cloudPairedAt) out.push({ id: 'cloud', level: 'warning', title: 'Skjold Cloud er ikke tilkoblet', text: 'Koble til for «Logg inn med Skjold» og ekstern tilgang uten portåpning.', href: '/admin/server/skjold-cloud', action: 'Sett opp' });
+  if (!engineActive() && !s.tmdbApiKey) out.push({ id: 'tmdb', level: 'warning', title: 'Ingen metadata-kilde', text: 'Filmer og serier får ikke treff, omslag eller rollelister. Bytt til Jellyfin-motoren (henter alt uten nøkler) eller legg inn en TMDB-nøkkel.', href: '/settings/server/metadata', action: 'Bytt motor' });
+  if (!s.openSubtitlesApiKey) out.push({ id: 'opensubtitles', level: 'warning', title: 'OpenSubtitles er ikke satt opp', text: 'Søk etter undertekster på nett krever en API-nøkkel.', href: '/settings/server/metadata', action: 'Sett opp' });
+  if (!s.cloudPairedAt) out.push({ id: 'cloud', level: 'warning', title: 'Skjold Cloud er ikke tilkoblet', text: 'Koble til for «Logg inn med Skjold» og ekstern tilgang uten portåpning.', href: '/settings/server/fjerntilgang', action: 'Sett opp' });
   if (health.unmatched.count > 0) out.push({ id: `unmatched-${health.unmatched.count}`, level: 'warning', title: `${health.unmatched.count} ${health.unmatched.count === 1 ? 'element' : 'elementer'} uten treff`, text: 'Disse har ingen metadata. Velg riktig film eller serie.', href: '/admin/biblioteker/biblioteker?vis=umatchede', action: 'Sett opp' });
-  if (engineActive() && engineState.error) out.push({ id: `engine-${engineState.error.slice(0, 20)}`, level: 'error', title: 'Medie-motoren (Jellyfin) har feil', text: engineState.error, href: '/admin/integrasjoner/motor', action: 'Sett opp' });
+  if (engineActive() && engineState.error) out.push({ id: `engine-${engineState.error.slice(0, 20)}`, level: 'error', title: 'Medie-motoren (Jellyfin) har feil', text: engineState.error, href: '/settings/server/metadata', action: 'Sett opp' });
   if (engineActive() && lastSync.at && !lastSync.ok) out.push({ id: 'jfsync', level: 'error', title: 'Innstillinger ble ikke overført til Jellyfin', text: lastSync.error ?? '', href: '/admin/avspilling/innstillinger', action: 'Se detaljer' });
   if (!engineActive()) {
     const unsupported = all<{ id: string; name: string }>('SELECT id, name FROM libraries').filter((l) => folderMonitors(l.id).some((m) => m.status === 'unsupported' || m.status === 'error'));
@@ -486,7 +486,7 @@ export default async function adminExtraRoutes(app: FastifyInstance) {
 
   // ───────────── Collections (Jellyfin only)
   app.get('/api/admin/collections', adminOnly, async () => {
-    if (!engineActive()) return { supported: false, reason: 'Samlinger krever Jellyfin som medie-motor (Integrasjoner › Motor)', items: [] };
+    if (!engineActive()) return { supported: false, reason: 'Samlinger krever Jellyfin som medie-motor (Innstillinger › Server › Metadata og plugins)', items: [] };
     if (!engineState.ready) return { supported: true, items: [], auto: getSettings().autoCollections };
     const r = await jfx<any>('GET', '/Items', { recursive: true, includeItemTypes: 'BoxSet', fields: 'ChildCount,Overview', sortBy: 'SortName', limit: 500 }).catch(() => ({ Items: [] }));
     return {

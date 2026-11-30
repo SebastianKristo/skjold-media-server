@@ -93,6 +93,14 @@
   scrollbar-color: rgba(255, 255, 255, 0.12) transparent;
   padding-bottom: 8px;
 }
+/* short windows: the whole sidebar scrolls with the page instead of being cut */
+@media (max-height: 980px) and (min-width: 901px) {
+  .set-side {
+    position: static;
+    max-height: none;
+    overflow: visible;
+  }
+}
 .set-search {
   position: relative;
   margin-bottom: 12px;
@@ -1088,8 +1096,8 @@
 }
 .spick__emoji {
   display: grid;
-  grid-template-columns: repeat(8, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(auto-fill, 44px);
+  gap: 8px;
 }
 .spick__emoji button {
   aspect-ratio: 1;
@@ -1097,6 +1105,7 @@
   border: 1px solid var(--a-line);
   background: var(--a-surface-2);
   font-size: 20px;
+  width: 44px;
   cursor: pointer;
 }
 .spick__emoji button.is-on {
@@ -2017,9 +2026,6 @@
   }
   .a-kv {
     grid-template-columns: 110px minmax(0, 1fr);
-  }
-  .spick__emoji {
-    grid-template-columns: repeat(6, 1fr);
   }
 }
 @media (max-width: 560px) {
