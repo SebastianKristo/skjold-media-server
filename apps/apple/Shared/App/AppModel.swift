@@ -537,8 +537,15 @@ final class AppModel {
     }
 
     /// Sends a progress report; queues it for later when offline.
-    func reportProgress(_ report: ProgressReport) {
+    /// `finishInBackground`: appen er på vei i bakgrunnen – be systemet om litt tid så rapporten rekker frem
+    /// (ellers legges den i køen og sendes ved neste tilkobling).
+    func reportProgress(_ report: ProgressReport, finishInBackground: Bool = false) {
         let api = self.api
+        #if os(iOS) || os(tvOS)
+        let assertion: BackgroundAssertion? = finishInBackground
+            ? BackgroundAssertion(name: "Skjold-fremdrift", onExpire: { [weak self] in self?.progressQueue.enqueue(report) })
+            : nil
+        #endif
         Task {
             do {
                 try await api.reportProgress(report)
@@ -547,6 +554,9 @@ final class AppModel {
                 progressQueue.enqueue(report)
                 if report.event == "stop" { libraryVersion += 1 }
             }
+            #if os(iOS) || os(tvOS)
+            assertion?.end()
+            #endif
         }
     }
 
@@ -568,3 +578,26 @@ final class AppModel {
         libraryVersion += 1
     }
 }
+
+#if os(iOS) || os(tvOS)
+/// Litt ekstra tid fra systemet mens appen går i bakgrunnen. `onExpire` kjøres hvis tiden går ut før `end()`.
+@MainActor
+final class BackgroundAssertion {
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+    init(name: String, onExpire: @escaping @MainActor () -> Void) {
+        identifier = UIApplication.shared.beginBackgroundTask(withName: name) { [weak self] in
+            MainActor.assumeIsolated {
+                onExpire()
+                self?.end()
+            }
+        }
+    }
+
+    func end() {
+        guard identifier != .invalid else { return }
+        UIApplication.shared.endBackgroundTask(identifier)
+        identifier = .invalid
+    }
+}
+#endif

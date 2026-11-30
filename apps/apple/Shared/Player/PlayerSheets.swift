@@ -31,12 +31,6 @@ struct PlayerSheetCard: View {
 
     private var current: PlayerSheetPage { stack.last ?? root }
 
-    /// Høyden listen kan bruke: på en liggende iPhone er skjermen bare ~390 pt, så kortet må krympe (før gikk
-    /// tittelen og toppen av listen ut over skjermkanten).
-    @State private var listMaxHeight: CGFloat = 430
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    private var compactHeight: Bool { verticalSizeClass == .compact }
-
     var body: some View {
         ZStack(alignment: .bottom) {
             Color.black.opacity(0.5)
@@ -58,10 +52,6 @@ struct PlayerSheetCard: View {
                             if value.translation.height > 90 { onClose() } else { withAnimation(.spring(duration: 0.3)) { dragY = 0 } }
                         }
                 )
-        }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height in
-            // Plass til håndtak, tittel og marger (~130 pt liggende, ~150 pt stående)
-            listMaxHeight = max(140, min(430, height - (compactHeight ? 120 : 160)))
         }
         .sheet(isPresented: $showSearch) {
             NavigationStack { SubtitleSearchView(controller: controller) }
@@ -94,19 +84,19 @@ struct PlayerSheetCard: View {
                     .font(.system(size: 22, weight: .bold))
                     .accessibilityAddTraits(.isHeader)
             }
-            .frame(minHeight: compactHeight ? 36 : 44)
+            .frame(minHeight: 44)
             .padding(.horizontal, 10)
-            .padding(.top, compactHeight ? 4 : 12)
-            .padding(.bottom, compactHeight ? 2 : 8)
+            .padding(.top, 12)
+            .padding(.bottom, 8)
 
             ScrollView {
                 VStack(spacing: 0) { rows(current) }
                     .padding(.horizontal, 14)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: listMaxHeight)
+            .frame(maxHeight: 430)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.bottom, compactHeight ? 10 : 20)
+            .padding(.bottom, 20)
         }
         .foregroundStyle(.white)
         .background(RoundedRectangle(cornerRadius: 34, style: .continuous).fill(Color.black))
@@ -202,7 +192,7 @@ struct PlayerSheetCard: View {
                 }
             }
             .padding(.horizontal, 12)
-            .frame(minHeight: compactHeight ? 44 : 54)
+            .frame(minHeight: 54)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -216,7 +206,7 @@ struct PlayerSheetCard: View {
             Text(value).font(.system(size: 18)).foregroundStyle(.white.opacity(0.55))
         }
         .padding(.horizontal, 12)
-        .frame(minHeight: compactHeight ? 44 : 54)
+        .frame(minHeight: 54)
         .accessibilityElement(children: .combine)
     }
 
@@ -238,7 +228,7 @@ struct PlayerSheetCard: View {
                 .frame(width: 27, height: 27)
             }
             .padding(.horizontal, 12)
-            .frame(minHeight: compactHeight ? 44 : 54)
+            .frame(minHeight: 54)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -261,7 +251,7 @@ struct PlayerSheetCard: View {
             offsetButton("+1", 1)
         }
         .padding(.horizontal, 12)
-        .frame(minHeight: compactHeight ? 44 : 54)
+        .frame(minHeight: 54)
     }
 
     private func offsetButton(_ title: String, _ delta: Double) -> some View {

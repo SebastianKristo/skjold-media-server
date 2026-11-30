@@ -104,6 +104,9 @@ struct TVRecommendedView: View {
         .task(id: hero?.id) { await loadHeroDetail() }
         .onChange(of: focusedKey) { _, key in
             guard let key, let found = lookup(key) else { return }
+            if let index = rows[found.row].items.firstIndex(where: { $0.id == found.item.id }) {
+                TVArtworkLookahead.warm(around: index, in: rows[found.row], api: model.api)
+            }
             if found.row != focusedRow { focusedRow = found.row }
             if found.item.id != hero?.id {
                 withAnimation(.easeInOut(duration: 0.35)) { hero = found.item }
@@ -192,6 +195,7 @@ struct TVRecommendedView: View {
             if hero == nil || !rows.contains(where: { $0.items.contains(where: { $0.id == hero?.id }) }) {
                 hero = rows.first?.items.first
             }
+            TVArtworkLookahead.warm(rows: rows, api: model.api)
             errorMessage = nil
         } catch is CancellationError {
             return

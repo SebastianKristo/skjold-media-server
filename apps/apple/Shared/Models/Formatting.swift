@@ -145,32 +145,15 @@ extension ItemSummary {
     /// Title used on cards: show title for episodes.
     var cardTitle: String {
         if type == .episode, let showTitle { return showTitle }
-        if type == .episode, let parsed = fileNameEpisode { return parsed.show }
         return title
-    }
-
-    /// Episoder uten treff har ofte filnavnet som tittel («House - S04E13 - No More Mr. Nice Guy»):
-    /// del det opp i serie, sesong, episode og navn, så kortet ikke viser det samme to ganger.
-    var fileNameEpisode: (show: String, season: Int, episode: Int, name: String?)? {
-        guard type == .episode,
-              let m = title.firstMatch(of: /^(.+?)\s*[-–.]\s*[Ss](\d{1,2})[Ee](\d{1,3})(?:\s*[-–.]\s*(.+))?$/),
-              let season = Int(m.2), let episode = Int(m.3) else { return nil }
-        let show = String(m.1).trimmingCharacters(in: .whitespaces)
-        let name = m.4.map { String($0).trimmingCharacters(in: .whitespaces) }
-        return show.isEmpty ? nil : (show, season, episode, name?.isEmpty == true ? nil : name)
     }
 
     /// Secondary card text: "S1:E3 · Pilot" for episodes, year otherwise.
     var cardSubtitle: String? {
         switch type {
         case .episode:
-            let parsed = showTitle == nil ? fileNameEpisode : nil
-            let code = Format.episodeCode(season: seasonNumber ?? parsed?.season, episode: episodeNumber ?? parsed?.episode)
-            let name = parsed.map { $0.name } ?? title
-            // Ikke gjenta tittelen på kortet
-            let shown = name == cardTitle ? nil : name
-            let line = [code, shown].compactMap { $0 }.joined(separator: " · ")
-            return line.isEmpty ? nil : line
+            let code = Format.episodeCode(season: seasonNumber, episode: episodeNumber)
+            return [code, title].compactMap { $0 }.joined(separator: " · ")
         case .season:
             return showTitle
         default:
@@ -180,8 +163,7 @@ extension ItemSummary {
 
     /// 16:9 artwork for continue watching / episode rows.
     var landscapeImagePath: String? {
-        // Episoder uten eget bilde: seriens bakgrunn, ellers plakaten (bedre enn et tomt kort)
-        type == .episode ? (thumbUrl ?? backdropUrl ?? posterUrl) : (backdropUrl ?? thumbUrl ?? posterUrl)
+        type == .episode ? (thumbUrl ?? backdropUrl) : (backdropUrl ?? thumbUrl)
     }
 
     /// «★ 7,3» – TMDB/Jellyfin rating, also for episodes (nil without one).

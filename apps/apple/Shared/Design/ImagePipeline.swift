@@ -20,12 +20,19 @@ extension Image {
 
 /// Small two-level image cache: decoded images in memory (NSCache), raw bytes on disk (Caches/Skjold/Images).
 /// Keys ignore the `token` query item so a new login does not invalidate artwork.
+///
+/// Bildene dekodes ferdig i bakgrunnen (`preparingForDisplay`), så hovedtråden slipper å pakke ut JPEG mens fokus
+/// flyttes langs en rad på Apple TV. Minnegrensen regnes i dekodede byte, og samme adresse lastes bare én gang om
+/// flere kort (eller en forhåndslasting) ber om den samtidig. `prefetch` varmer kort like utenfor skjermen.
 final class ImagePipeline: @unchecked Sendable {
     static let shared = ImagePipeline()
 
     private let memory = NSCache<NSString, PlatformImage>()
     private let directory: URL
     private let session: URLSession
+    private let lock = NSLock()
+    /// Lastinger som pågår, per nøkkel (beskyttet av `lock`).
+    private var inflight: [String: Task<PlatformImage?, Never>] = [:]
 
     init() {
         let directory = AppPaths.cachesDirectory.appendingPathComponent("Images", isDirectory: true)
@@ -36,7 +43,14 @@ final class ImagePipeline: @unchecked Sendable {
         config.timeoutIntervalForRequest = 30
         config.httpMaximumConnectionsPerHost = 6
         session = URLSession(configuration: config)
-        memory.totalCostLimit = 150 * 1024 * 1024
+        // Dekodede byte: en 1920 bred bakgrunn er ca. 8 MB, en plakat i 500 bredde ca. 1,5 MB.
+        #if os(tvOS)
+        memory.totalCostLimit = 220 * 1024 * 1024
+        #elseif os(macOS)
+        memory.totalCostLimit = 300 * 1024 * 1024
+        #else
+        memory.totalCostLimit = 180 * 1024 * 1024
+        #endif
         memory.countLimit = 600
     }
 
@@ -47,29 +61,73 @@ final class ImagePipeline: @unchecked Sendable {
     func image(for url: URL) async -> PlatformImage? {
         let key = Self.key(for: url)
         if let hit = memory.object(forKey: key as NSString) { return hit }
+        return await load(url, key: key, priority: .userInitiated).value
+    }
 
+    /// Varmer bildene (disk + dekodet i minnet) med lav prioritet, så kortene viser dem i første bilde når de kommer
+    /// inn på skjermen. Adresser som alt er i minnet eller lastes, hoppes over.
+    func prefetch(_ urls: [URL]) {
+        for url in urls {
+            let key = Self.key(for: url)
+            guard memory.object(forKey: key as NSString) == nil else { continue }
+            _ = load(url, key: key, priority: .utility)
+        }
+    }
+
+    /// Felles lasting per nøkkel. Oppgaven fjerner seg selv fra `inflight` når den er ferdig; den legges inn mens
+    /// låsen holdes, så fjerningen kan aldri komme før innleggingen.
+    private func load(_ url: URL, key: String, priority: TaskPriority) -> Task<PlatformImage?, Never> {
+        lock.withLock {
+            if let running = inflight[key] { return running }
+            let task = Task.detached(priority: priority) { [self] () -> PlatformImage? in
+                let image = await self.fetch(url, key: key)
+                self.lock.withLock { self.inflight[key] = nil }
+                return image
+            }
+            inflight[key] = task
+            return task
+        }
+    }
+
+    private func fetch(_ url: URL, key: String) async -> PlatformImage? {
         if url.isFileURL {
-            guard let data = try? Data(contentsOf: url), let image = PlatformImage(data: data) else { return nil }
-            memory.setObject(image, forKey: key as NSString, cost: data.count)
-            return image
+            guard let data = try? Data(contentsOf: url) else { return nil }
+            return store(data, key: key)
         }
-
         let file = directory.appendingPathComponent(Self.hash(key))
-        if let data = try? Data(contentsOf: file), let image = PlatformImage(data: data) {
-            memory.setObject(image, forKey: key as NSString, cost: data.count)
+        if let data = try? Data(contentsOf: file), let image = store(data, key: key) {
             return image
         }
-
         do {
             let (data, response) = try await session.data(from: url)
             if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) { return nil }
-            guard let image = PlatformImage(data: data) else { return nil }
+            guard let image = store(data, key: key) else { return nil }
             try? data.write(to: file, options: .atomic)
-            memory.setObject(image, forKey: key as NSString, cost: data.count)
             return image
         } catch {
             return nil
         }
+    }
+
+    /// Dekoder (ferdig til visning) og legger i minnet med dekodet størrelse som kostnad.
+    private func store(_ data: Data, key: String) -> PlatformImage? {
+        guard let decoded = Self.decode(data) else { return nil }
+        memory.setObject(decoded.image, forKey: key as NSString, cost: decoded.cost)
+        return decoded.image
+    }
+
+    private static func decode(_ data: Data) -> (image: PlatformImage, cost: Int)? {
+        #if os(macOS)
+        guard let image = NSImage(data: data) else { return nil }
+        let pixels = image.representations.first.map { $0.pixelsWide * $0.pixelsHigh } ?? 0
+        return (image, max(pixels * 4, data.count))
+        #else
+        guard let image = UIImage(data: data) else { return nil }
+        let prepared = image.preparingForDisplay() ?? image
+        let cost = prepared.cgImage.map { $0.bytesPerRow * $0.height }
+            ?? Int(prepared.size.width * prepared.scale * prepared.size.height * prepared.scale * 4)
+        return (prepared, max(cost, data.count))
+        #endif
     }
 
     /// Raw bytes (used to store artwork with offline downloads and for Now Playing artwork).
