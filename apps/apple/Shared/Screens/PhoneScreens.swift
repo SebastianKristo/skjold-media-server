@@ -789,10 +789,12 @@ struct LibrariesView: View {
                 PhoneHeader(sheet: $sheet) {
                     PhoneTitle(title: kind.title, subtitle: total.map { "\($0) \(kind == .movies ? "filmer" : "serier")" })
                 }
+                // Egen id per visning: LazyVStack kjenner radene på id-en, og med samme id (bare `kind`) for alle tre
+                // trodde den at det var samme rad – «Bla gjennom» og «Kategorier» ble aldri vist (TestFlight 30.11.2026).
                 switch mode {
-                case .recommended: LibraryRecommendedSection(kind: kind).id(kind)
-                case .browse: LibraryBrowseSection(kind: kind).id(kind)
-                case .categories: LibraryCategoriesSection(kind: kind).id(kind)
+                case .recommended: LibraryRecommendedSection(kind: kind).id("\(kind.rawValue)-anbefalt")
+                case .browse: LibraryBrowseSection(kind: kind).id("\(kind.rawValue)-bla")
+                case .categories: LibraryCategoriesSection(kind: kind).id("\(kind.rawValue)-kategorier")
                 }
             }
             .padding(.bottom, 24)
