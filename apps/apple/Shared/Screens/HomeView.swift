@@ -225,8 +225,9 @@ private struct HeroPage: View {
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            RemoteImage(url: model.api.imageURL(item.backdropUrl, width: ImageWidth.backdrop), placeholderSymbol: nil)
+            Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay { RemoteImage(url: model.api.imageURL(item.backdropUrl, width: ImageWidth.backdrop), placeholderSymbol: nil) }
                 .clipped()
                 .skjoldBackgroundExtension()
                 .accessibilityHidden(true)

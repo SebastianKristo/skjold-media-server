@@ -332,8 +332,9 @@ struct TVBackdrop: View {
         ZStack {
             Brand.background
             if let url {
-                RemoteImage(url: url, placeholderSymbol: nil)
+                Color.clear
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .overlay { RemoteImage(url: url, placeholderSymbol: nil) }
                     .clipped()
                     .id(url)
                     .transition(.opacity)

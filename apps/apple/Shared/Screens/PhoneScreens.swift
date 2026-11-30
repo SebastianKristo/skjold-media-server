@@ -330,7 +330,7 @@ struct PhoneHeader<Leading: View>: View {
     }
 
     var body: some View {
-        HStack(alignment: .center, spacing: 16) {
+        HStack(alignment: .center, spacing: 10) {
             leading
             Spacer(minLength: 8)
             Button { sheet = .search } label: {
@@ -448,7 +448,8 @@ struct PhoneHomeView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 30) {
                 PhoneHeader(sheet: $sheet) {
-                    BrandWordmark(height: 22)
+                    // «SKJOLD» only – with «MEDIA» the header (search, AirPlay, Cast, avatar) no longer fits on an iPhone
+                    BrandWordmark(height: 20, showsProduct: false)
                 }
                 if let home {
                     sections(home)

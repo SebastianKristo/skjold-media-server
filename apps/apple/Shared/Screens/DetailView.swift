@@ -201,9 +201,12 @@ struct DetailView: View {
     /// Backdrop pinned top-right, fading into the tinted page to the left and bottom.
     private func artwork(_ d: ItemDetail) -> some View {
         let path = d.backdropUrl ?? d.thumbUrl
-        return RemoteImage(url: model.api.imageURL(path, width: ImageWidth.backdrop), placeholderSymbol: nil)
+        // Color.clear sets the size; the fill image is only an overlay, so a wide backdrop can never make the
+        // header (and with it the whole page) wider than the screen.
+        return Color.clear
             .frame(maxWidth: .infinity)
             .frame(height: artHeight)
+            .overlay { RemoteImage(url: model.api.imageURL(path, width: ImageWidth.backdrop), placeholderSymbol: nil) }
             .clipped()
             .mask {
                 LinearGradient(stops: [
