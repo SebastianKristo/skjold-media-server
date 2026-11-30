@@ -44,9 +44,18 @@ struct RouteDestination: View {
             DetailView(itemId: id)
             #endif
         case .person(let id):
+            #if os(tvOS)
+            // Room for the collapsed side menu on the left (TVNavigation.swift).
+            PersonView(personId: id).safeAreaPadding(.leading, TVChrome.rail - TVChrome.gutter)
+            #else
             PersonView(personId: id)
+            #endif
         case .library(let kind, let genre):
+            #if os(tvOS)
+            LibraryView(kind: kind, initialGenre: genre).safeAreaPadding(.leading, TVChrome.rail - TVChrome.gutter)
+            #else
             LibraryView(kind: kind, initialGenre: genre)
+            #endif
         }
     }
 }
@@ -175,10 +184,10 @@ private struct RegularTabs: View {
                 }
                 TabSection("Bibliotek") {
                     Tab(AppTab.movies.title, systemImage: AppTab.movies.symbol, value: AppTab.movies) {
-                        TabRoot { LibraryView(kind: .movies) }
+                        TabRoot { LibraryView(kind: .movies).modifier(PadTabChrome()) }
                     }
                     Tab(AppTab.shows.title, systemImage: AppTab.shows.symbol, value: AppTab.shows) {
-                        TabRoot { LibraryView(kind: .shows) }
+                        TabRoot { LibraryView(kind: .shows).modifier(PadTabChrome()) }
                     }
                 }
                 TabSection("Oppdag") {
@@ -190,10 +199,10 @@ private struct RegularTabs: View {
                     }
                 }
                 Tab(AppTab.downloads.title, systemImage: AppTab.downloads.symbol, value: AppTab.downloads) {
-                    TabRoot { DownloadsView() }
+                    TabRoot { DownloadsView().modifier(PadTabChrome()) }
                 }
                 Tab(AppTab.settings.title, systemImage: AppTab.settings.symbol, value: AppTab.settings) {
-                    TabRoot { SettingsView() }
+                    TabRoot { SettingsView().modifier(PadTabChrome()) }
                 }
                 .defaultVisibility(.hidden, for: .tabBar)
                 Tab(value: AppTab.search, role: .search) {
@@ -229,50 +238,10 @@ private struct RegularTabs: View {
 #endif
 
 #if os(tvOS)
-/// Apple TV: floating top bar (Skjold mark + wordmark, centered glass tab capsule, search + avatar) over one
-/// NavigationStack per tab. The bar hides while a page is pushed; Menu on a tab root moves focus to the bar.
+/// Apple TV: the collapsible glass side menu over one NavigationStack per destination (see TVNavigation.swift).
 private struct TVMainView: View {
-    @Environment(AppModel.self) private var model
-    @State private var paths: [AppTab: NavigationPath] = [:]
-    @State private var showSearch = false
-    @FocusState private var barFocus: TVBarItem?
-
-    private var tab: AppTab {
-        TVTopBar.tabs.contains(model.selectedTab) ? model.selectedTab : .home
-    }
-
     var body: some View {
-        let tab = self.tab
-        let isPushed = !(paths[tab]?.isEmpty ?? true)
-        ZStack(alignment: .top) {
-            TVTabStack(path: pathBinding(tab)) {
-                TVRootContent(tab: tab)
-            }
-            .id(tab)
-            if !isPushed {
-                TVTopBar(selected: tab, focus: $barFocus,
-                         onSearch: { showSearch = true },
-                         onAvatar: { model.showProfilePicker = true })
-                    .transition(.opacity)
-            }
-        }
-        .ignoresSafeArea(edges: .horizontal)
-        .background(Brand.background.ignoresSafeArea())
-        .animation(.easeInOut(duration: 0.25), value: isPushed)
-        .onExitCommand(perform: isPushed || barFocus != nil ? nil : { barFocus = .tab(tab) })
-        .onChange(of: barFocus) { _, item in
-            // Like the system tab bar: moving focus across the tabs switches the content.
-            if case .tab(let next)? = item, next != model.selectedTab { model.selectedTab = next }
-        }
-        .fullScreenCover(isPresented: $showSearch) {
-            TabRoot { SearchView() }
-                .background(Brand.background.ignoresSafeArea())
-                .environment(model)
-        }
-    }
-
-    private func pathBinding(_ tab: AppTab) -> Binding<NavigationPath> {
-        Binding(get: { paths[tab] ?? NavigationPath() }, set: { paths[tab] = $0 })
+        TVRootView()
     }
 }
 #endif

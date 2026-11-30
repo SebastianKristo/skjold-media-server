@@ -449,7 +449,10 @@ struct PhoneHeader<Leading: View>: View {
         HStack(alignment: .center, spacing: 10) {
             leading
             Spacer(minLength: 8)
-            PhoneHeaderActions(sheet: $sheet)
+            // iPad: the actions sit in the top row next to the floating tab bar (padTopRow)
+            if !PhoneMetrics.regular {
+                PhoneHeaderActions(sheet: $sheet)
+            }
         }
         .foregroundStyle(.primary)
         .padding(.horizontal, PhoneMetrics.gutter)
@@ -572,13 +575,64 @@ extension View {
         self
             #if os(iOS)
             .background { PhoneCanvas() }
-            .toolbar(showsNavigationBar ? .visible : .hidden, for: .navigationBar)
+            .toolbar(showsNavigationBar || PhoneMetrics.regular ? .visible : .hidden, for: .navigationBar)
+            .padTopRow(PhoneMetrics.regular, sheet: sheet)
             #else
             .background(Theme.background.ignoresSafeArea())
             #endif
             .modifier(PhoneSheetHost(sheet: sheet))
     }
 }
+
+#if os(iOS)
+extension View {
+    /// iPad (owner's choice 30.11.2026): the same top row on every tab as on Hjem – the written logo at the left and
+    /// search / AirPlay / Cast / Favoritter / profile at the right, in the row the floating tab bar sits in.
+    @ViewBuilder
+    fileprivate func padTopRow(_ show: Bool, sheet: Binding<PhoneSheet?>) -> some View {
+        if show {
+            padLogoToolbar(true)
+                .toolbar {
+                    ToolbarItem(placement: .topBarTrailing) { PhoneHeaderActions(sheet: sheet) }
+                }
+        } else {
+            self
+        }
+    }
+
+    /// iPad: the written logo at the left of the row the floating tab bar sits in – on iOS 26 without the glass
+    /// bubble the system otherwise puts around toolbar items (owner's choice 30.11.2026).
+    @ViewBuilder
+    fileprivate func padLogoToolbar(_ show: Bool) -> some View {
+        if !show {
+            self
+        } else if #available(iOS 26, *) {
+            toolbar {
+                ToolbarItem(placement: .topBarLeading) { BrandWordmark(height: 19) }
+                    .sharedBackgroundVisibility(.hidden)
+            }
+        } else {
+            toolbar {
+                ToolbarItem(placement: .topBarLeading) { BrandWordmark(height: 19) }
+            }
+        }
+    }
+}
+
+/// iPad tabs that are not phone screens (Filmer, Serier, Nedlastinger, Innstillinger): the charcoal canvas and the
+/// same top row as Hjem (padTopRow), with their own sheets for search and the profile.
+struct PadTabChrome: ViewModifier {
+    @State private var sheet: PhoneSheet?
+
+    func body(content: Content) -> some View {
+        content
+            .scrollContentBackground(.hidden)
+            .background { PhoneCanvas() }
+            .padTopRow(true, sheet: $sheet)
+            .modifier(PhoneSheetHost(sheet: $sheet))
+    }
+}
+#endif
 
 // MARK: - Hjem
 
@@ -593,7 +647,7 @@ struct PhoneHomeView: View {
             LazyVStack(alignment: .leading, spacing: 30) {
                 if !PhoneMetrics.regular {
                     PhoneHeader(sheet: $sheet) {
-                        BrandWordmark(height: 20, showsProduct: false)
+                        BrandWordmark(height: 18)
                     }
                 }
                 if let home {
@@ -607,19 +661,6 @@ struct PhoneHomeView: View {
             .padding(.bottom, 24)
         }
         .phoneRoot(sheet: $sheet, showsNavigationBar: PhoneMetrics.regular)
-        #if os(iOS)
-        .toolbar {
-            if PhoneMetrics.regular {
-                // iPadOS 26: these share one row with the floating tab bar – logo left, actions right
-                ToolbarItem(placement: .topBarLeading) {
-                    BrandWordmark(height: 24, showsProduct: false)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    PhoneHeaderActions(sheet: $sheet)
-                }
-            }
-        }
-        #endif
         .task(id: model.libraryVersion) { await load() }
         .skjoldRefreshable { await load() }
     }

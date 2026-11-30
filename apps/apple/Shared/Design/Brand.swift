@@ -154,15 +154,25 @@ struct MediaLogoTriangle: Shape {
     }
 }
 
-/// The app's logo in headers (onboarding, home, Apple TV, profiles): only the «Vifte» logo, no «SKJOLD MEDIA» text
-/// (decided by the owner). `showsProduct` is kept so existing call sites compile; it has no effect.
+/// The app's logo in headers (onboarding, home, Apple TV, profiles): the «Vifte» logo followed by the word SKJOLD in
+/// Sora SemiBold, the same written logo as the web's top bar (owner's choice 30.11.2026: a logo that can also be read,
+/// without a glass bubble around it). `height` is the height of the letters; `showsProduct` has no effect.
 struct BrandWordmark: View {
     var height: CGFloat = 26
     var showsProduct = true
 
     var body: some View {
-        MediaLogo(height: height * 1.35)
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Skjold Media")
+        HStack(alignment: .center, spacing: height * 0.32) {
+            MediaLogo(height: height * 1.2)
+            // Sora directly (also on the Mac, where Font.sora gives the system font for ordinary text)
+            Text(verbatim: "SKJOLD")
+                .font(.custom("Sora-SemiBold", size: height * 1.05))
+                .tracking(height * 0.05)
+                .foregroundStyle(Theme.label)
+                .lineLimit(1)
+                .fixedSize()
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Skjold Media")
     }
 }

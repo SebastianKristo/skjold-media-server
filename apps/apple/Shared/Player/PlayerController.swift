@@ -839,8 +839,14 @@ final class PlayerController {
             item.extendedLanguageTag = "und"
             items.append(item)
         }
+        #if os(tvOS)
+        // Apple TV shows these top left in the player: «Episodens tittel» over «S1 · E1 · Serie · 41 minutter».
+        add(.commonIdentifierTitle, headline.isEmpty ? title : headline)
+        add(.iTunesMetadataTrackSubTitle, detailLine?.replacingOccurrences(of: " • ", with: " · "))
+        #else
         add(.commonIdentifierTitle, title)
         add(.iTunesMetadataTrackSubTitle, subtitleLine)
+        #endif
         add(.commonIdentifierDescription, summary?.overview)
         add(.iTunesMetadataContentRating, summary?.officialRating)
         return items

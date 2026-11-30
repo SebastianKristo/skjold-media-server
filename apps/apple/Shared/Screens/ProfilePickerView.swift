@@ -178,6 +178,7 @@ struct ProfilePickerView: View {
     @State private var loaded = false
     #if os(tvOS)
     @State private var showSettings = false
+    @State private var showManage = false
     @Namespace private var focusNamespace
     #endif
 
@@ -204,7 +205,9 @@ struct ProfilePickerView: View {
                         .transition(.opacity)
                 }
                 Spacer(minLength: 20)
+                #if !os(tvOS)
                 bottomBar
+                #endif
             }
             .padding(.horizontal, PickerMetrics.spacing)
             .padding(.vertical, 24)
@@ -228,6 +231,17 @@ struct ProfilePickerView: View {
             NavigationStack { SettingsView() }
                 .environment(model)
         }
+        .confirmationDialog("Administrer", isPresented: $showManage, titleVisibility: .visible) {
+            if model.isAdmin {
+                Button("Legg til profil") { showNewProfile = true }
+            }
+            Button("Innstillinger") { showSettings = true }
+            Button("Bytt server") { model.changeServer() }
+            Button("Logg ut", role: .destructive) { Task { await model.logout() } }
+            Button("Avbryt", role: .cancel) {}
+        } message: {
+            Text(signedInText)
+        }
         #endif
     }
 
@@ -248,6 +262,18 @@ struct ProfilePickerView: View {
             #endif
         }
     }
+
+    #if os(tvOS)
+    /// Small glass pill under the avatars (Apple TV): profile and account actions.
+    private var manageButton: some View {
+        Button { showManage = true } label: {
+            Label("Administrer", systemImage: "pencil")
+                .font(.system(size: 24, weight: .semibold))
+        }
+        .buttonStyle(TVChipStyle())
+        .focusSection()
+    }
+    #endif
 
     private var bottomBar: some View {
         GlassGroup(spacing: 16) {
@@ -299,6 +325,10 @@ struct ProfilePickerView: View {
                 ProgressView().largeControlSize()
             }
 
+            #if os(tvOS)
+            if loaded { manageButton }
+            #endif
+
             VStack(spacing: 8) {
                 if let errorMessage {
                     OnboardingErrorRow(message: errorMessage)
@@ -345,7 +375,7 @@ struct ProfilePickerView: View {
         ForEach(model.profiles) { profile in
             profileTile(profile)
         }
-        if model.isAdmin {
+        if model.isAdmin && !isTV {
             Button { showNewProfile = true } label: {
                 ProfileTileLabel(name: "Legg til profil", size: avatarSize) {
                     Image(systemName: "plus")
@@ -401,6 +431,15 @@ struct ProfilePickerView: View {
         #endif
         .accessibilityLabel([profile.name, profile.isKid ? "barneprofil" : nil, profile.hasPin ? "krever PIN" : nil,
                              isCurrent ? "valgt" : nil].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    /// Apple TV keeps the row to the profiles only; «Legg til profil» is under «Administrer».
+    private var isTV: Bool {
+        #if os(tvOS)
+        true
+        #else
+        false
+        #endif
     }
 
     private var signedInText: String {
