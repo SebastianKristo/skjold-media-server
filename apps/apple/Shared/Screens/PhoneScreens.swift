@@ -78,6 +78,9 @@ struct SiloPosterCard: View {
             VStack(alignment: .leading, spacing: 8) {
                 ArtworkView(url: model.api.imageURL(item.posterUrl, width: ImageWidth.poster), aspectRatio: 2.0 / 3.0,
                             cornerRadius: PhoneMetrics.posterRadius, placeholderSymbol: item.type == .movie ? "film" : "tv")
+                    // Fixed height in rows: otherwise a card with a two-line title got less height from the row and its
+                    // poster shrank (TestFlight 30.11.2026 – «to forskjellige størrelser»)
+                    .frame(width: width, height: width.map { $0 * 1.5 })
                     .overlay(alignment: .topLeading) {
                         QualityPills(badges: item.badges, leading: leadingPill).padding(8)
                     }
@@ -98,7 +101,7 @@ struct SiloPosterCard: View {
                     Text(item.cardTitle)
                         .font(.sora(16, .semibold, relativeTo: .headline))
                         .foregroundStyle(.primary)
-                        .lineLimit(2)
+                        .lineLimit(2, reservesSpace: width != nil)
                         .multilineTextAlignment(.leading)
                     if let line = subtitle ?? defaultSubtitle {
                         Text(line)
@@ -109,6 +112,7 @@ struct SiloPosterCard: View {
                 }
             }
             .frame(width: width, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: width != nil)
             .contentShape(Rectangle())
         }
         .skjoldCardPress()

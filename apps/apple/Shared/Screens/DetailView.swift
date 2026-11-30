@@ -518,8 +518,14 @@ struct DetailView: View {
         } label: {
             labeledIcon("ellipsis", label: "Mer")
         }
+        #if os(iOS)
+        // Not .menuStyle(.button): on iOS 26 that drew a large bordered glass button around the whole label,
+        // so «Mer» was bigger than the other circles and its text sat inside it
+        .buttonStyle(.plain)
+        #else
         .menuStyle(.button)
         .buttonStyle(.plain)
+        #endif
         #if !os(tvOS)
         .menuIndicator(.hidden)
         #endif
@@ -551,6 +557,8 @@ struct DetailView: View {
                 .foregroundStyle(.white.opacity(0.7))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
+                // Two lines when needed («Merk som sett» was cut to «Merk so…» on iPhone)
+                .fixedSize(horizontal: false, vertical: true)
                 .frame(width: compact ? 70 : (pad ? 82 : 92))
         }
         .frame(maxWidth: compact ? .infinity : nil)

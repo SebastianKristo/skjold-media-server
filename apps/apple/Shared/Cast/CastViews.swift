@@ -428,8 +428,9 @@ struct CastActionButton: View {
                 Circle().fill(Color.clear)
                     .frame(width: 52, height: 52)
                     .skjoldGlass(.clear, in: Circle(), tint: cast.isConnected ? Theme.accent.opacity(0.35) : Color.white.opacity(0.10), interactive: true)
+                // The whole circle is the button (the glyph is drawn 24 pt in the middle)
                 CastButton(tint: cast.isConnected ? UIColor(Theme.accent) : .white)
-                    .frame(width: 26, height: 26)
+                    .frame(width: 52, height: 52)
             }
             Text(cast.isConnected ? (cast.deviceName ?? "Caster") : "Cast")
                 .font(.caption.weight(.medium))
