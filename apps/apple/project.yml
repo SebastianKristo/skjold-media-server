@@ -50,6 +50,19 @@ targets:
   SkjoldiOS:
     type: application
     postBuildScripts:
+      # Google Cast ships as a binary without a dSYM → «Upload Symbols Failed» on every upload. Generate one from the
+      # embedded binary at archive time so App Store Connect gets the UUID it expects (crash reports stay symbol-less for
+      # Google's own code, but the warning goes away).
+      - name: dSYM for GoogleCast
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "${ACTION}" = "install" ]; then
+            FW="${TARGET_BUILD_DIR}/${FRAMEWORKS_FOLDER_PATH}/GoogleCast.framework/GoogleCast"
+            OUT="${DWARF_DSYM_FOLDER_PATH}/GoogleCast.framework.dSYM"
+            if [ -f "$FW" ] && [ ! -d "$OUT" ]; then
+              xcrun dsymutil "$FW" -o "$OUT" || echo "warning: kunne ikke lage dSYM for GoogleCast"
+            fi
+          fi
       # Automatic build number for every archive (and CI upload): UTC date.time, e.g. 261130.001512 – always higher
       # than the previous one, so you never have to bump CURRENT_PROJECT_VERSION by hand. Runs before code signing.
       - name: Automatisk byggnummer
