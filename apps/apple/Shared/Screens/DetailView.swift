@@ -34,6 +34,15 @@ struct DetailView: View {
     @State private var subtitleChoice: String?
 
     private var compact: Bool { layout.gutter <= 16 }
+    /// iPad (regular width): Plex-like detail layout – big logo, ratings as chips, progress ring in the play button,
+    /// «Start på nytt», seasons as a poster row and a cast button in the top-right corner.
+    private var pad: Bool {
+        #if os(iOS)
+        !compact
+        #else
+        false
+        #endif
+    }
 
     var body: some View {
         Group {
@@ -49,6 +58,15 @@ struct DetailView: View {
         .environment(\.colorScheme, .dark)
         .navigationTitle(detail?.title ?? "")
         .inlineNavigationTitle()
+        #if os(iOS)
+        .toolbar {
+            if pad, CastManager.shared.isSupported {
+                ToolbarItem(placement: .topBarTrailing) {
+                    CastButton(tint: .white).frame(width: 28, height: 28)
+                }
+            }
+        }
+        #endif
         .task(id: model.libraryVersion) { await load() }
         .task(id: selectedSeasonId) { await loadEpisodes() }
         .task(id: detail?.backdropUrl ?? detail?.posterUrl) {
@@ -146,13 +164,17 @@ struct DetailView: View {
                 }
 
                 // Episodes: the show's regulars first, then the episode's guest stars («Tuco (gjest)»)
+                if pad, d.type == .show, !seasons.isEmpty {
+                    seasonsRow(d)
+                }
+
                 let credits = d.cast + d.crew
-                Shelf("Skuespillere og team", items: credits) { credit in
+                Shelf("Rolleliste og stab", items: credits) { credit in
                     PersonCircle(personId: credit.personId, name: credit.name, detail: credit.displayRole,
                                  profileUrl: credit.profileUrl, size: layout.castSize)
                 }
 
-                if d.type == .show || d.type == .season {
+                if d.type == .season || (d.type == .show && !pad) {
                     episodesSection(d)
                 }
 
@@ -229,7 +251,7 @@ struct DetailView: View {
     private func titleView(_ d: ItemDetail) -> some View {
         if let logo = d.logoUrl {
             RemoteImage(url: model.api.imageURL(logo, width: ImageWidth.logo), contentMode: .fit, placeholderSymbol: nil)
-                .frame(maxWidth: compact ? 260 : 460, maxHeight: compact ? 110 : 190, alignment: .bottomLeading)
+                .frame(maxWidth: compact ? 260 : (pad ? 620 : 460), maxHeight: compact ? 110 : (pad ? 230 : 190), alignment: .bottomLeading)
                 .accessibilityLabel(d.showTitle ?? d.title)
         } else {
             Text(d.type == .episode || d.type == .season ? (d.showTitle ?? d.title) : d.title)
@@ -304,6 +326,9 @@ struct DetailView: View {
             default:
                 EmptyView()
             }
+            if pad, d.type == .movie || d.type == .show, !d.genres.isEmpty {
+                Text(d.genres.prefix(2).joined(separator: ", ")).lineLimit(1)
+            }
             if let age = d.officialRating, !age.isEmpty {
                 Text(age)
                     .font(.subheadline.weight(.semibold))
@@ -322,6 +347,52 @@ struct DetailView: View {
     /// «★ 7,3» glass chip (movies, shows, seasons and episodes) + genres.
     @ViewBuilder
     private func ratingLine(_ d: ItemDetail) -> some View {
+        if pad {
+            padRatings(d)
+        } else {
+            standardRatingLine(d)
+        }
+    }
+
+    /// iPad: «TMDB ★ 7,6» and «Kritikere 75 %» as glass chips (own labels – no third-party logos).
+    @ViewBuilder
+    private func padRatings(_ d: ItemDetail) -> some View {
+        let rating = Format.rating(d.rating)
+        let critics = d.summary.criticRating.map { "\(Int($0.rounded())) %" }
+        if rating != nil || critics != nil {
+            HStack(spacing: 10) {
+                if let rating {
+                    ratingChip(label: "TMDB", value: rating, symbol: "star.fill")
+                        .accessibilityLabel("Vurdering \(rating) av 10")
+                }
+                if let critics {
+                    ratingChip(label: "Kritikere", value: critics, symbol: "person.2.fill")
+                        .accessibilityLabel("Kritikere \(critics)")
+                }
+            }
+        }
+    }
+
+    private func ratingChip(label: String, value: String, symbol: String) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+            Text(label)
+                .font(.plexMono(12, medium: true))
+                .foregroundStyle(.white.opacity(0.7))
+            Text(value)
+                .font(.body.weight(.semibold))
+                .monospacedDigit()
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .skjoldGlass(.clear, in: Capsule(), tint: Color.white.opacity(0.08))
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func standardRatingLine(_ d: ItemDetail) -> some View {
         let rating = Format.rating(d.rating)
         if rating != nil || !d.genres.isEmpty {
             HStack(spacing: 12) {
@@ -359,8 +430,8 @@ struct DetailView: View {
                     .frame(maxWidth: .infinity)
             }
         } else {
-            HStack(alignment: .top, spacing: 26) {
-                playColumn(d).frame(width: 300)
+            HStack(alignment: .top, spacing: pad ? 18 : 26) {
+                playColumn(d).frame(width: pad ? 380 : 300)
                 actionIcons(d)
             }
         }
@@ -369,7 +440,7 @@ struct DetailView: View {
     private func playColumn(_ d: ItemDetail) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             playButton(d)
-            if let resume = resumeInfo(d) {
+            if !pad, let resume = resumeInfo(d) {
                 HStack(spacing: 10) {
                     ProgressBar(value: resume.progress).frame(width: 110)
                     Text(resume.text).font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.7))
@@ -388,9 +459,16 @@ struct DetailView: View {
         #else
         Button { play(d, fromStart: false) } label: {
             HStack(spacing: 10) {
-                Image(systemName: "play.fill")
-                Text(playTitle(d))
+                if pad, let resume = resumeInfo(d) {
+                    ResumeRing(progress: resume.progress)
+                } else {
+                    Image(systemName: "play.fill")
+                }
+                Text(playTitle(d) + (pad ? resumeInfo(d).map { $0.text.isEmpty ? "" : " · \($0.text)" } ?? "" : ""))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
+            .padding(.horizontal, 18)
             .font(.title3.weight(.semibold))
             .foregroundStyle(.black)
             .frame(maxWidth: .infinity, minHeight: 54)
@@ -403,6 +481,9 @@ struct DetailView: View {
 
     @ViewBuilder
     private func actionIcons(_ d: ItemDetail) -> some View {
+        if pad, resumeInfo(d) != nil {
+            labeledButton("arrow.counterclockwise", label: "Start på nytt") { play(d, fromStart: true) }
+        }
         labeledButton(d.userData.favorite ? "heart.fill" : "heart",
                       label: d.userData.favorite ? "Fjern favoritt" : "Favoritt") {
             Task { await toggleFavorite(d) }
@@ -713,6 +794,28 @@ struct DetailView: View {
             .padding(.horizontal, layout.gutter)
             #endif
         }
+    }
+
+    /// iPad show page: «4 sesonger» as large posters (watched seasons get the check badge), opening the season.
+    @ViewBuilder
+    private func seasonsRow(_ d: ItemDetail) -> some View {
+        #if os(iOS)
+        VStack(alignment: .leading, spacing: 14) {
+            Text(seasons.count == 1 ? "1 sesong" : "\(seasons.count) sesonger")
+                .font(.title2.weight(.bold))
+                .padding(.horizontal, layout.gutter)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 22) {
+                    ForEach(seasons) { season in
+                        SiloPosterCard(item: season, width: 200,
+                                       subtitle: season.childCount.map { $0 == 1 ? "1 episode" : "\($0) episoder" })
+                    }
+                }
+                .padding(.horizontal, layout.gutter)
+            }
+            .scrollClipDisabled()
+        }
+        #endif
     }
 
     private func openSeasonPicker(_ d: ItemDetail) async {

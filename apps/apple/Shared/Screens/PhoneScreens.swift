@@ -5,11 +5,14 @@ import SwiftUI
 // (svart flate, store avrundede plakater med kvalitetspiller, flytende glasskapsel over fanelinjen) i Skjold-merkevaren.
 
 enum PhoneMetrics {
-    static let gutter: CGFloat = 20
-    static let spacing: CGFloat = 14
-    static let posterWidth: CGFloat = 150
-    static let continueWidth: CGFloat = 290
-    static let posterRadius: CGFloat = 14
+    /// iPad (regular width) uses the same screens with larger artwork and margins (Plex-like iPad layout).
+    /// Set by PhoneMainView before the screens are built; a size-class change rebuilds them.
+    static var regular = false
+    static var gutter: CGFloat { regular ? 44 : 20 }
+    static var spacing: CGFloat { regular ? 22 : 14 }
+    static var posterWidth: CGFloat { regular ? 186 : 150 }
+    static var continueWidth: CGFloat { regular ? 400 : 290 }
+    static var posterRadius: CGFloat { regular ? 16 : 14 }
 }
 
 enum PhoneFormat {
@@ -449,7 +452,7 @@ struct PhoneHomeView: View {
             LazyVStack(alignment: .leading, spacing: 30) {
                 PhoneHeader(sheet: $sheet) {
                     // «SKJOLD» only – with «MEDIA» the header (search, AirPlay, Cast, avatar) no longer fits on an iPhone
-                    BrandWordmark(height: 20, showsProduct: false)
+                    BrandWordmark(height: PhoneMetrics.regular ? 26 : 20, showsProduct: PhoneMetrics.regular)
                 }
                 if let home {
                     sections(home)
@@ -470,8 +473,17 @@ struct PhoneHomeView: View {
     private func sections(_ home: HomeResponse) -> some View {
         let resume = PhoneFormat.dedupe(home.continueWatching + home.nextUp)
         if !resume.isEmpty {
-            PhoneRow("Fortsett å se", symbol: "play.circle.fill") {
-                ForEach(resume) { SiloContinueCard(item: $0) }
+            if PhoneMetrics.regular {
+                // iPad: posters with the progress bar inside; the subtitle is «S1 · E10» for episodes
+                PhoneRow("Fortsett å se") {
+                    ForEach(resume) { item in
+                        SiloPosterCard(item: item, subtitle: PhoneFormat.code(item) ?? Format.remaining(position: item.userData.position, runtime: item.runtime))
+                    }
+                }
+            } else {
+                PhoneRow("Fortsett å se", symbol: "play.circle.fill") {
+                    ForEach(resume) { SiloContinueCard(item: $0) }
+                }
             }
         }
         if !home.recentShows.isEmpty {

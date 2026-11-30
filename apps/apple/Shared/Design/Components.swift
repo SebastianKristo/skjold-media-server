@@ -22,6 +22,26 @@ struct ProgressBar: View {
     }
 }
 
+/// Small progress ring for the white play capsule (iPad «Fortsett S3 · E22»): grey track, black progress.
+struct ResumeRing: View {
+    let progress: Double
+    var size: CGFloat = 20
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(Color.black.opacity(0.18), lineWidth: 3)
+            Circle()
+                .trim(from: 0, to: min(max(progress, 0.02), 1))
+                .stroke(Color.black, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .frame(width: size, height: size)
+        .accessibilityElement()
+        .accessibilityLabel("Fremdrift")
+        .accessibilityValue("\(Int(progress * 100)) prosent")
+    }
+}
+
 /// Uppercase metadata pill ("4K", "HDR10", "15").
 struct MetaPill: View {
     let text: String

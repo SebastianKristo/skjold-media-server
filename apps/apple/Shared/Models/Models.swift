@@ -227,6 +227,8 @@ struct ItemSummary: Codable, Hashable, Sendable, Identifiable {
     var thumbUrl: String?
     var logoUrl: String?
     var rating: Double?
+    /// Critics' score 0–100 (Jellyfin engine), nil without one.
+    var criticRating: Double?
     var officialRating: String?
     var runtime: Double?
     var genres: [String]
@@ -257,6 +259,7 @@ struct ItemSummary: Codable, Hashable, Sendable, Identifiable {
         thumbUrl = c.optional(.thumbUrl)
         logoUrl = c.optional(.logoUrl)
         rating = c.optional(.rating)
+        criticRating = c.optional(.criticRating)
         officialRating = c.optional(.officialRating)
         runtime = c.optional(.runtime)
         genres = c.value(.genres, [])

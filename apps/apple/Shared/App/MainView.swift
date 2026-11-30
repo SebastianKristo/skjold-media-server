@@ -67,6 +67,8 @@ struct TabRoot<Content: View>: View {
                     RouteDestination(route: route)
                 }
         }
+        // iPad: the floating tab bar is hidden on pushed pages (details, lists)
+        .preference(key: TabDepthKey.self, value: path.count)
         #if os(iOS)
         // Chromecast mini-controller / «Fortsett på telefonen» above the tab bar. A safe-area inset (rather than
         // .tabViewBottomAccessory) so it can come and go without rebuilding the TabView and its navigation stacks.
@@ -97,11 +99,13 @@ private struct PhoneMainView: View {
     @State private var cast = CastManager.shared
 
     var body: some View {
+        // The phone screens are shared with iPad; PhoneMetrics picks margins and artwork sizes from the width class
+        let _ = { PhoneMetrics.regular = sizeClass != .compact }()
         Group {
             if sizeClass == .compact {
                 CompactTabs()
             } else {
-                RegularTabs()
+                PadTabs()
             }
         }
         .animation(.spring(duration: 0.35), value: cast.showsMiniPlayer)
@@ -112,6 +116,98 @@ private struct PhoneMainView: View {
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
         }
+    }
+}
+
+/// Navigation depth of a TabRoot (0 = the tab's root screen).
+struct TabDepthKey: PreferenceKey {
+    static let defaultValue = 0
+    static func reduce(value: inout Int, nextValue: () -> Int) { value = max(value, nextValue()) }
+}
+
+/// iPad: the same screens as iPhone (Hjem / Biblioteker / For deg / Kalender), larger, with a floating glass capsule
+/// at the bottom (Plex-like iPad layout). Every tab keeps its own navigation stack; the bar hides on pushed pages.
+private struct PadTabs: View {
+    @Environment(AppModel.self) private var model
+    @State private var depth: [AppTab: Int] = [:]
+    private let tabs: [AppTab] = [.home, .libraries, .discover, .calendar]
+
+    var body: some View {
+        @Bindable var model = model
+        let selected = tabs.contains(model.selectedTab) ? model.selectedTab : .home
+        ZStack {
+            ForEach(tabs, id: \.self) { tab in
+                TabRoot { root(tab) }
+                    .onPreferenceChange(TabDepthKey.self) { depth[tab] = $0 }
+                    .opacity(selected == tab ? 1 : 0)
+                    .allowsHitTesting(selected == tab)
+                    .accessibilityHidden(selected != tab)
+            }
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            if (depth[selected] ?? 0) == 0 {
+                PadTabBar(tabs: tabs, selection: $model.selectedTab)
+                    .padding(.bottom, 6)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.3), value: depth[selected] ?? 0)
+        .onAppear {
+            if !tabs.contains(model.selectedTab) { model.selectedTab = .home }
+        }
+    }
+
+    @ViewBuilder
+    private func root(_ tab: AppTab) -> some View {
+        switch tab {
+        case .libraries: LibrariesView()
+        case .discover: DiscoverView()
+        case .calendar: CalendarView()
+        default: PhoneHomeView()
+        }
+    }
+}
+
+/// Floating Liquid Glass capsule with icon + label per tab; the selected tab in Skjold gold.
+private struct PadTabBar: View {
+    let tabs: [AppTab]
+    @Binding var selection: AppTab
+    @Namespace private var namespace
+
+    var body: some View {
+        GlassGroup(spacing: 0) {
+            HStack(spacing: 4) {
+                ForEach(tabs, id: \.self) { tab in
+                    let isOn = tab == selection
+                    Button {
+                        withAnimation(.spring(duration: 0.3)) { selection = tab }
+                    } label: {
+                        HStack(spacing: 9) {
+                            Image(systemName: tab.symbol)
+                                .font(.system(size: 19, weight: .semibold))
+                                .symbolVariant(isOn ? .fill : .none)
+                            Text(tab.title)
+                                .font(.system(size: 17, weight: .bold))
+                                .lineLimit(1)
+                        }
+                        .foregroundStyle(isOn ? Theme.accent : Color.white)
+                        .padding(.horizontal, 20)
+                        .frame(height: 52)
+                        .background {
+                            if isOn {
+                                Capsule().fill(Color.white.opacity(0.12)).matchedGeometryEffect(id: "tab", in: namespace)
+                            }
+                        }
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(isOn ? .isSelected : [])
+                }
+            }
+            .padding(5)
+            .skjoldGlass(in: Capsule(), interactive: true)
+        }
+        .frame(maxWidth: .infinity)
     }
 }
 
