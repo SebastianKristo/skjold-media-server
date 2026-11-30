@@ -1358,13 +1358,22 @@ struct CalendarView: View {
 
     private func weekCard(_ proxy: ScrollViewProxy) -> some View {
         VStack(alignment: .leading, spacing: 16) {
-            PhoneHeader(sheet: $sheet) {
+            // Not PhoneHeader: that adds the page gutter on top of the card's own padding (title got cut off)
+            HStack(alignment: .center, spacing: 8) {
                 Text(monthTitle)
-                    .font(.sora(22, .semibold, relativeTo: .title2))
+                    .font(.sora(21, .semibold, relativeTo: .title2))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.75)
+                    .layoutPriority(1)
+                Spacer(minLength: 4)
+                if !PhoneMetrics.regular {
+                    PhoneHeaderActions(sheet: $sheet)
+                }
             }
-            HStack(spacing: 4) {
+            .padding(.horizontal, 8)
+            .padding(.top, PhoneMetrics.regular ? 8 : 2)
+            // Fits a 375 pt wide iPhone: 2 × 30 arrows + 7 × 36 days + spacing (was 380 pt and ran off the right edge)
+            HStack(spacing: 2) {
                 arrow("chevron.left", label: "Forrige uke") { shiftWeek(-1) }
                 ForEach(weekDates, id: \.self) { date in
                     dayButton(date, proxy: proxy)
@@ -1381,9 +1390,9 @@ struct CalendarView: View {
     private func arrow(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
-                .font(.system(size: 15, weight: .bold))
+                .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
+                .frame(width: 30, height: 30)
                 .background(Circle().fill(Color.white.opacity(0.1)))
         }
         .buttonStyle(.plain)
@@ -1405,7 +1414,7 @@ struct CalendarView: View {
                 Text("\(Self.calendar.component(.day, from: date))")
                     .font(.sora(18, .semibold, relativeTo: .headline))
                     .foregroundStyle(isSelected ? Color.black : Color.white)
-                    .frame(width: 40, height: 40)
+                    .frame(width: 36, height: 38)
                     .background {
                         if isSelected { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.white) }
                     }
