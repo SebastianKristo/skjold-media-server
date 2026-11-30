@@ -444,6 +444,9 @@ private struct ItemContextMenuModifier: ViewModifier {
                     }
                 }
             }
+            if item.type != .unknown {
+                PartyMenuButton(item: item)
+            }
             Button {
                 navigate(.item(item.id))
             } label: {

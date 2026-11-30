@@ -5,65 +5,25 @@ import UIKit
 import GoogleCast
 #endif
 
-// MARK: - Cast button
+// MARK: - Cast button (GCKUICastButton)
 
-/// Google Cast button. Our own SwiftUI button instead of GCKUICastButton: Google's button hides itself until a device
-/// has been found, which left an invisible gap in the header (owner 30.11.2026: «skal vise både AirPlay og
-/// Chromecast»). This one is always visible, opens Google's device list (starting discovery, which also asks for local
-/// network access the first time) and turns gold while casting. Nothing is shown when the SDK isn't linked.
-struct CastButton: View {
+/// Google Cast button – opens the device picker; shows the connected state. Empty when the SDK isn't linked.
+struct CastButton: UIViewRepresentable {
     var tint: UIColor = .white
-    @State private var cast = CastManager.shared
 
-    var body: some View {
-        if cast.isSupported {
-            Button { cast.presentDevicePicker() } label: {
-                CastGlyph(connected: cast.isConnected)
-                    .foregroundStyle(cast.isConnected ? Theme.accent : Color(uiColor: tint))
-                    .frame(width: 24, height: 24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel(cast.isConnected ? "Caster til TV" : "Cast til TV")
-            .accessibilityHint("Velg en Chromecast")
-        }
+    func makeUIView(context: Context) -> UIView {
+        #if canImport(GoogleCast)
+        let button = GCKUICastButton(frame: CGRect(x: 0, y: 0, width: 30, height: 30))
+        button.tintColor = tint
+        button.accessibilityLabel = "Cast til TV"
+        return button
+        #else
+        return UIView(frame: .zero)
+        #endif
     }
-}
 
-/// The cast symbol: a screen whose lower left corner sends waves; filled while connected.
-struct CastGlyph: View {
-    var connected: Bool
-
-    var body: some View {
-        Canvas { ctx, size in
-            let s = min(size.width, size.height) / 24
-            func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x * s, y: y * s) }
-            var frame = Path()
-            frame.move(to: p(3, 7.5))
-            frame.addLine(to: p(3, 6))
-            frame.addQuadCurve(to: p(5, 4), control: p(3, 4))
-            frame.addLine(to: p(19, 4))
-            frame.addQuadCurve(to: p(21, 6), control: p(21, 4))
-            frame.addLine(to: p(21, 18))
-            frame.addQuadCurve(to: p(19, 20), control: p(21, 20))
-            frame.addLine(to: p(13.5, 20))
-            let stroke = StrokeStyle(lineWidth: 2 * s, lineCap: .round, lineJoin: .round)
-            ctx.stroke(frame, with: .foreground, style: stroke)
-            if connected {
-                var fill = Path(roundedRect: CGRect(x: 6.5 * s, y: 7.5 * s, width: 11 * s, height: 9 * s), cornerRadius: 1 * s)
-                fill.closeSubpath()
-                ctx.fill(fill, with: .foreground)
-            }
-            var w1 = Path()
-            w1.addArc(center: p(3, 20), radius: 8.5 * s, startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
-            ctx.stroke(w1, with: .foreground, style: stroke)
-            var w2 = Path()
-            w2.addArc(center: p(3, 20), radius: 4.5 * s, startAngle: .degrees(-90), endAngle: .degrees(0), clockwise: false)
-            ctx.stroke(w2, with: .foreground, style: stroke)
-            ctx.fill(Path(ellipseIn: CGRect(x: 1.6 * s, y: 18.6 * s, width: 2.8 * s, height: 2.8 * s)), with: .foreground)
-        }
-        .accessibilityHidden(true)
+    func updateUIView(_ view: UIView, context: Context) {
+        view.tintColor = tint
     }
 }
 
@@ -428,9 +388,8 @@ struct CastActionButton: View {
                 Circle().fill(Color.clear)
                     .frame(width: 52, height: 52)
                     .skjoldGlass(.clear, in: Circle(), tint: cast.isConnected ? Theme.accent.opacity(0.35) : Color.white.opacity(0.10), interactive: true)
-                // The whole circle is the button (the glyph is drawn 24 pt in the middle)
                 CastButton(tint: cast.isConnected ? UIColor(Theme.accent) : .white)
-                    .frame(width: 52, height: 52)
+                    .frame(width: 26, height: 26)
             }
             Text(cast.isConnected ? (cast.deviceName ?? "Caster") : "Cast")
                 .font(.caption.weight(.medium))

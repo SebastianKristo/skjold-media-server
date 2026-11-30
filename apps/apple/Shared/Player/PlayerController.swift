@@ -58,14 +58,17 @@ final class PlayerController {
 
     /// Total length in seconds (0 until known).
     var totalDuration: Double { duration }
-    /// True when a following episode is known (enables the "next" transport button).
-    var hasNextEpisode: Bool { nextCandidate != nil }
+    /// True when a following episode is known (enables the "next" transport button). In «Se sammen» only the host
+    /// moves on – members follow.
+    var hasNextEpisode: Bool { nextCandidate != nil && partySync?.follower != true }
     /// Intro / recap / credits – coloured stretches on the timeline (the same data the skip button uses).
     var timelineSegments: [MediaSegment] { segments }
     /// The episode before this one in the same season («Forrige»; nil for movies, the first episode and offline files).
     private(set) var previousEpisode: ItemSummary?
     /// «Avspillingshastighet» (0,5–2). Kept across episodes and stream reloads via `AVPlayer.defaultRate`.
     private(set) var playbackRate: Float = 1
+    /// «Se sammen»: the room this player follows (nil = playing on its own). See Party/PartyPlayerSync.swift.
+    private(set) var partySync: PartyPlayerSync?
 
     // MARK: Hooks for the platform UI
 
@@ -118,6 +121,9 @@ final class PlayerController {
     @ObservationIgnored private var started = false
     @ObservationIgnored private var externalObservation: NSKeyValueObservation?
     @ObservationIgnored private var lastNowPlayingUpdate = Date.distantPast
+    @ObservationIgnored private var seekStartedAt: Date?
+    /// How long the last seek took (an HLS transcode may restart) – «Se sammen» aims that far ahead.
+    @ObservationIgnored private(set) var lastSeekDuration: Double = 0.2
     #if os(iOS)
     @ObservationIgnored private let nowPlaying = NowPlayingBridge()
     #endif
@@ -139,6 +145,11 @@ final class PlayerController {
         #if os(iOS)
         nowPlaying.attach(self)
         #endif
+        if let code = request.partyCode, PartySession.shared.code == code {
+            let sync = PartyPlayerSync(code: code, controller: self)
+            partySync = sync
+            sync.start()
+        }
         loadTask = Task { [weak self] in
             guard let self else { return }
             await self.begin(itemId: self.request.itemId, startPosition: self.request.startPosition)
@@ -150,6 +161,7 @@ final class PlayerController {
         guard !stopped else { return }
         report(event: "stop", paused: true)
         stopped = true
+        partySync?.stop()
         if Self.active === self { Self.active = nil }
         #if os(iOS)
         nowPlaying.detach()
@@ -353,6 +365,7 @@ final class PlayerController {
         pendingSeek = start > 1 ? start : nil
         seekGeneration += 1
         seekInFlight = false
+        seekStartedAt = nil
         chaseTarget = nil
         seekTarget = nil
         playAfterSeek = false
@@ -424,6 +437,7 @@ final class PlayerController {
     private func playbackStateChanged(paused: Bool) {
         guard !stopped, paused != isPaused else { return }
         isPaused = paused
+        partySync?.localPlayStateChanged(paused: paused)
         updateNowPlaying(force: true)
         if paused {
             report(event: "progress", paused: true)
@@ -436,6 +450,11 @@ final class PlayerController {
 
     private func itemDidEnd() {
         report(event: "stop", paused: true)
+        if partySync?.follower == true, nextCandidate != nil {
+            // «Se sammen»: the host moves the room on; this player follows.
+            flash("Venter på at verten går videre …")
+            return
+        }
         if nextCandidate != nil, model.preferences.autoPlayNext, !autoplayCancelled {
             playNextEpisode()
         } else if nextCandidate == nil {
@@ -479,7 +498,7 @@ final class PlayerController {
 
     private func updateSkipSegment(_ time: Double) {
         let segment = segments.first { ($0.type == .intro || $0.type == .recap) && time >= $0.start && time < $0.end - 0.5 }
-        if let segment, model.preferences.autoSkipIntro, !autoSkipped.contains(segment.id) {
+        if let segment, model.preferences.autoSkipIntro, !autoSkipped.contains(segment.id), partySync?.follower != true {
             autoSkipped.insert(segment.id)
             seek(to: segment.end)
             flash(segment.type == .intro ? "Intro hoppet over" : "Sammendrag hoppet over")
@@ -490,7 +509,7 @@ final class PlayerController {
     }
 
     private func updateNextEpisode(_ time: Double, elapsed: Double) {
-        guard let next = nextCandidate, duration > 0 else {
+        guard let next = nextCandidate, duration > 0, partySync?.follower != true else {
             clearNextOffer()
             return
         }
@@ -539,8 +558,23 @@ final class PlayerController {
         notifyIfChanged()
     }
 
+    /// The user's (or the host's) seek – in «Se sammen» it goes to the room, or is refused in a «Verten velger» room.
     func seek(to seconds: Double) {
         guard seconds.isFinite else { return }
+        if let partySync, !partySync.allowsSeek(to: seconds) { return }
+        performSeek(to: seconds)
+    }
+
+    /// «Se sammen» follows the room's timeline (not sent back to the room).
+    func partySeek(to seconds: Double) {
+        guard seconds.isFinite else { return }
+        performSeek(to: seconds)
+    }
+
+    /// A seek is running or waiting for the item to load.
+    var isSeeking: Bool { seekInFlight || pendingSeek != nil }
+
+    private func performSeek(to seconds: Double) {
         let target = duration > 1 ? min(max(0, seconds), duration - 0.5) : max(0, seconds)
         seekTarget = target
         currentTime = target
@@ -562,6 +596,7 @@ final class PlayerController {
         }
         chaseTarget = nil
         seekInFlight = true
+        if seekStartedAt == nil { seekStartedAt = Date() }
         let generation = seekGeneration
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
                     toleranceBefore: .zero, toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)) { [weak self] _ in
@@ -573,6 +608,10 @@ final class PlayerController {
                 }
                 self.seekInFlight = false
                 self.seekTarget = nil
+                if let started = self.seekStartedAt {
+                    self.lastSeekDuration = min(5, max(0.1, Date().timeIntervalSince(started)))
+                    self.seekStartedAt = nil
+                }
                 if self.playAfterSeek {
                     self.playAfterSeek = false
                     self.player.play()
@@ -588,8 +627,15 @@ final class PlayerController {
         seek(to: min(max(0, currentTime + seconds), upper))
     }
 
-    func play() { player.play() }
-    func pause() { player.pause() }
+    func play() {
+        if let partySync, !partySync.allowsToggle(wantsPlay: true) { return }
+        player.play()
+    }
+
+    func pause() {
+        if let partySync, !partySync.allowsToggle(wantsPlay: false) { return }
+        player.pause()
+    }
 
     func cancelAutoplay() {
         autoplayCancelled = true
@@ -600,24 +646,50 @@ final class PlayerController {
 
     func playNextEpisode() {
         guard let next = nextCandidate else { return }
-        report(event: "stop", paused: true)
-        stopRemoteSession()
-        loadTask?.cancel()
-        clearNextOffer()
-        loadTask = Task { [weak self] in
-            await self?.begin(itemId: next.id, startPosition: nil)
-        }
+        moveToEpisode(next.id)
     }
 
     func playPreviousEpisode() {
         guard let previous = previousEpisode else { return }
+        moveToEpisode(previous.id)
+    }
+
+    private func moveToEpisode(_ id: String) {
+        if partySync?.follower == true {
+            flash("Verten velger neste episode i «Se sammen»")
+            return
+        }
+        // «Se sammen»: the host moves the whole room (everybody starts the episode from the beginning).
+        let hosting = partySync?.isHost == true && partySync?.active == true
+        report(event: "stop", paused: true)
+        stopRemoteSession()
+        loadTask?.cancel()
+        clearNextOffer()
+        if hosting { partySync?.hostMoved(to: id) }
+        loadTask = Task { [weak self] in
+            await self?.begin(itemId: id, startPosition: hosting ? 0 : nil)
+        }
+    }
+
+    /// «Se sammen»: the room shows another title – open it at the room's position.
+    func partyOpen(itemId id: String, at position: Double) {
+        guard !stopped else { return }
         report(event: "stop", paused: true)
         stopRemoteSession()
         loadTask?.cancel()
         clearNextOffer()
         loadTask = Task { [weak self] in
-            await self?.begin(itemId: previous.id, startPosition: nil)
+            await self?.begin(itemId: id, startPosition: position)
         }
+    }
+
+    /// «Slutt å følge» / the room ended: keep playing on our own.
+    func partyEnded(_ message: String?) {
+        guard let sync = partySync else { return }
+        sync.stop()
+        partySync = nil
+        if let message { flash(message) }
+        notifyIfChanged()
     }
 
     /// The API only names the next episode – look the previous one up among the season's episodes.
@@ -634,6 +706,10 @@ final class PlayerController {
     }
 
     func setPlaybackRate(_ rate: Float) {
+        if partySync?.active == true {
+            flash("Hastigheten følger rommet i «Se sammen»")
+            return
+        }
         playbackRate = rate
         player.defaultRate = rate
         if player.timeControlStatus != .paused { player.rate = rate }
@@ -641,7 +717,9 @@ final class PlayerController {
     }
 
     func togglePlayPause() {
-        if player.timeControlStatus == .paused { player.play() } else { player.pause() }
+        let wantsPlay = player.timeControlStatus == .paused
+        if let partySync, !partySync.allowsToggle(wantsPlay: wantsPlay) { return }
+        if wantsPlay { player.play() } else { player.pause() }
     }
 
     func selectAudio(_ index: Int) {
@@ -792,7 +870,7 @@ final class PlayerController {
 
     // MARK: Helpers
 
-    private func flash(_ message: String) {
+    func flash(_ message: String) {
         statusMessage = message
         notifyIfChanged()
         Task { [weak self] in
@@ -818,6 +896,8 @@ final class PlayerController {
             String(audioTracks.count),
             isOffline ? "o" : "-",
             isExternalPlaybackActive ? "x" : "-",
+            partySync?.locked == true ? "L" : "-",
+            partySync?.follower == true ? "F" : "-",
         ].joined(separator: "|")
     }
 

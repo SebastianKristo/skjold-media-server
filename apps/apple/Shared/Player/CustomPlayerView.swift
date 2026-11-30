@@ -280,6 +280,14 @@ struct CustomPlayerView: View {
                         .foregroundStyle(.white.opacity(0.6))
                         .lineLimit(1)
                 }
+                // «Se sammen»: the room, who is watching and how in sync we are.
+                if let sync = controller.partySync {
+                    PartyPlayerChip(sync: sync, controller: controller) {
+                        onClose()
+                        PartySession.shared.show()
+                    }
+                    .padding(.top, 4)
+                }
             }
             .foregroundStyle(.white)
             Spacer(minLength: 12)

@@ -7,7 +7,7 @@ import SwiftUI
 // fjernkontrollen flytter fokus til menyen (og går tilbake når en side er åpnet).
 
 enum TVDestination: String, Hashable, CaseIterable, Identifiable {
-    case search, home, movies, shows, favorites, discover, calendar, settings
+    case search, home, movies, shows, favorites, discover, calendar, party, settings
 
     var id: String { rawValue }
 
@@ -20,6 +20,7 @@ enum TVDestination: String, Hashable, CaseIterable, Identifiable {
         case .favorites: "Favoritter"
         case .discover: "For deg"
         case .calendar: "Kalender"
+        case .party: "Se sammen"
         case .settings: "Innstillinger"
         }
     }
@@ -33,6 +34,7 @@ enum TVDestination: String, Hashable, CaseIterable, Identifiable {
         case .favorites: "heart"
         case .discover: "sparkles"
         case .calendar: "calendar"
+        case .party: "person.2"
         case .settings: "gearshape"
         }
     }
@@ -100,6 +102,8 @@ struct TVRootView: View {
         // Menu on a page root moves focus to the side menu; on a pushed page the stack pops; in the menu the system
         // handles it (back to the Apple TV home screen).
         .onExitCommand(perform: isPushed || expanded ? nil : { menuFocus = .destination(destination) })
+        // «Se sammen» from a detail page or a card menu: go to the room.
+        .onChange(of: PartySession.shared.showRequest) { _, _ in select(.party) }
         .task(id: menuFocus) {
             // Like the system sidebar: resting on an entry shows that page behind the menu.
             guard case .destination(let next)? = menuFocus, next != destination else { return }
@@ -148,6 +152,8 @@ struct TVDestinationRoot: View {
             TVDiscoverView().toolbar(.hidden, for: .navigationBar)
         case .calendar:
             TVCalendarView().toolbar(.hidden, for: .navigationBar)
+        case .party:
+            TVPartyScreen().toolbar(.hidden, for: .navigationBar)
         case .settings:
             SettingsView()
                 .safeAreaPadding(.leading, TVChrome.rail)
@@ -182,6 +188,7 @@ struct TVSideMenu: View {
             section("Mer")
             row(.discover)
             row(.calendar)
+            row(.party)
             section(nil)
             row(.settings)
         }

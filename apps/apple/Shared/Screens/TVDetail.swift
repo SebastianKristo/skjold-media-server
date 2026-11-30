@@ -266,6 +266,13 @@ struct TVDetailView: View {
                     Task { await toggleFavorite(d) }
                 }
 
+                // «Se sammen»: open a room with this title (series: the next episode) and go to it.
+                if [.movie, .episode, .show, .season].contains(d.type) {
+                    roundButton("person.2.fill", key: "party") {
+                        Task { await PartySession.shared.start(with: d.summary) }
+                    }
+                }
+
                 roundMenu("ellipsis", key: "more") { moreItems(d) }
             }
         }
@@ -324,6 +331,7 @@ struct TVDetailView: View {
         case "audio": return "Lyd"
         case "subtitles": return "Undertekster"
         case "favorite": return d?.userData.favorite == true ? "Fjern fra favoritter" : "Legg til i favoritter"
+        case "party": return "Se sammen"
         case "more": return "Mer"
         default: return " "
         }
@@ -720,6 +728,10 @@ struct TVShowPage: View {
                     roundButton(isPlayed ? "checkmark.circle.fill" : "checkmark", key: "played") {
                         Task { await togglePlayed() }
                     }
+                    // «Se sammen» with the episode in focus (or the show's next one).
+                    roundButton("person.2.fill", key: "party") {
+                        Task { await PartySession.shared.start(with: current ?? showDetail.summary) }
+                    }
                     Menu {
                         moreItems
                     } label: {
@@ -787,6 +799,7 @@ struct TVShowPage: View {
             return "Spill av\(code)"
         case "restart": return current == nil ? "Start sesongen på nytt" : "Start\(code) på nytt"
         case "favorite": return showDetail.userData.favorite ? "Fjern serien fra favoritter" : "Legg serien til i favoritter"
+        case "party": return "Se sammen"
         case "played":
             let what = current == nil ? "sesongen" : "episoden"
             return isPlayed ? "Merk \(what) som usett" : "Merk \(what) som sett"

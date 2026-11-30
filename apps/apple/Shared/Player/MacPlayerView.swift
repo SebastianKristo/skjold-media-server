@@ -144,6 +144,13 @@ struct MacPlayerScreen: View {
         HStack {
             barButton("chevron.down", label: "Lukk spilleren", size: 15) { dismiss() }
             Spacer()
+            // «Se sammen»: the room, who is watching and how in sync we are.
+            if let controller, let sync = controller.partySync {
+                PartyPlayerChip(sync: sync, controller: controller) {
+                    dismiss()
+                    PartySession.shared.show()
+                }
+            }
             barButton(isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
                       label: isFullScreen ? "Avslutt fullskjerm" : "Fullskjerm", size: 13) { toggleFullScreen() }
         }

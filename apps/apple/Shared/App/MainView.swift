@@ -202,6 +202,10 @@ private struct RegularTabs: View {
                         TabRoot { CalendarView() }
                     }
                 }
+                // «Se sammen» (watch party): start or join a room, then watch together.
+                Tab(AppTab.party.title, systemImage: AppTab.party.symbol, value: AppTab.party) {
+                    TabRoot { PartyScreen() }
+                }
                 Tab(AppTab.downloads.title, systemImage: AppTab.downloads.symbol, value: AppTab.downloads) {
                     TabRoot { DownloadsView().modifier(PadTabChrome()) }
                 }
@@ -271,6 +275,7 @@ private struct MacMainView: View {
                 }
                 Section("Mer") {
                     row(.search)
+                    row(.party)
                     row(.downloads)
                     row(.settings)
                 }
@@ -308,6 +313,7 @@ private struct MacMainView: View {
         case .libraries: LibrariesView()
         case .discover: DiscoverView()
         case .calendar: CalendarView()
+        case .party: PartyScreen()
         }
     }
 }

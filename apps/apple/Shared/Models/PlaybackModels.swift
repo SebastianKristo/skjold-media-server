@@ -212,6 +212,8 @@ struct PlayRequest: Codable, Hashable, Sendable, Identifiable {
     var audioIndex: Int? = nil
     /// Version (media source) picked on the detail page (nil = the first / best one).
     var mediaSourceId: String? = nil
+    /// «Se sammen»: the room whose timeline this player follows (nil = on its own).
+    var partyCode: String? = nil
     var nonce = UUID()
 
     var id: UUID { nonce }

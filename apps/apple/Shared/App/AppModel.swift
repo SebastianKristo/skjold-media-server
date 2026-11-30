@@ -7,7 +7,7 @@ import UIKit
 #endif
 
 enum AppTab: String, Hashable, CaseIterable, Identifiable {
-    case home, movies, shows, search, downloads, settings, libraries, discover, calendar
+    case home, movies, shows, search, downloads, settings, libraries, discover, calendar, party
 
     var id: String { rawValue }
 
@@ -22,6 +22,7 @@ enum AppTab: String, Hashable, CaseIterable, Identifiable {
         case .libraries: "Biblioteker"
         case .discover: "For deg"
         case .calendar: "Kalender"
+        case .party: "Se sammen"
         }
     }
 
@@ -36,6 +37,7 @@ enum AppTab: String, Hashable, CaseIterable, Identifiable {
         case .libraries: "books.vertical"
         case .discover: "sparkles"
         case .calendar: "calendar"
+        case .party: "person.2"
         }
     }
 }
@@ -90,6 +92,7 @@ final class AppModel {
         #if os(iOS)
         CastManager.shared.attach(model: self)
         #endif
+        PartySession.shared.model = self
     }
 
     // MARK: Derived
@@ -375,9 +378,14 @@ final class AppModel {
         if url.scheme?.lowercased() == "skjold" {
             target = (url.host() ?? url.pathComponents.dropFirst().first ?? "").lowercased()
         } else {
-            target = url.lastPathComponent.lowercased()
+            target = url.pathComponents.contains(where: { $0.lowercased() == "se-sammen" }) ? "se-sammen" : url.lastPathComponent.lowercased()
         }
         switch target {
+        case "party", "se-sammen":
+            // skjold://party?code=ABCD1234, skjold://se-sammen/ABCD1234 or <server>/se-sammen/ABCD1234 («Se sammen»).
+            let raw = code ?? url.lastPathComponent
+            let party = PartyCode.extract(from: raw)
+            if party.count == PartyCode.length { PartySession.shared.pendingJoinCode = party }
         case "link":
             linkRequest = LinkRequest(code: code.map(DeviceCode.normalize))
         case "auth":
@@ -420,6 +428,8 @@ final class AppModel {
             return
         }
         await flushProgress()
+        // «Se sammen» belongs to the user – a new profile starts outside the room.
+        await PartySession.shared.leave()
         let response = try await api.switchProfile(profile.id, pin: pin)
         token = response.token
         if let serverURL { Keychain.setToken(response.token, for: serverURL.absoluteString) }
@@ -437,12 +447,14 @@ final class AppModel {
     }
 
     func logout() async {
+        await PartySession.shared.leave()
         try? await api.logout()
         signOutLocally()
     }
 
     func signOutLocally() {
         if let serverURL { Keychain.setToken(nil, for: serverURL.absoluteString) }
+        PartySession.shared.clear()
         token = nil
         user = nil
         profiles = []
@@ -452,6 +464,7 @@ final class AppModel {
     }
 
     func changeServer() {
+        PartySession.shared.clear()
         showProfilePicker = false
         phase = .needsServer
         selectedTab = .home
@@ -498,16 +511,16 @@ final class AppModel {
     // MARK: Playback
 
     func play(_ itemId: String, startPosition: Double? = nil, subtitleChoice: String? = nil,
-              audioIndex: Int? = nil, mediaSourceId: String? = nil) {
+              audioIndex: Int? = nil, mediaSourceId: String? = nil, partyCode: String? = nil) {
         #if os(iOS)
-        // A Chromecast is connected: play on the TV (the phone is the remote).
-        if CastManager.shared.isConnected {
+        // A Chromecast is connected: play on the TV (the phone is the remote). «Se sammen» always plays here.
+        if CastManager.shared.isConnected, partyCode == nil {
             CastManager.shared.cast(itemId: itemId, startPosition: startPosition, subtitleChoice: subtitleChoice)
             return
         }
         #endif
         let request = PlayRequest(itemId: itemId, startPosition: startPosition, subtitleChoice: subtitleChoice,
-                                  audioIndex: audioIndex, mediaSourceId: mediaSourceId)
+                                  audioIndex: audioIndex, mediaSourceId: mediaSourceId, partyCode: partyCode)
         #if os(macOS)
         pendingPlayRequest = request
         #else

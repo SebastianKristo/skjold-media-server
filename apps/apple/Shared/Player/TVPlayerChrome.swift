@@ -173,7 +173,13 @@ struct TVPlayerInfoCard: View {
     let controller: PlayerController
 
     var body: some View {
-        VStack {
+        VStack(alignment: .trailing, spacing: 24) {
+            // «Se sammen»: kode, hvem som ser på og hvor i takt vi er.
+            if let sync = controller.partySync {
+                TVPartyPlayerBadge(sync: sync, isPaused: controller.isPaused)
+                    .environment(controller.model)
+                    .transition(.opacity)
+            }
             HStack {
                 Spacer()
                 if let next = controller.nextEpisode {
@@ -183,6 +189,7 @@ struct TVPlayerInfoCard: View {
             }
             Spacer()
         }
+        .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.top, 70)
         .padding(.trailing, 90)
         .animation(Motion.entrance, value: controller.nextEpisode?.id)

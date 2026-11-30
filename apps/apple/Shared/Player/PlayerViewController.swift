@@ -166,6 +166,8 @@ final class SkjoldPlayerViewController: AVPlayerViewController, AVPlayerViewCont
         #endif
         #if os(tvOS)
         contextualActions = actions
+        // «Se sammen»: in a «Verten velger» room members can't scrub or skip (the host is the clock).
+        requiresLinearPlayback = controller.partySync?.locked == true
         #else
         _ = actions // iOS uses CustomPlayerView instead of this controller
         #endif
@@ -180,6 +182,16 @@ final class SkjoldPlayerViewController: AVPlayerViewController, AVPlayerViewCont
         }
         #endif
     }
+
+    #if os(tvOS)
+    // MARK: «Se sammen» – the system transport bar seeks the AVPlayer directly
+
+    func playerViewController(_ playerViewController: AVPlayerViewController,
+                              timeToSeekAfterUserNavigatedFrom oldTime: CMTime, to targetTime: CMTime) -> CMTime {
+        guard let sync = controller.partySync, targetTime.seconds.isFinite else { return targetTime }
+        return sync.allowsSeek(to: targetTime.seconds) ? targetTime : oldTime
+    }
+    #endif
 
     #if os(iOS)
     private func presentOptionsSheet() {
