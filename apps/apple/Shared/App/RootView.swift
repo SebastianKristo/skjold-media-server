@@ -12,6 +12,7 @@ struct RootView: View {
 
     var body: some View {
         content
+            .launchSplash(isReady: model.phase != .launching)
             .environment(\.layout, layout)
             .tint(Theme.accent)
             .preferredColorScheme(colorScheme)
