@@ -136,6 +136,16 @@ final class CastManager {
         self.model = model
     }
 
+    /// Cast button: Google's device list (start discovery first – it otherwise waits for a tap on Google's own button).
+    func presentDevicePicker() {
+        #if canImport(GoogleCast)
+        guard isSupported else { return }
+        let context = GCKCastContext.sharedInstance()
+        context.discoveryManager.startDiscovery()
+        context.presentCastDialog()
+        #endif
+    }
+
     // MARK: Setup (app launch)
 
     func configure() {
