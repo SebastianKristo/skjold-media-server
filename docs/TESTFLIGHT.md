@@ -31,7 +31,7 @@ open Skjold.xcodeproj
 5. Etter 5–30 minutter dukker bygget opp under **TestFlight** i App Store Connect. Legg deg selv til som intern tester
    og installer via TestFlight-appen på iPhone/iPad.
 
-Husk å øke **Build** (CURRENT_PROJECT_VERSION) for hver nye opplasting.
+Byggnummeret settes automatisk ved hver arkivering (dato og klokkeslett i UTC, f.eks. `261130.001512`) – du trenger aldri øke det selv.
 
 ### B) Automatisk fra GitHub (uten å åpne Xcode)
 1. App Store Connect → **Brukere og tilgang → Integrasjoner → App Store Connect API → Team-nøkler → +**.
@@ -78,8 +78,8 @@ Ikke bytt til en egen `.tv`-ID; da avviser App Store Connect opplastingen fordi 
 3. Er du ekstern tester, må bygget først legges til en ekstern gruppe (og gjennom beta-gjennomgang).
 
 ### Godt å vite om tvOS-bygget
-* **Byggnummer:** hvert bygg må ha et nytt **Build** (`CURRENT_PROJECT_VERSION`) innenfor samme versjon og plattform.
-  iOS og tvOS telles hver for seg, så samme nummer på begge er greit (GitHub-flyten bruker kjørenummeret for begge).
+* **Byggnummer:** settes automatisk ved arkivering (byggfasen «Automatisk byggnummer» skriver `ÅÅMMDD.ttmmss` i UTC),
+  både i Xcode og i GitHub-flyten – alltid høyere enn forrige opplasting.
 * **Bundle-ID:** tvOS-bygget **må** ha samme bundle-ID som iOS (`$(SKJOLD_BUNDLE_PREFIX).app` i `project.yml`).
 * **Ikon og Top Shelf:** ligger i `apps/apple/Resources/TVAssets.xcassets` (lagdelt ikon med parallakse,
   App Store-ikon 1280×768 og Top Shelf-bilder). App Store Connect avviser tvOS-bygg uten disse. De lages på nytt med
@@ -95,12 +95,11 @@ Når det er nye endringer du vil ha ut på TestFlight:
    ```bash
    cd apps/apple && xcodegen
    ```
-2. Øk byggnummeret: Xcode → prosjektet **Skjold** → **Build Settings** → «Current Project Version», eller endre
-   `CURRENT_PROJECT_VERSION` i `project.yml` og kjør `xcodegen` igjen. Nummeret må være høyere enn forrige opplasting
-   for samme versjon. Ny versjon for brukerne? Øk også `MARKETING_VERSION` (f.eks. `1.0.1`).
+2. Byggnummeret settes automatisk (dato og klokkeslett) – ingenting å endre. Ny versjon for brukerne? Øk
+   `MARKETING_VERSION` i `project.yml` (f.eks. `1.0.1`) og kjør `xcodegen` igjen.
 3. Velg skjemaet **SkjoldiOS** og **Any iOS Device (arm64)** → **Product → Archive** →
    **Distribute App → TestFlight & App Store → Distribute**. Gjenta med **SkjoldTV** / **Any tvOS Device** for Apple TV.
-4. Eller bruk GitHub-flyten (B) med plattform `ios`, `tvos` eller `begge` – da settes byggnummeret automatisk.
+4. Eller bruk GitHub-flyten (B) med plattform `ios`, `tvos` eller `begge` – byggnummeret settes automatisk også der.
 
 Merk: byggnumre fra GitHub (kjørenummeret) og fra Xcode deles. Bytter du mellom dem, velg et nummer høyere enn det
 siste som er lastet opp, ellers avviser App Store Connect bygget.

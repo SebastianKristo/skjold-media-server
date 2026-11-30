@@ -41,13 +41,25 @@ settings:
     # iOS og tvOS deler bundle-ID (universelt kjøp): Apple TV-appen er en ekstra plattform på samme app i App Store Connect.
     SKJOLD_BUNDLE_PREFIX: no.kristo.skjold.media
     # ─────────────────────────────────────────────────────────────────────────
-    ENABLE_USER_SCRIPT_SANDBOXING: YES
+    # NO: the «Automatisk byggnummer» phase writes CFBundleVersion into the built Info.plist.
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
     LOCALIZATION_PREFERS_STRING_CATALOGS: YES
     GENERATE_INFOPLIST_FILE: NO
 
 targets:
   SkjoldiOS:
     type: application
+    postBuildScripts:
+      # Automatic build number for every archive (and CI upload): UTC date.time, e.g. 261130.001512 – always higher
+      # than the previous one, so you never have to bump CURRENT_PROJECT_VERSION by hand. Runs before code signing.
+      - name: Automatisk byggnummer
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "${ACTION}" = "install" ] || [ "${CONFIGURATION}" = "Release" ]; then
+            BUILD_NUMBER="$(date -u +%y%m%d.%H%M%S)"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "${TARGET_BUILD_DIR}/${INFOPLIST_PATH}"
+            echo "Byggnummer: ${BUILD_NUMBER}"
+          fi
     platform: iOS
     sources:
       - path: Shared
@@ -114,6 +126,17 @@ targets:
 
   SkjoldTV:
     type: application
+    postBuildScripts:
+      # Automatic build number for every archive (and CI upload): UTC date.time, e.g. 261130.001512 – always higher
+      # than the previous one, so you never have to bump CURRENT_PROJECT_VERSION by hand. Runs before code signing.
+      - name: Automatisk byggnummer
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "${ACTION}" = "install" ] || [ "${CONFIGURATION}" = "Release" ]; then
+            BUILD_NUMBER="$(date -u +%y%m%d.%H%M%S)"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "${TARGET_BUILD_DIR}/${INFOPLIST_PATH}"
+            echo "Byggnummer: ${BUILD_NUMBER}"
+          fi
     platform: tvOS
     sources:
       - path: Shared
@@ -156,6 +179,17 @@ targets:
 
   SkjoldMac:
     type: application
+    postBuildScripts:
+      # Automatic build number for every archive (and CI upload): UTC date.time, e.g. 261130.001512 – always higher
+      # than the previous one, so you never have to bump CURRENT_PROJECT_VERSION by hand. Runs before code signing.
+      - name: Automatisk byggnummer
+        basedOnDependencyAnalysis: false
+        script: |
+          if [ "${ACTION}" = "install" ] || [ "${CONFIGURATION}" = "Release" ]; then
+            BUILD_NUMBER="$(date -u +%y%m%d.%H%M%S)"
+            /usr/libexec/PlistBuddy -c "Set :CFBundleVersion ${BUILD_NUMBER}" "${TARGET_BUILD_DIR}/${INFOPLIST_PATH}"
+            echo "Byggnummer: ${BUILD_NUMBER}"
+          fi
     platform: macOS
     sources:
       - path: Shared
