@@ -95,6 +95,11 @@ struct TVRootView: View {
 
             TVSideMenu(selected: destination, focus: $menuFocus, locked: menuLocked,
                        onSelect: select, onProfile: { model.showProfilePicker = true })
+                // Høyre fra menyen går alltid inn på siden. tvOS flytter bare fokus til noe som ligger rett til høyre,
+                // og ved de fleste radene (f.eks. «Filmer») står det bare tekst – da ble menyen stående åpen.
+                .onMoveCommand { direction in
+                    if direction == .right, expanded { leaveMenu() }
+                }
         }
         .ignoresSafeArea(edges: .horizontal)
         .background(Brand.background.ignoresSafeArea())
@@ -119,7 +124,12 @@ struct TVRootView: View {
             paths[next] = NavigationPath()
         }
         destination = next
-        // Push focus out of the menu into the page.
+        leaveMenu()
+    }
+
+    /// Lukker menyen: den slås av et øyeblikk, så fokusmotoren må flytte fokus inn på siden.
+    private func leaveMenu() {
+        guard !menuLocked else { return }
         menuLocked = true
         Task {
             try? await Task.sleep(for: .milliseconds(450))

@@ -619,14 +619,21 @@ extension View {
             self
         } else if #available(iOS 26, *) {
             toolbar {
-                ToolbarItem(placement: .topBarLeading) { BrandWordmark(height: 19) }
+                ToolbarItem(placement: .topBarLeading) { padWordmark }
                     .sharedBackgroundVisibility(.hidden)
             }
         } else {
             toolbar {
-                ToolbarItem(placement: .topBarLeading) { BrandWordmark(height: 19) }
+                ToolbarItem(placement: .topBarLeading) { padWordmark }
             }
         }
+    }
+
+    /// Logoen står på linje med overskriftene («Fortsett å se»): systemet setter elementet ~12 pt fra kanten,
+    /// sidene bruker PhoneMetrics.gutter (44 pt på iPad) – resten tas med innrykk (eierens ønske 30.11.2026).
+    private var padWordmark: some View {
+        BrandWordmark(height: 19)
+            .padding(.leading, max(0, PhoneMetrics.gutter - 12))
     }
 }
 
