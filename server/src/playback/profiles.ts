@@ -35,6 +35,38 @@ export interface DeviceProfile {
   supportsHdr?: boolean;
   /** Highest H.264 level (ffprobe units, 41 = 4.1) the device decodes – e.g. Chromecast (`cast` profile). */
   maxH264Level?: number;
+  /**
+   * Exact direct-play combinations (the web client asks the browser with canPlayType per container). When present,
+   * a file is only played directly if its container AND video AND audio codec are in one entry – `containers` ×
+   * `videoCodecs` × `audioCodecs` would allow e.g. HEVC in WebM or AC-3 in MP4 when the browser can't play that.
+   */
+  directPlay?: DirectPlayEntry[];
+  /** Codecs the HLS player can decode (MSE for hls.js) – used for remux / transcode output. Default: videoCodecs / audioCodecs. */
+  hlsVideoCodecs?: string[];
+  hlsAudioCodecs?: string[];
+}
+
+export interface DirectPlayEntry {
+  container: string;
+  videoCodecs: string[];
+  audioCodecs: string[];
+}
+
+const lc = (v: unknown): string[] => (Array.isArray(v) ? v.map((x) => String(x).toLowerCase()).filter(Boolean) : []);
+
+/**
+ * Can the device play this file as it is? Container (Jellyfin may report a list, e.g. "mov,mp4,m4a"), video and audio
+ * codec are checked against the device profile – the exact `directPlay` combinations when the client sent them.
+ */
+export function deviceCanDirectPlay(device: DeviceProfile, container: string, videoCodec: string | null, audioCodec: string | null): boolean {
+  const conts = container.toLowerCase().split(',').map((c) => c.trim()).filter(Boolean);
+  if (!conts.length) return false;
+  const fits = (e: { containers: string[]; video: string[]; audio: string[] }) =>
+    conts.some((c) => e.containers.includes(c)) && (!videoCodec || e.video.includes(videoCodec.toLowerCase())) && (!audioCodec || e.audio.includes(audioCodec.toLowerCase()));
+  if (Array.isArray(device.directPlay) && device.directPlay.length) {
+    return device.directPlay.some((e) => fits({ containers: lc(String(e?.container ?? '').split(',')), video: lc(e?.videoCodecs), audio: lc(e?.audioCodecs) }));
+  }
+  return fits({ containers: lc(device.containers), video: lc(device.videoCodecs), audio: lc(device.audioCodecs) });
 }
 
 export const DEFAULT_PROFILE: DeviceProfile = {
@@ -71,6 +103,10 @@ export function plan(opts: {
   quality: Quality;
   audioIndex: number | null;
   burnSubStream: number | null;
+  /** The client could not play the direct file (web fallback) – remux or transcode instead. */
+  noDirect?: boolean;
+  /** The client could not play the remuxed stream either – full transcode to H.264 / AAC. */
+  forceTranscode?: boolean;
 }): EncodePlan {
   const { video, device, quality } = opts;
   const reason: string[] = [];
@@ -114,10 +150,15 @@ export function plan(opts: {
     reason,
   };
 
-  if (videoOk && audioOk && containerOk && defaultAudio) {
+  const exact = !device.directPlay?.length || deviceCanDirectPlay(device, opts.container, video?.codec ?? null, a?.codec ?? null);
+  if (videoOk && audioOk && containerOk && !exact) reason.push(`${opts.container} med ${[video?.codec, a?.codec].filter(Boolean).join('/')} støttes ikke`);
+  const directOk = videoOk && audioOk && containerOk && defaultAudio && exact;
+  if (directOk && (opts.noDirect || opts.forceTranscode)) reason.push('direkteavspilling feilet i klienten');
+  if (opts.forceTranscode) reason.push('omkoder alt (forrige forsøk feilet i klienten)');
+  if (directOk && !opts.noDirect && !opts.forceTranscode) {
     return { ...base, method: 'direct', videoCopy: true, audioCopy: true, segmentType: 'ts' };
   }
-  if (videoOk) {
+  if (videoOk && !opts.forceTranscode) {
     const audioCopy = !!a && audioOk && HLS_TS_AUDIO.has(a.codec) && quality.id === 'original';
     const segmentType = video!.codec === 'h264' ? 'ts' : 'fmp4';
     return { ...base, method: 'remux', videoCopy: true, audioCopy, segmentType, audioChannels: Math.min(a?.channels ?? 2, audioCopy ? 8 : 6) };

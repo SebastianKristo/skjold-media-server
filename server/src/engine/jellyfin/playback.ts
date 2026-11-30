@@ -11,7 +11,9 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { all } from '../../db.js';
 import { requireAdmin } from '../../auth.js';
 import { HttpError, notFound } from '../../util/misc.js';
-import { qualityById, DEFAULT_PROFILE, type DeviceProfile, type Quality } from '../../playback/profiles.js';
+import { qualityById, DEFAULT_PROFILE, deviceCanDirectPlay, type DeviceProfile, type Quality } from '../../playback/profiles.js';
+import { getSettings } from '../../settings.js';
+import { activateHwFallback, effectiveHwAccel, ffmpegFailureFor, setTranscodeLogger, type FfmpegFailure } from './transcode.js';
 import { sendFileRange } from '../../routes/playback.js';
 import { on } from '../router.js';
 import { engineActive } from '../state.js';
@@ -48,6 +50,9 @@ interface PlaySession {
   segmentChain: Promise<void>;
   /** Last progress report said paused – a paused player makes no requests for a long time. */
   paused?: boolean;
+  createdAt: number;
+  /** Last time an ffmpeg failure of this session was written to the log. */
+  lastFailureLogAt?: number;
 }
 
 /** Media segment of a Jellyfin HLS stream (hls1/main/12.mp4, …/-1.mp4 is the fMP4 init segment). */
@@ -56,6 +61,24 @@ const SEGMENT_ABORT_GRACE_MS = 2000;
 const PAUSED_KEEPALIVE_MS = 4 * 3600_000;
 
 const sessions = new Map<string, PlaySession>();
+
+/** Direct answers per user + media source that never started playing (loop guard, see playback()). */
+const directTries = new Map<string, number[]>();
+const DIRECT_TRY_WINDOW_MS = 30_000;
+export function failedDirectTries(userId: string, msId: string, now = Date.now()): number {
+  const k = `${userId}:${msId.toLowerCase()}`;
+  const list = (directTries.get(k) ?? []).filter((t) => now - t < DIRECT_TRY_WINDOW_MS);
+  if (list.length) directTries.set(k, list);
+  else directTries.delete(k);
+  return list.length;
+}
+export function noteDirectTry(userId: string, msId: string, now = Date.now()) {
+  const k = `${userId}:${msId.toLowerCase()}`;
+  directTries.set(k, [...(directTries.get(k) ?? []).filter((t) => now - t < DIRECT_TRY_WINDOW_MS), now]);
+}
+export function clearDirectTries(userId: string, msId: string) {
+  directTries.delete(`${userId}:${msId.toLowerCase()}`);
+}
 const sourcePaths = new Map<string, { path: string; container: string }>();
 
 const VIDEO_REASONS = new Set([
@@ -100,35 +123,52 @@ const IMAGE_SUB_FORMATS = ['pgssub', 'pgs', 'dvdsub', 'dvd_subtitle', 'dvbsub', 
 const HLS_AUDIO = ['aac', 'mp3', 'ac3', 'eac3'];
 
 /** Skjold DeviceProfile + quality → Jellyfin DeviceProfile. */
-export function jellyfinProfile(device: DeviceProfile, quality: Quality, opts: { hlsSubtitles?: boolean } = {}) {
-  const vc = device.videoCodecs.map((c) => c.toLowerCase());
-  const ac = device.audioCodecs.map((c) => c.toLowerCase());
+export function jellyfinProfile(device: DeviceProfile, quality: Quality, opts: { hlsSubtitles?: boolean; forceTranscode?: boolean } = {}) {
+  const low = (l: unknown) => (Array.isArray(l) ? l.map((c) => String(c).toLowerCase()).filter(Boolean) : []);
+  const vc = low(device.videoCodecs);
+  const ac = low(device.audioCodecs);
+  // What the HLS player decodes (MSE for hls.js) – may differ from progressive playback (canPlayType)
+  const hv = device.hlsVideoCodecs?.length ? low(device.hlsVideoCodecs) : vc;
+  const ha = device.hlsAudioCodecs?.length ? low(device.hlsAudioCodecs) : ac;
   const maxBitrate = quality.videoBitrate ? (quality.videoBitrate + (quality.audioBitrate ?? 128)) * 1000 : 200_000_000;
   const maxH = Math.min(quality.maxHeight ?? Infinity, device.maxHeight ?? Infinity);
-  const fmp4 = vc.includes('hevc') || vc.includes('av1');
-  const hlsAudio = HLS_AUDIO.filter((c) => ac.includes(c));
+  // Last resort after the client failed on a remux: plain H.264 / AAC in MPEG-TS – the most compatible HLS there is.
+  const fmp4 = !opts.forceTranscode && (hv.includes('hevc') || hv.includes('av1'));
+  const hlsAudio = HLS_AUDIO.filter((c) => ha.includes(c));
   const codecProfiles: any[] = [];
   const videoConditions: any[] = [];
-  if (Number.isFinite(maxH)) videoConditions.push({ Condition: 'LessThanEqual', Property: 'Height', Value: String(maxH), IsRequired: false });
+  if (Number.isFinite(maxH)) {
+    videoConditions.push({ Condition: 'LessThanEqual', Property: 'Height', Value: String(maxH), IsRequired: false });
+    // Jellyfin's encoder scales by width (MaxWidth) – without it a 1080p source stayed 1920 wide at «720p»
+    videoConditions.push({ Condition: 'LessThanEqual', Property: 'Width', Value: String(Math.round((maxH * 16) / 9 / 2) * 2), IsRequired: false });
+  }
   if (!device.supportsHdr) videoConditions.push({ Condition: 'EqualsAny', Property: 'VideoRangeType', Value: 'SDR', IsRequired: false });
   if (videoConditions.length) codecProfiles.push({ Type: 'Video', Conditions: videoConditions });
   if (device.name !== 'android' && device.name !== 'androidtv') {
     codecProfiles.push({ Type: 'Video', Codec: 'h264', Conditions: [{ Condition: 'LessThanEqual', Property: 'VideoBitDepth', Value: '8', IsRequired: false }] });
   }
+  // An empty Container / VideoCodec / AudioCodec means «any» to Jellyfin – never send one (a profile without
+  // containers used to direct play MKV / DTS files the browser can't open).
+  const entries = device.directPlay?.length
+    ? device.directPlay.map((e) => ({ c: low(String(e?.container ?? '').split(',')), v: low(e?.videoCodecs), a: low(e?.audioCodecs) }))
+    : [{ c: low(device.containers), v: vc, a: ac }];
+  const directPlayProfiles = opts.forceTranscode
+    ? []
+    : entries.filter((e) => e.c.length && e.v.length && e.a.length).map((e) => ({ Container: e.c.join(','), Type: 'Video', VideoCodec: e.v.join(','), AudioCodec: e.a.join(',') }));
   return {
     Name: `Skjold ${device.name}`,
     MaxStreamingBitrate: maxBitrate,
     MaxStaticBitrate: maxBitrate,
     MusicStreamingTranscodingBitrate: 384_000,
-    DirectPlayProfiles: [{ Container: device.containers.join(','), Type: 'Video', VideoCodec: vc.join(','), AudioCodec: ac.join(',') }],
+    DirectPlayProfiles: directPlayProfiles,
     TranscodingProfiles: [
       {
         Container: fmp4 ? 'mp4' : 'ts',
         Type: 'Video',
         Protocol: 'hls',
         Context: 'Streaming',
-        VideoCodec: fmp4 ? ['hevc', 'h264'].filter((c) => c === 'h264' || vc.includes(c)).join(',') : 'h264',
-        AudioCodec: (quality.id === 'original' && hlsAudio.length ? hlsAudio : ['aac']).join(','),
+        VideoCodec: fmp4 ? ['hevc', 'h264'].filter((c) => c === 'h264' || hv.includes(c)).join(',') : 'h264',
+        AudioCodec: (quality.id === 'original' && hlsAudio.length && !opts.forceTranscode ? hlsAudio : ['aac']).join(','),
         MaxAudioChannels: '6',
         MinSegments: 1,
         BreakOnNonKeyFrames: true,
@@ -244,11 +284,21 @@ async function playback(req: FastifyRequest, itemId: string) {
   const b = (req.body ?? {}) as {
     mediaSourceId?: string; quality?: string; startPosition?: number; audioIndex?: number; subtitleId?: string | null; burnSubtitles?: boolean; device?: DeviceProfile;
     castTarget?: 'chromecast' | 'airplay'; subtitleDelivery?: 'sidecar' | 'hls'; sameNetwork?: boolean; castQueued?: boolean;
+    noDirectPlay?: boolean; forceTranscode?: boolean;
   };
   const userId = req.user.id;
   const d = await playableDto(userId, itemId);
   const ms0: Dto | undefined = b.mediaSourceId ? d.MediaSources?.find((m: Dto) => m.Id === b.mediaSourceId) : d.MediaSources?.[0];
   if (!ms0) throw notFound('Ingen mediefil');
+  const forceTranscode = b.forceTranscode === true;
+  let noDirect = b.noDirectPlay === true || forceTranscode;
+  // A client that keeps asking for the same file without ever starting it (direct file it can't open, older clients
+  // without a fallback) gets HLS from the third attempt on instead of the same answer in a loop.
+  const tries = failedDirectTries(userId, ms0.Id);
+  if (!noDirect && tries >= 2) {
+    noDirect = true;
+    req.log.warn({ item: d.Name, tries }, 'direkteavspilling startet ikke i klienten – bruker remux/omkoding');
+  }
   const cast = castRequest(b);
   const device: DeviceProfile = castDevice(b.device, cast, DEFAULT_PROFILE);
   const quality = qualityById(b.quality);
@@ -277,32 +327,48 @@ async function playback(req: FastifyRequest, itemId: string) {
   const uid = await jfUser(userId);
   const body = {
     UserId: uid,
-    DeviceProfile: jellyfinProfile(device, quality, { hlsSubtitles: hlsSubs }),
+    DeviceProfile: jellyfinProfile(device, quality, { hlsSubtitles: hlsSubs, forceTranscode }),
     MaxStreamingBitrate: jellyfinProfile(device, quality).MaxStreamingBitrate,
     AudioStreamIndex: audioRel !== null ? audio[audioRel]!.jfIndex : undefined,
     SubtitleStreamIndex: burn || hlsSubs ? selected!.streamIndex : -1,
     MediaSourceId: ms0.Id,
     // A TV receiver gets HLS (capability URL, no auth headers) – never the raw file
-    EnableDirectPlay: !burn && !otherAudio && !cast.target && !hlsSubs,
-    EnableDirectStream: true,
+    EnableDirectPlay: !burn && !otherAudio && !cast.target && !hlsSubs && !noDirect,
+    EnableDirectStream: !forceTranscode,
     EnableTranscoding: true,
-    AllowVideoStreamCopy: true,
-    AllowAudioStreamCopy: true,
+    AllowVideoStreamCopy: !forceTranscode,
+    AllowAudioStreamCopy: !forceTranscode,
     AutoOpenLiveStream: false,
     AlwaysBurnInSubtitleWhenTranscoding: false,
   };
   const call = (token: string) =>
     jf<Dto>('POST', `/Items/${d.Id}/PlaybackInfo`, { token, deviceId, query: { userId: uid }, body, timeoutMs: 60_000 });
-  let info: Dto;
-  try {
-    info = await call(userToken);
-  } catch (e: any) {
-    if (e?.jfStatus === 401) info = await call(await jfUserToken(userId, true));
-    else throw e;
-  }
+  let token = userToken;
+  const ask = async () => {
+    try {
+      return await call(token);
+    } catch (e: any) {
+      if (e?.jfStatus !== 401) throw e;
+      token = await jfUserToken(userId, true);
+      return call(token);
+    }
+  };
+  let info: Dto = await ask();
   if (info.ErrorCode) throw new HttpError(409, `Jellyfin kan ikke spille av: ${info.ErrorCode}`);
-  const ms: Dto = info.MediaSources?.find((m: Dto) => m.Id === ms0.Id) ?? info.MediaSources?.[0];
+  let ms: Dto = info.MediaSources?.find((m: Dto) => m.Id === ms0.Id) ?? info.MediaSources?.[0];
   if (!ms) throw notFound('Ingen mediefil');
+  const selCodec = audioRel !== null ? audio[audioRel]?.codec ?? null : null;
+  const vCodec = () => (ms.MediaStreams?.find((x: Dto) => x.Type === 'Video')?.Codec as string | undefined) ?? null;
+  // Jellyfin and Skjold must agree that the client can open the file: the exact container + codec combination is
+  // checked here too, otherwise ask again without direct play (remux / transcode).
+  if (ms.SupportsDirectPlay && body.EnableDirectPlay && !deviceCanDirectPlay(device, String(ms.Container ?? ''), vCodec(), selCodec)) {
+    req.log.info({ item: d.Name, container: ms.Container, video: vCodec(), audio: selCodec }, 'Jellyfin foreslo direkteavspilling klienten ikke støtter – ber om HLS');
+    body.EnableDirectPlay = false;
+    info = await ask();
+    if (info.ErrorCode) throw new HttpError(409, `Jellyfin kan ikke spille av: ${info.ErrorCode}`);
+    ms = info.MediaSources?.find((m: Dto) => m.Id === ms0.Id) ?? info.MediaSources?.[0];
+    if (!ms) throw notFound('Ingen mediefil');
+  }
   sourcePaths.set(ms.Id, { path: ms.Path, container: containerOf(ms.Container) });
 
   const v = ms.MediaStreams?.find((s: Dto) => s.Type === 'Video');
@@ -319,6 +385,7 @@ async function playback(req: FastifyRequest, itemId: string) {
   if (ms.SupportsDirectPlay && body.EnableDirectPlay) {
     method = 'direct';
     url = `/api/stream/${ms.Id}`;
+    if (noDirect) reasons.push('direkteavspilling feilet i klienten');
   } else if (ms.TranscodingUrl) {
     const tu = new URL(ms.TranscodingUrl, 'http://jellyfin');
     const raw = (tu.searchParams.get('TranscodeReasons') ?? '').split(',').filter(Boolean);
@@ -326,11 +393,19 @@ async function playback(req: FastifyRequest, itemId: string) {
     reasons = [...new Set(raw.map((r) => reasonText(r, ctx)))];
     if (otherAudio && !reasons.includes('annet lydspor valgt')) reasons.push('annet lydspor valgt');
     if (burn && !reasons.includes('brenner inn undertekst')) reasons.push('brenner inn undertekst');
+    if (noDirect && !b.noDirectPlay && !forceTranscode) reasons.push('direkteavspilling startet ikke');
+    else if (forceTranscode) reasons.push('omkoder alt (forrige forsøk feilet i klienten)');
+    else if (b.noDirectPlay) reasons.push('direkteavspilling feilet i klienten');
     url = `/api/engine/s/${key}${stripKeys(ms.TranscodingUrl.startsWith('/') ? ms.TranscodingUrl : `/${ms.TranscodingUrl}`)}`;
   } else {
-    method = 'direct';
-    url = `/api/stream/${ms.Id}`;
+    // Neither direct play nor a stream URL: handing out the raw file anyway made the browser fail with «Formatet
+    // støttes ikke» – usually video transcoding is turned off for the user (Avspilling › Innstillinger).
+    req.log.warn({ item: d.Name, container: ms.Container, video: vCodec(), audio: selCodec, supportsDirectStream: ms.SupportsDirectStream, supportsTranscoding: ms.SupportsTranscoding }, 'Jellyfin ga verken direkteavspilling eller strøm-URL');
+    throw new HttpError(409, getSettings().disableVideoTranscoding
+      ? 'Videoen må omkodes for denne enheten, men videotranskoding er slått av på serveren'
+      : 'Jellyfin fant ingen måte å spille av filen på for denne enheten');
   }
+  if (method === 'direct') noteDirectTry(userId, ms.Id);
   const runtime = seconds(ms.RunTimeTicks ?? d.RunTimeTicks);
   const startPosition = Math.max(0, Math.min(Number(b.startPosition) || 0, Math.max(0, runtime - 5)));
   sessions.set(key, {
@@ -341,9 +416,10 @@ async function playback(req: FastifyRequest, itemId: string) {
     allowIds: new Set([d.Id, ms.Id].map((x) => x.toLowerCase())),
     keepAliveMs: cast.target ? CAST_KEEPALIVE_MS : undefined,
     segmentChain: Promise.resolve(),
+    createdAt: Date.now(),
   });
   const [segments, next] = await Promise.all([segmentsFor(d.Id), nextEpisodeOf(userId, d).catch(() => null)]);
-  req.log.info({ item: d.Name, method, reasons }, 'playback (jellyfin)');
+  req.log.info({ item: d.Name, method, reasons, ...(noDirect ? { noDirect } : {}), ...(forceTranscode ? { forceTranscode } : {}) }, 'playback (jellyfin)');
   return {
     sessionId: key,
     method,
@@ -401,7 +477,44 @@ async function pipe(reply: FastifyReply, res: Response, extra: Record<string, st
   return reply.send(Readable.fromWeb(res.body as any));
 }
 
+interface TranscodeFailure {
+  /** Hardware coding was just turned off – ask Jellyfin again (it starts ffmpeg anew, in software). */
+  retry: boolean;
+  message: string;
+}
+
+/**
+ * Jellyfin answered 5xx on an HLS request: find ffmpeg's error in Jellyfin's transcode log, write it to the Skjold
+ * log (docker logs / Unraid) and fall back to software coding when hardware coding was on.
+ */
+async function transcodeFailed(req: FastifyRequest, s: PlaySession, rest: string, res: Response): Promise<TranscodeFailure> {
+  const body = (await res.text().catch(() => '')).slice(0, 500);
+  let ff: FfmpegFailure | null = null;
+  try {
+    ff = await ffmpegFailureFor(s.mediaSourceId, s.createdAt);
+  } catch (e: any) {
+    req.log.warn({ err: String(e?.message ?? e) }, 'kunne ikke lese ffmpeg-loggen fra Jellyfin');
+  }
+  const hw = effectiveHwAccel();
+  const last = ff?.errorLines.at(-1) ?? null;
+  const t = Date.now();
+  // One error line per session and minute – hls.js retries a failing segment several times
+  if (!s.lastFailureLogAt || t - s.lastFailureLogAt > 60_000) {
+    s.lastFailureLogAt = t;
+    req.log.error(
+      { item: s.title, method: s.method, request: rest.replace(/\?.*$/, ''), status: res.status, jellyfin: body || undefined, hwAccel: hw, ffmpegLog: ff?.name, ffmpeg: ff?.errorLines, command: ff?.command },
+      `omkoding feilet i Jellyfin (ffmpeg)${last ? `: ${last}` : ''}`,
+    );
+  }
+  if (hw !== 'none' && (!ff || ff.hardware)) {
+    const ok = await activateHwFallback(last ? `ffmpeg: ${last}` : `Jellyfin svarte ${res.status} på omkodingen`);
+    if (ok) return { retry: true, message: 'Maskinvarekoding feilet – prøver programvarekoding' };
+  }
+  return { retry: false, message: `Omkodingen feilet på serveren${last ? ` (ffmpeg: ${last.slice(0, 200)})` : ''} – se serverloggen` };
+}
+
 export function registerPlayback(app: FastifyInstance) {
+  setTranscodeLogger(app.log);
   on('POST', '/api/items/:id/playback', async (req, _r, p) => playback(req, p.id!));
 
   on('GET', '/api/stream/:sourceId', async (req, reply, p) => {
@@ -472,16 +585,27 @@ export function registerPlayback(app: FastifyInstance) {
         return reply.code(499).send();
       }
     }
-    let res: Response;
-    try {
-      const token = await jfUserToken(s.userId);
-      res = await jfFetch('GET', `/${rest}${q ? `?${q}` : ''}`, {
-        token,
+    const fetchJf = async () =>
+      jfFetch('GET', `/${rest}${q ? `?${q}` : ''}`, {
+        token: await jfUserToken(s.userId),
         deviceId: s.deviceId,
         headers: req.headers.range ? { Range: String(req.headers.range) } : {},
         timeoutMs: 5 * 60_000,
         signal: hangup.signal,
       });
+    let res: Response;
+    let failure: TranscodeFailure | null = null;
+    try {
+      res = await fetchJf();
+      // ffmpeg failed inside Jellyfin (Jellyfin answers 500 on the segment / playlist that started it)
+      if (res.status >= 500 && s.method !== 'direct' && !gone) {
+        failure = await transcodeFailed(req, s, rest, res);
+        if (failure.retry && !gone) {
+          res = await fetchJf();
+          if (res.ok) req.log.info({ item: s.title }, 'omkoding virker med programvarekoding');
+          else failure = await transcodeFailed(req, s, rest, res);
+        }
+      }
     } catch (e) {
       release();
       if (gone) return reply.code(499).send();
@@ -494,8 +618,9 @@ export function registerPlayback(app: FastifyInstance) {
       return reply.code(499).send();
     }
     if (!res.ok && res.status !== 206) {
+      await res.body?.cancel().catch(() => undefined);
       reply.code(res.status === 404 ? 404 : 502);
-      return { error: `Jellyfin: ${res.status}` };
+      return { error: failure?.message ?? `Jellyfin: ${res.status}` };
     }
     reply.header('Cache-Control', 'private, no-cache');
     if (/\.m3u8$/i.test(rest)) {
@@ -535,6 +660,7 @@ export function registerPlayback(app: FastifyInstance) {
       const o = { token, deviceId: s.deviceId };
       if (!s.started) {
         s.started = true;
+        clearDirectTries(s.userId, s.mediaSourceId);
         await jf('POST', '/Sessions/Playing', { ...o, body: info }).catch(() => undefined);
       }
       if (finished && !s.markedPlayed) {

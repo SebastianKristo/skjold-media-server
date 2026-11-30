@@ -24,6 +24,7 @@ import { registerDownloads, resumeEngineDownloads } from './jellyfin/downloads.j
 import { registerAdmin, queueMigration } from './jellyfin/admin.js';
 import { registerPluginRoutes, OFFICIAL_REPOSITORY } from './jellyfin/plugins.js';
 import { debugItem } from './jellyfin/debug.js';
+import { hwFallback } from './jellyfin/transcode.js';
 import { startJellyfinAnalysis } from './jellyfin/analysis.js';
 import type { Dto } from './jellyfin/map.js';
 import fs from 'node:fs';
@@ -185,6 +186,8 @@ function status() {
     startedAt: engineState.startedAt,
     migratedAt: s.jellyfinMigratedAt || null,
     hasBuiltinLibraries: !!get('SELECT 1 FROM libraries LIMIT 1'),
+    // Hardware coding failed (or /dev/dri is missing) – Jellyfin encodes in software until the settings change
+    hwFallback: hwFallback.active ? { reason: hwFallback.reason, since: hwFallback.since } : null,
   };
 }
 

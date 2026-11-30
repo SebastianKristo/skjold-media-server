@@ -118,7 +118,9 @@ export default async function playbackRoutes(app: FastifyInstance) {
     Params: { id: string };
     Body: { mediaSourceId?: string; quality?: string; startPosition?: number; audioIndex?: number; subtitleId?: string | null; burnSubtitles?: boolean; device?: DeviceProfile;
       // Casting (docs/API.md «Casting»): receiver hint, subtitles inside HLS, phone on the server's LAN, queued cast item
-      castTarget?: 'chromecast' | 'airplay'; subtitleDelivery?: 'sidecar' | 'hls'; sameNetwork?: boolean; castQueued?: boolean };
+      castTarget?: 'chromecast' | 'airplay'; subtitleDelivery?: 'sidecar' | 'hls'; sameNetwork?: boolean; castQueued?: boolean;
+      // The client could not play the previous answer (direct file / HLS stream) – see docs/API.md «Playback»
+      noDirectPlay?: boolean; forceTranscode?: boolean };
   }>('/api/items/:id/playback', async (req) => {
     const item = getItem(req.params.id);
     if (!item || (item.type !== 'movie' && item.type !== 'episode')) throw notFound();
@@ -142,7 +144,8 @@ export default async function playbackRoutes(app: FastifyInstance) {
       ? selectedSub.stream_index
       : null;
 
-    const p0 = plan({ container: src.container, bitrate: src.bitrate, video, audio, device, quality, audioIndex, burnSubStream: burn });
+    const p0 = plan({ container: src.container, bitrate: src.bitrate, video, audio, device, quality, audioIndex, burnSubStream: burn,
+      noDirect: b.noDirectPlay === true, forceTranscode: b.forceTranscode === true });
     const p = castPlan(p0, cast, video?.codec ?? null, audio[p0.audioIndex]?.codec ?? null);
     // Avspilling › Innstillinger: «Slå av videotranskoding» and «Maks samtidige transkodinger»
     const st = getSettings();

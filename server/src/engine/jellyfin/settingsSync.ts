@@ -22,6 +22,7 @@ import { engineActive, engineState } from '../state.js';
 import { jf } from './client.js';
 import { recordAlert } from '../../admin/alerts.js';
 import { x264For } from '../../admin/mediaSettings.js';
+import { checkHwAtStart, hwFallback, startHwFallbackWatch } from './transcode.js';
 
 type Dto = Record<string, any>;
 
@@ -52,14 +53,18 @@ export function systemConfigPatch(s: Settings): Dto {
   };
 }
 
-/** Encoding options derived from the settings (pure – tested). */
-export function encodingPatch(s: Settings, managed: boolean): Dto {
+/**
+ * Encoding options derived from the settings (pure – tested). `hwFailed`: hardware coding failed (transcode.ts) –
+ * Jellyfin encodes in software until the hardware settings change.
+ */
+export function encodingPatch(s: Settings, managed: boolean, hwFailed = false): Dto {
   const x = x264For(s.transcodeQuality);
+  const hw = hwFailed ? 'none' : s.hwAccel;
   const patch: Dto = {
-    HardwareAccelerationType: s.hwAccel,
+    HardwareAccelerationType: hw,
     VaapiDevice: s.vaapiDevice,
-    QsvDevice: s.hwAccel === 'qsv' ? s.vaapiDevice : '',
-    EnableHardwareEncoding: s.hwAccel !== 'none' && s.hwEncoding,
+    QsvDevice: hw === 'qsv' ? s.vaapiDevice : '',
+    EnableHardwareEncoding: hw !== 'none' && s.hwEncoding,
     EnableTonemapping: s.hdrToneMapping,
     TonemappingAlgorithm: s.toneMapAlgorithm,
     EncodingThreadCount: s.transcodeThreads > 0 ? s.transcodeThreads : -1,
@@ -131,7 +136,8 @@ async function syncNow(): Promise<SyncResult> {
   });
 
   await step('System/Configuration/encoding', async () => {
-    const patch = encodingPatch(s, engineState.managed);
+    await checkHwAtStart();
+    const patch = encodingPatch(s, engineState.managed, hwFallback.active);
     if (patch.TranscodingTempPath) {
       try {
         fs.mkdirSync(patch.TranscodingTempPath, { recursive: true });
@@ -228,6 +234,8 @@ let started = false;
 export function startJellyfinSettingsSync() {
   if (started) return;
   started = true;
+  // Registered first: a hardware settings change clears the software fallback before the sync below runs
+  startHwFallbackWatch();
   onSettingsChange((changed) => {
     if (changed.some((k) => SYNC_KEYS.includes(k))) scheduleJellyfinSync();
   });

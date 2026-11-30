@@ -148,7 +148,8 @@ test('Jellyfin engine: SubtitleMethod Hls for text, Encode for image subtitles',
   assert.equal(hls.TranscodingProfiles[0]!.EnableSubtitlesInManifest, true);
   assert.deepEqual(hls.SubtitleProfiles.find((s) => s.Format === 'srt'), { Format: 'srt', Method: 'Hls' });
   assert.deepEqual(hls.SubtitleProfiles.find((s) => s.Format === 'pgssub'), { Format: 'pgssub', Method: 'Encode' });
-  assert.deepEqual(hls.DirectPlayProfiles[0]!.Container, '');
+  // No containers → no direct-play profile at all (an empty Container means «any» to Jellyfin)
+  assert.deepEqual(hls.DirectPlayProfiles, []);
 });
 
 // ───────────────────────── Real server + real ffmpeg media (skipped without ffmpeg)
