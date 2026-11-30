@@ -62,9 +62,11 @@ struct User: Codable, Hashable, Sendable {
     var skjoldSession: Bool
     /// «skjold» = the account was created from a Skjold account (Skjold Cloud).
     var source: String?
+    /// The account is tied to a Skjold account (from Skjold Cloud or linked under Innlogging) – /api/me.
+    var skjoldLinked: Bool
 
-    /// The Skjold ring around the profile picture: Skjold session or an account from Skjold Cloud.
-    var showsSkjoldRing: Bool { skjoldSession || source == "skjold" }
+    /// The Skjold ring around the profile picture: Skjold session, or an account tied to Skjold.
+    var showsSkjoldRing: Bool { skjoldSession || skjoldLinked || source == "skjold" }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -78,6 +80,7 @@ struct User: Codable, Hashable, Sendable {
         isKid = c.value(.isKid, false)
         skjoldSession = c.value(.skjoldSession, false)
         source = c.optional(.source)
+        skjoldLinked = c.value(.skjoldLinked, false)
     }
 
     /// Name shown in the profile menu / picker.

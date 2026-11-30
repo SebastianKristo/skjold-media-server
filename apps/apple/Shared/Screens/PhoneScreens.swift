@@ -511,7 +511,7 @@ struct PhoneHeaderActions: View {
             Button { sheet = .downloads } label: { Label("Nedlastinger", systemImage: "arrow.down.circle") }
             Button { sheet = .settings } label: { Label("Innstillinger", systemImage: "gearshape") }
         } label: {
-            CurrentProfileAvatar(size: PhoneMetrics.regular ? 44 : 40)
+            CurrentProfileAvatar(size: PhoneMetrics.regular ? 34 : 40)
                 .overlay(alignment: .topTrailing) {
                     if !model.network.isConnected {
                         Circle().fill(Theme.accent).frame(width: 9, height: 9)
