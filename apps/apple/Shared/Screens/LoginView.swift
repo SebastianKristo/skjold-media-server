@@ -151,7 +151,7 @@ struct LoginView: View {
         let info = model.serverInfo
         let showCode = info?.supportsDeviceLogin == true
         #if os(iOS) || os(macOS)
-        let showPasskey = info?.supportsPasskeys == true
+        let showPasskey = info?.supportsPasskeys == true || info?.usesUniversalPasskey == true
         let showSkjold = info?.supportsSkjoldID == true
         #else
         let showPasskey = false

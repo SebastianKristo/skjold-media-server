@@ -444,9 +444,24 @@ struct DetailView: View {
                     .frame(maxWidth: .infinity)
             }
         } else {
-            HStack(alignment: .top, spacing: pad ? 18 : 26) {
-                playColumn(d).frame(width: pad ? 340 : 300)
-                actionIcons(d)
+            // Med sidepanelet åpent på iPad (eller et smalt vindu) er det ikke plass til alt på én linje: da står
+            // knappen alene over de runde knappene, og blir det fortsatt for trangt, kan de rulles sidelengs.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .top, spacing: pad ? 18 : 26) {
+                    playColumn(d).frame(width: pad ? 340 : 300)
+                    actionIcons(d)
+                }
+                VStack(alignment: .leading, spacing: 18) {
+                    playColumn(d).frame(width: pad ? 340 : 300)
+                    HStack(alignment: .top, spacing: pad ? 14 : 22) { actionIcons(d) }
+                }
+                VStack(alignment: .leading, spacing: 18) {
+                    playColumn(d).frame(maxWidth: pad ? 340 : 300)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: pad ? 14 : 22) { actionIcons(d) }
+                    }
+                    .scrollClipDisabled()
+                }
             }
         }
     }

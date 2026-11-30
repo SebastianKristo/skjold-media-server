@@ -27,25 +27,40 @@ struct AuthCapabilities: Codable, Hashable, Sendable {
 struct SkjoldIDInfo: Codable, Hashable, Sendable {
     var enabled: Bool
     var label: String
+    /// Serveren er koblet til Skjold Cloud: «Logg inn med passkey» bruker den universelle Skjold-passkeyen
+    /// (OIDC med `login_hint=passkey`, docs/UNIVERSELL_PASSKEY.md i skjold-repoet).
+    var passkey: Bool
+    /// `<cloud>/konto/?side=sikkerhet` – der den universelle passkeyen administreres.
+    var passkeyAccountUrl: String?
 
-    init(enabled: Bool = false, label: String = "") {
+    init(enabled: Bool = false, label: String = "", passkey: Bool = false, passkeyAccountUrl: String? = nil) {
         self.enabled = enabled
         self.label = label
+        self.passkey = passkey
+        self.passkeyAccountUrl = passkeyAccountUrl
     }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         enabled = c.value(.enabled, false)
         label = c.value(.label, "")
+        passkey = c.value(.passkey, false)
+        passkeyAccountUrl = try? c.decodeIfPresent(String.self, forKey: .passkeyAccountUrl)
     }
 
-    enum CodingKeys: String, CodingKey { case enabled, label }
+    enum CodingKeys: String, CodingKey { case enabled, label, passkey, passkeyAccountUrl }
 }
 
 extension SystemInfo {
     var supportsDeviceLogin: Bool { auth?.deviceLogin ?? false }
     var supportsPasskeys: Bool { auth?.passkeys ?? false }
     var supportsSkjoldID: Bool { auth?.skjoldId.enabled ?? false }
+    /// «Logg inn med passkey» går til Skjold Cloud (universell passkey) i stedet for serverens egne passkeys.
+    var usesUniversalPasskey: Bool { supportsSkjoldID && (auth?.skjoldId.passkey ?? false) }
+    var passkeyAccountURL: URL? {
+        guard usesUniversalPasskey, let text = auth?.skjoldId.passkeyAccountUrl else { return nil }
+        return URL(string: text)
+    }
 }
 
 /// POST /api/auth/device/start

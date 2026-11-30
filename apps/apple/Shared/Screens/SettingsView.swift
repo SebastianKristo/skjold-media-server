@@ -23,6 +23,11 @@ struct SettingsView: View {
             downloadsSection
             #endif
             accountSection
+            #if os(iOS) || os(macOS)
+            if model.serverInfo?.usesUniversalPasskey == true {
+                passkeySection
+            }
+            #endif
             serverSection
             #if !os(tvOS)
             if AppIconSwitcher.isSupported {
@@ -163,6 +168,48 @@ struct SettingsView: View {
             Text("«Koble til en enhet» logger inn en TV, telefon eller nettleser som viser en kode – uten å skrive passord der.")
         }
     }
+
+    #if os(iOS) || os(macOS)
+    /// Innlogging og sikkerhet → Passkeys når serveren er koblet til Skjold Cloud: den universelle Skjold-passkeyen
+    /// øverst, de lokale (bare denne serveren) under, som valgfrie.
+    private var passkeySection: some View {
+        Section {
+            VStack(alignment: .leading, spacing: 6) {
+                Label {
+                    Text("Skjold-passkey (universell)").font(.body.weight(.semibold))
+                } icon: {
+                    Image(systemName: "person.badge.key.fill").foregroundStyle(Theme.accent)
+                }
+                Text("Én passkey for alle Skjold-tjenestene. «Logg inn med passkey» bruker den: ett trykk på Face ID eller Touch ID.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .padding(.vertical, 4)
+            if let url = model.serverInfo?.passkeyAccountURL {
+                Button {
+                    openURL(url)
+                } label: {
+                    Label("Administrer i Skjold Cloud", systemImage: "arrow.up.right.square")
+                }
+            }
+            if model.serverInfo?.supportsPasskeys == true, let url = model.api.url("/settings/innlogging") {
+                Button {
+                    openURL(url)
+                } label: {
+                    LabeledContent {
+                        Text("Valgfritt")
+                    } label: {
+                        Label("Bare for denne serveren", systemImage: "key")
+                    }
+                }
+            }
+        } header: {
+            Text("Passkeys")
+        } footer: {
+            Text("Lokale passkeys virker bare på denne serveren og legges til i nettleseren. Du trenger dem ikke når du har Skjold-passkeyen.")
+        }
+    }
+    #endif
 
     private var serverSection: some View {
         Section {
