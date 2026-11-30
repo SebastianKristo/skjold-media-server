@@ -382,9 +382,10 @@ struct PillPicker<Option: Hashable>: View {
                     Text(title(option))
                         .font(.system(size: 15, weight: .semibold))
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
+                        .minimumScaleFactor(0.75)
                         .foregroundStyle(isOn ? Color.black : Color.white.opacity(0.85))
-                        .padding(.horizontal, 15)
+                        // 12 pt: three labels plus the library button fit a 375 pt iPhone without «Bla gjen…»
+                        .padding(.horizontal, 12)
                         .frame(height: 38)
                         .background {
                             if isOn {
@@ -424,7 +425,9 @@ struct FloatingSegmentBar<Option: Hashable, Leading: View>: View {
             PillPicker(options: options, selection: $selection, title: title)
         }
         .padding(5)
-        .skjoldGlass(in: Capsule(), interactive: true)
+        // Not interactive glass: on iOS 26 the interactive effect on the whole capsule took the taps, so the
+        // «Anbefalt / Bla gjennom / Kategorier» buttons inside never switched (TestFlight 30.11.2026)
+        .skjoldGlass(in: Capsule())
         .frame(maxWidth: .infinity)
         .padding(.horizontal, PhoneMetrics.gutter)
         .padding(.bottom, 6)
