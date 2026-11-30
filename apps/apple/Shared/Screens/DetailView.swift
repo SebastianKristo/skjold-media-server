@@ -157,8 +157,12 @@ struct DetailView: View {
             VStack(alignment: .leading, spacing: 34) {
                 header(d)
 
-                overviewBlock(d)
-                    .padding(.horizontal, layout.gutter)
+                // Bare når det finnes omtale eller regi/manus: en tom blokk ga to mellomrom og et stort tomrom
+                // mellom knappene og «Video» (episoder uten omtale)
+                if !(d.overview ?? "").isEmpty || !d.crewLines.isEmpty {
+                    overviewBlock(d)
+                        .padding(.horizontal, layout.gutter)
+                }
 
                 if d.type == .movie || d.type == .episode, let source = d.mediaSources.first {
                     techTable(d, source: source)
