@@ -148,13 +148,16 @@ struct OnboardingScaffold<Top: View, Bottom: View>: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 0) {
                         top
-                        Spacer(minLength: 40)
+                        Spacer(minLength: 24)
                         bottom
+                        // Lifts the form a little off the bottom edge so it does not start so low.
+                        Spacer(minLength: 0)
+                            .frame(maxHeight: geo.size.height * 0.08)
                     }
                     .frame(maxWidth: 520, alignment: .leading)
                     .padding(.horizontal, 28)
                     .padding(.top, 12)
-                    .padding(.bottom, 28)
+                    .padding(.bottom, 20)
                     .frame(maxWidth: .infinity, minHeight: geo.size.height, alignment: .top)
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -170,21 +173,21 @@ struct OnboardingScaffold<Top: View, Bottom: View>: View {
     }
 }
 
-/// Heavy two-line title + secondary subtitle.
+/// Heavy two-line title + secondary subtitle (compact: 34 pt title, 15 pt subtitle).
 struct OnboardingTitle: View {
     let title: String
     let subtitle: String
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             Text(title)
-                .font(.system(size: 40, weight: .heavy))
-                .tracking(-1.1)
+                .font(.system(size: 34, weight: .heavy))
+                .tracking(-0.9)
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityAddTraits(.isHeader)
             Text(subtitle)
-                .font(.title3.weight(.medium))
+                .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(OnboardingPalette.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -220,22 +223,22 @@ struct OnboardingFieldRow<Field: View, Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 14) {
             Image(systemName: systemImage)
-                .font(.system(size: 19, weight: .regular))
+                .font(.system(size: 17, weight: .regular))
                 .foregroundStyle(OnboardingPalette.tertiary)
-                .frame(width: 26)
+                .frame(width: 24)
                 .accessibilityHidden(true)
             field
-                .font(.system(size: 19, weight: .regular))
+                .font(.system(size: 17, weight: .regular))
                 .foregroundStyle(.white)
                 #if !os(tvOS)
                 .textFieldStyle(.plain)
                 #endif
             trailing
         }
-        .padding(.horizontal, 20)
-        .frame(minHeight: 60)
+        .padding(.horizontal, 18)
+        .frame(minHeight: 48)
     }
 }
 
@@ -262,7 +265,7 @@ struct OnboardingErrorRow: View {
         } icon: {
             Image(systemName: "exclamationmark.circle")
         }
-        .font(.body.weight(.medium))
+        .font(.system(size: 15, weight: .medium))
         .foregroundStyle(OnboardingPalette.errorRed)
         .padding(.horizontal, 6)
         .transition(.opacity.combined(with: .move(edge: .top)))
@@ -284,9 +287,9 @@ struct OnboardingPrimaryButton: View {
                 Text(title).opacity(isLoading ? 0 : 1)
                 if isLoading { ProgressView().tint(.black) }
             }
-            .font(.title3.weight(.bold))
+            .font(.system(size: 17, weight: .bold))
             .foregroundStyle(.black)
-            .frame(maxWidth: .infinity, minHeight: 58)
+            .frame(maxWidth: .infinity, minHeight: 50)
             .background(Capsule().fill(Color(white: 0.94)))
             .contentShape(Capsule())
         }
@@ -339,7 +342,7 @@ struct OnboardingSecondaryButton: View {
                 HStack(spacing: 10) {
                     if let systemImage {
                         Image(systemName: systemImage)
-                            .font(.system(size: 18, weight: .semibold))
+                            .font(.system(size: 16, weight: .semibold))
                             .accessibilityHidden(true)
                     }
                     Text(title)
@@ -347,9 +350,9 @@ struct OnboardingSecondaryButton: View {
                 .opacity(isLoading ? 0 : 1)
                 if isLoading { ProgressView().tint(.white) }
             }
-            .font(.headline)
+            .font(.system(size: 16, weight: .semibold))
             .foregroundStyle(.white)
-            .frame(maxWidth: .infinity, minHeight: 52)
+            .frame(maxWidth: .infinity, minHeight: 46)
             .skjoldGlass(.clear, in: Capsule(), tint: Color.white.opacity(0.08), interactive: true)
             .overlay { Capsule().stroke(OnboardingPalette.fieldStroke, lineWidth: 1) }
             .contentShape(Capsule())
@@ -381,9 +384,9 @@ struct OnboardingBackButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "chevron.left")
-                .font(.system(size: 20, weight: .semibold))
+                .font(.system(size: 18, weight: .semibold))
                 .foregroundStyle(.white)
-                .frame(width: 50, height: 50)
+                .frame(width: 44, height: 44)
                 .skjoldGlass(in: Circle(), tint: Color(red: 0.30, green: 0.30, blue: 0.55).opacity(0.35), interactive: true)
                 .contentShape(Circle())
         }

@@ -36,9 +36,17 @@ struct RootView: View {
             LoadingView()
                 .background(Theme.background)
         case .needsServer:
+            #if os(tvOS)
+            TVConnectView()
+            #else
             NavigationStack { ConnectView() }
+            #endif
         case .needsLogin:
+            #if os(tvOS)
+            TVLoginView()
+            #else
             NavigationStack { LoginView() }
+            #endif
         case .ready:
             MainView()
                 .sheet(item: Binding(get: { model.linkRequest }, set: { model.linkRequest = $0 })) { request in

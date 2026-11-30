@@ -68,30 +68,60 @@ struct BrandMark: View {
     }
 }
 
-/// Mark + «SKJOLD MEDIA» (SKJOLD in Sora SemiBold, MEDIA in Sora Light khaki) – like the Skjold Lab logo.
+/// The Skjold Media logo «Vifte»: five glossy play triangles fanned out (yellow → orange → pink → purple → white).
+/// Geometry from brand/appikon/ikon-1-merke.svg (viewBox 150 222 720 600). Drawn, so it stays sharp at every size.
+struct MediaLogo: View {
+    var height: CGFloat = 28
+
+    private static let colors: [(Color, Color)] = [
+        (Color(red: 1, green: 0.902, blue: 0.427), Color(red: 1, green: 0.714, blue: 0.153)),
+        (Color(red: 1, green: 0.714, blue: 0.153), Color(red: 1, green: 0.482, blue: 0)),
+        (Color(red: 1, green: 0.439, blue: 0.588), Color(red: 1, green: 0.239, blue: 0.431)),
+        (Color(red: 0.780, green: 0.490, blue: 1), Color(red: 0.616, green: 0.306, blue: 0.867)),
+        (Color.white, Color(red: 0.906, green: 0.863, blue: 1)),
+    ]
+
+    var body: some View {
+        Canvas { context, size in
+            let scale = size.height / 600
+            func pt(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: (x - 150) * scale, y: (y - 222) * scale) }
+            for (i, pair) in Self.colors.enumerated() {
+                let x = 190 + CGFloat(i) * 62
+                var path = Path()
+                path.move(to: pt(x, 322))
+                path.addQuadCurve(to: pt(x + 51.56, 292.69), control: pt(x, 262))
+                path.addLine(to: pt(x + 368.44, 481.31))
+                path.addQuadCurve(to: pt(x + 368.44, 542.69), control: pt(x + 420, 512))
+                path.addLine(to: pt(x + 51.56, 731.31))
+                path.addQuadCurve(to: pt(x, 702), control: pt(x, 762))
+                path.closeSubpath()
+                let top = pt(x, 262), bottom = pt(x, 762)
+                context.drawLayer { layer in
+                    layer.addFilter(.shadow(color: .black.opacity(0.4), radius: 20 * scale, x: 0, y: 20 * scale))
+                    layer.fill(path, with: .linearGradient(Gradient(colors: [pair.0, pair.1]), startPoint: top, endPoint: bottom))
+                }
+                // gloss
+                context.fill(path, with: .linearGradient(Gradient(stops: [
+                    .init(color: .white.opacity(0.5), location: 0),
+                    .init(color: .white.opacity(0.06), location: 0.45),
+                    .init(color: .white.opacity(0), location: 1),
+                ]), startPoint: top, endPoint: bottom))
+            }
+        }
+        .frame(width: height * 720 / 600, height: height)
+        .accessibilityHidden(true)
+    }
+}
+
+/// The app's logo in headers (onboarding, home, Apple TV, profiles): only the «Vifte» logo, no «SKJOLD MEDIA» text
+/// (decided by the owner). `showsProduct` is kept so existing call sites compile; it has no effect.
 struct BrandWordmark: View {
     var height: CGFloat = 26
     var showsProduct = true
 
     var body: some View {
-        HStack(alignment: .center, spacing: height * 0.45) {
-            BrandMark(height: height)
-            HStack(spacing: height * 0.32) {
-                Text("SKJOLD")
-                    .font(.sora(height * 0.78, .semibold))
-                    .tracking(height * 0.2)
-                    .foregroundStyle(Brand.light)
-                if showsProduct {
-                    Text("MEDIA")
-                        .font(.sora(height * 0.78, .light))
-                        .tracking(height * 0.2)
-                        .foregroundStyle(Brand.khaki)
-                }
-            }
-            .offset(y: -height * 0.12)
-        }
-        .fixedSize()
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Skjold Media")
+        MediaLogo(height: height * 1.35)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Skjold Media")
     }
 }
