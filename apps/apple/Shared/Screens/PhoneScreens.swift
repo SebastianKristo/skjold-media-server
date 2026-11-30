@@ -120,6 +120,120 @@ struct SiloPosterCard: View {
     }
 }
 
+/// iPad home card (Plex-like layout): plain 2:3 poster with small corners, the progress bar inside the poster,
+/// played check / unplayed count in the corner, title in regular weight and «S1 • E10» below. No quality pills.
+struct PadPosterCard: View {
+    @Environment(AppModel.self) private var model
+    let item: ItemSummary
+    var width: CGFloat = PhoneMetrics.posterWidth
+    var subtitle: String?
+
+    var body: some View {
+        NavigationLink(value: Route.item(item.id)) {
+            VStack(alignment: .leading, spacing: 10) {
+                ArtworkView(url: model.api.imageURL(item.posterUrl, width: ImageWidth.poster), aspectRatio: 2.0 / 3.0,
+                            cornerRadius: 7, placeholderSymbol: item.type == .movie ? "film" : "tv")
+                    .overlay(alignment: .topTrailing) { PlayedBadge(item: item) }
+                    .overlay(alignment: .bottom) {
+                        if item.userData.isResumable {
+                            ProgressBar(value: item.userData.progress, height: 5)
+                                .padding(3)
+                                .background(Capsule().fill(Color.black.opacity(0.55)))
+                                .padding(.horizontal, 7)
+                                .padding(.bottom, 7)
+                        }
+                    }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(item.cardTitle)
+                        .font(.system(size: 17, weight: .regular))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    if let line = subtitle ?? defaultSubtitle {
+                        Text(line)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
+            }
+            .frame(width: width, alignment: .leading)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .itemContextMenu(item)
+        .accessibilityLabel([item.cardTitle, subtitle ?? defaultSubtitle].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    /// «S1 • E10» for episodes, «Sesong 1» for seasons, the year otherwise.
+    private var defaultSubtitle: String? {
+        if let season = item.seasonNumber, let episode = item.episodeNumber { return "S\(season) • E\(episode)" }
+        if item.type == .season { return item.title }
+        return item.year.map(String.init)
+    }
+}
+
+/// iPad section header: bold title with › and an optional muted line below (newest title in the row).
+struct PadSectionHeader: View {
+    let title: String
+    var subtitle: String?
+    var route: Route?
+
+    var body: some View {
+        Group {
+            if let route {
+                NavigationLink(value: route) { label }.buttonStyle(.plain)
+            } else {
+                label
+            }
+        }
+        .padding(.horizontal, PhoneMetrics.gutter)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private var label: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 10) {
+                Text(title)
+                    .font(.sora(25, .semibold, relativeTo: .title2))
+                    .lineLimit(1)
+                if route != nil {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 18, weight: .semibold))
+                }
+            }
+            .foregroundStyle(.primary)
+            if let subtitle {
+                Text(subtitle)
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .contentShape(Rectangle())
+    }
+}
+
+/// iPad row: PadSectionHeader + posters.
+struct PadRow: View {
+    let title: String
+    var subtitle: String?
+    var route: Route?
+    let items: [ItemSummary]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            PadSectionHeader(title: title, subtitle: subtitle, route: route)
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(items) { PadPosterCard(item: $0) }
+                }
+                .padding(.horizontal, PhoneMetrics.gutter)
+            }
+            .scrollClipDisabled()
+        }
+    }
+}
+
 /// «Fortsett å se»: wide 16:9 card with pills, a glass play button and progress. Tapping plays.
 struct SiloContinueCard: View {
     @Environment(AppModel.self) private var model
@@ -338,8 +452,8 @@ struct PhoneHeader<Leading: View>: View {
             Spacer(minLength: 8)
             Button { sheet = .search } label: {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 21, weight: .semibold))
-                    .frame(width: 36, height: 36)
+                    .font(.system(size: PhoneMetrics.regular ? 25 : 21, weight: .semibold))
+                    .frame(width: PhoneMetrics.regular ? 46 : 36, height: 36)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -353,11 +467,24 @@ struct PhoneHeader<Leading: View>: View {
                     .frame(width: 30, height: 30)
             }
             #endif
+            if PhoneMetrics.regular {
+                Button {
+                    UserDefaults.standard.set(DiscoverView.Mode.favorites.rawValue, forKey: "discover.mode")
+                    model.selectedTab = .discover
+                } label: {
+                    Image(systemName: "bookmark.fill")
+                        .font(.system(size: 23, weight: .semibold))
+                        .frame(width: 46, height: 36)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Favoritter")
+            }
             avatar
         }
         .foregroundStyle(.primary)
         .padding(.horizontal, PhoneMetrics.gutter)
-        .padding(.top, 6)
+        .padding(.top, PhoneMetrics.regular ? 14 : 6)
     }
 
     private var avatar: some View {
@@ -371,7 +498,7 @@ struct PhoneHeader<Leading: View>: View {
             Button { sheet = .downloads } label: { Label("Nedlastinger", systemImage: "arrow.down.circle") }
             Button { sheet = .settings } label: { Label("Innstillinger", systemImage: "gearshape") }
         } label: {
-            CurrentProfileAvatar(size: 40)
+            CurrentProfileAvatar(size: PhoneMetrics.regular ? 50 : 40)
                 .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
                 .overlay(alignment: .topTrailing) {
                     if !model.network.isConnected {
@@ -452,7 +579,7 @@ struct PhoneHomeView: View {
             LazyVStack(alignment: .leading, spacing: 30) {
                 PhoneHeader(sheet: $sheet) {
                     // «SKJOLD» only – with «MEDIA» the header (search, AirPlay, Cast, avatar) no longer fits on an iPhone
-                    BrandWordmark(height: PhoneMetrics.regular ? 26 : 20, showsProduct: PhoneMetrics.regular)
+                    BrandWordmark(height: PhoneMetrics.regular ? 30 : 20, showsProduct: false)
                 }
                 if let home {
                     sections(home)
@@ -471,19 +598,44 @@ struct PhoneHomeView: View {
 
     @ViewBuilder
     private func sections(_ home: HomeResponse) -> some View {
+        if PhoneMetrics.regular {
+            padSections(home)
+        } else {
+            phoneSections(home)
+        }
+    }
+
+    /// iPad: «Fortsett å se», «Nylig lagt til i Serier ›» (newest title below), «Nylig lagt til i Filmer ›», the rest.
+    @ViewBuilder
+    private func padSections(_ home: HomeResponse) -> some View {
         let resume = PhoneFormat.dedupe(home.continueWatching + home.nextUp)
         if !resume.isEmpty {
-            if PhoneMetrics.regular {
-                // iPad: posters with the progress bar inside; the subtitle is «S1 · E10» for episodes
-                PhoneRow("Fortsett å se") {
-                    ForEach(resume) { item in
-                        SiloPosterCard(item: item, subtitle: PhoneFormat.code(item) ?? Format.remaining(position: item.userData.position, runtime: item.runtime))
-                    }
-                }
-            } else {
-                PhoneRow("Fortsett å se", symbol: "play.circle.fill") {
-                    ForEach(resume) { SiloContinueCard(item: $0) }
-                }
+            PadRow(title: "Fortsett å se", items: resume)
+        }
+        if !home.recentShows.isEmpty {
+            PadRow(title: "Nylig lagt til i Serier", subtitle: home.recentShows.first?.cardTitle,
+                   route: .library(.shows, genre: nil), items: home.recentShows)
+        }
+        if !home.recentMovies.isEmpty {
+            PadRow(title: "Nylig lagt til i Filmer", subtitle: home.recentMovies.first?.title,
+                   route: .library(.movies, genre: nil), items: home.recentMovies)
+        }
+        ForEach(home.rows, id: \.title) { row in
+            if !row.items.isEmpty { PadRow(title: row.title, items: row.items) }
+        }
+        if resume.isEmpty && home.recentShows.isEmpty && home.recentMovies.isEmpty && home.rows.isEmpty {
+            ContentUnavailableView("Ingenting her ennå", systemImage: "film.stack",
+                                   description: Text("Legg til et bibliotek på serveren, så dukker filmer og serier opp her."))
+                .padding(.top, 60)
+        }
+    }
+
+    @ViewBuilder
+    private func phoneSections(_ home: HomeResponse) -> some View {
+        let resume = PhoneFormat.dedupe(home.continueWatching + home.nextUp)
+        if !resume.isEmpty {
+            PhoneRow("Fortsett å se", symbol: "play.circle.fill") {
+                ForEach(resume) { SiloContinueCard(item: $0) }
             }
         }
         if !home.recentShows.isEmpty {
@@ -855,7 +1007,8 @@ struct DiscoverView: View {
     }
 
     @Environment(AppModel.self) private var model
-    @State private var mode: Mode = .forYou
+    /// Stored so the iPad header's bookmark can open «Favoritter» directly.
+    @AppStorage("discover.mode") private var mode: Mode = .forYou
     @State private var sheet: PhoneSheet?
     @State private var home: HomeResponse?
     @State private var topRated: [ItemSummary] = []

@@ -52,6 +52,12 @@ struct RouteDestination: View {
 }
 
 /// One NavigationStack per tab, with its own path and route destinations.
+/// Navigation depth of a TabRoot (0 = the tab's root screen).
+struct TabDepthKey: PreferenceKey {
+    static let defaultValue = 0
+    static func reduce(value: inout Int, nextValue: () -> Int) { value = max(value, nextValue()) }
+}
+
 struct TabRoot<Content: View>: View {
     private let content: Content
     @State private var path = NavigationPath()
@@ -117,12 +123,6 @@ private struct PhoneMainView: View {
                 .presentationDragIndicator(.visible)
         }
     }
-}
-
-/// Navigation depth of a TabRoot (0 = the tab's root screen).
-struct TabDepthKey: PreferenceKey {
-    static let defaultValue = 0
-    static func reduce(value: inout Int, nextValue: () -> Int) { value = max(value, nextValue()) }
 }
 
 /// iPad: the same screens as iPhone (Hjem / Biblioteker / For deg / Kalender), larger, with a floating glass capsule
