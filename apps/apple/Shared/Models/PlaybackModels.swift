@@ -71,8 +71,15 @@ struct DeviceProfile: Encodable, Sendable {
             // HLS fra serveren: fMP4 med HEVC (og AV1) når maskinvaren tar det; lyd som AVPlayer tar i HLS.
             hlsVideoCodecs: video,
             hlsAudioCodecs: ["aac", "ac3", "eac3", "mp3"],
-            videoRangeTypes: hdr ? hdrRangeTypes() : nil
+            videoRangeTypes: hdr ? hdrRangeTypesIfKnown() : nil
         )
+    }
+
+    /// `hdrRangeTypes()` – men nil når systemet ikke melder noe HDR-format (da gjelder den gamle oppførselen på
+    /// serveren i stedet for at alt HDR omkodes).
+    private static func hdrRangeTypesIfKnown() -> [String]? {
+        let ranges = hdrRangeTypes()
+        return ranges.count > 1 ? ranges : nil
     }
 
     /// Jellyfins navn på HDR-formatene skjermen tar. Dolby Vision-varianter med HDR10- eller HLG-grunnlag spilles som
