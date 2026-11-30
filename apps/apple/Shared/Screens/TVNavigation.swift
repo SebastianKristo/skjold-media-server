@@ -1,11 +1,17 @@
 #if os(tvOS)
 import SwiftUI
 
-// Apple TV-navigasjon: en sammenleggbar glassmeny til venstre. Sammenlagt viser den bare ikoner i en smal glasskapsel;
-// når fokus flyttes inn i den, folder den seg ut med profil øverst, Søk, Hjem, «Bibliotek» (Filmer, Serier, Favoritter),
-// «Mer» (For deg, Kalender) og Innstillinger. Valgt side har gull ikon; fokus gir hvit kapsel.
+// Apple TV-navigasjon.
 //
-// Fokus inn og ut av menyen:
+// tvOS 18 og nyere: systemets sidemeny (`TabView` med `.sidebarAdaptable`, se `TVSidebarRootView`). På tvOS 26 er den
+// Liquid Glass av seg selv, og systemet styrer fokus inn og ut av menyen, Tilbake-knappen og utfelling/sammenfelling.
+// Den egenlagde menyen under kjempet mot fokusmotoren (vanskelig å komme ut av menyen), så den er nå bare reserve.
+//
+// tvOS 17: en egenlaget, sammenleggbar glassmeny til venstre (`TVCustomMenuRootView`). Sammenlagt viser den bare ikoner
+// i en smal glasskapsel; når fokus flyttes inn i den, folder den seg ut med profil øverst, Søk, Hjem, «Bibliotek»
+// (Filmer, Serier, Favoritter), «Mer» (For deg, Kalender) og Innstillinger. Valgt side har gull ikon; fokus gir hvit kapsel.
+//
+// Fokus inn og ut av den egenlagde menyen:
 // - Venstre fra siden eller Tilbake på første side åpner menyen på valgt side.
 // - Høyre fra en hvilken som helst rad, eller klikk på en rad, lukker menyen og sender fokus inn på siden.
 // - Tilbake i menyen lukker den når en underside er åpen (så neste Tilbake går ett steg tilbake); på første side går
@@ -70,8 +76,140 @@ enum TVMenuMetrics {
 
 // MARK: - Container
 
-/// Root of the signed-in Apple TV app: one NavigationStack per menu destination, the glass side menu on top.
+/// Roten i den innloggede Apple TV-appen: systemets sidemeny på tvOS 18 og nyere, den egenlagde glassmenyen på tvOS 17.
 struct TVRootView: View {
+    var body: some View {
+        if #available(tvOS 18, *) {
+            TVSidebarRootView()
+        } else {
+            TVCustomMenuRootView()
+        }
+    }
+}
+
+/// Et valg i systemets sidemeny: profilen øverst, deretter sidene.
+enum TVSidebarItem: Hashable {
+    case profile
+    case page(TVDestination)
+}
+
+/// tvOS 18+: systemets sidemeny med de samme sidene som før, hver i sin egen NavigationStack.
+/// Systemet håndterer fokus: venstre (eller Tilbake på første side) åpner menyen, høyre eller klikk går inn på siden,
+/// og Tilbake i menyen går ut til hjemskjermen. Vi gjør ingen egen fokusstyring her.
+@available(tvOS 18, *)
+struct TVSidebarRootView: View {
+    @Environment(AppModel.self) private var model
+    @State private var selection: TVSidebarItem = .page(.home)
+    @State private var paths: [TVDestination: NavigationPath] = [:]
+
+    var body: some View {
+        TabView(selection: $selection) {
+            // Profilen som første rad (`tabViewSidebarHeader` finnes ikke på tvOS før 27). Sidemenyen velger raden
+            // fokus står på, så raden viser en egen side med «Bytt profil» i stedet for å åpne velgeren med en gang.
+            Tab(value: TVSidebarItem.profile) {
+                TVProfilePage()
+            } label: {
+                Label(profileName, systemImage: "person.crop.circle")
+            }
+            Tab(TVDestination.search.title, systemImage: TVDestination.search.symbol, value: TVSidebarItem.page(.search)) {
+                page(.search)
+            }
+            Tab(TVDestination.home.title, systemImage: TVDestination.home.symbol, value: TVSidebarItem.page(.home)) {
+                page(.home)
+            }
+            TabSection("Bibliotek") {
+                Tab(TVDestination.movies.title, systemImage: TVDestination.movies.symbol, value: TVSidebarItem.page(.movies)) {
+                    page(.movies)
+                }
+                Tab(TVDestination.shows.title, systemImage: TVDestination.shows.symbol, value: TVSidebarItem.page(.shows)) {
+                    page(.shows)
+                }
+                Tab(TVDestination.favorites.title, systemImage: TVDestination.favorites.symbol, value: TVSidebarItem.page(.favorites)) {
+                    page(.favorites)
+                }
+            }
+            TabSection("Mer") {
+                Tab(TVDestination.discover.title, systemImage: TVDestination.discover.symbol, value: TVSidebarItem.page(.discover)) {
+                    page(.discover)
+                }
+                Tab(TVDestination.calendar.title, systemImage: TVDestination.calendar.symbol, value: TVSidebarItem.page(.calendar)) {
+                    page(.calendar)
+                }
+                Tab(TVDestination.party.title, systemImage: TVDestination.party.symbol, value: TVSidebarItem.page(.party)) {
+                    page(.party)
+                }
+            }
+            Tab(TVDestination.settings.title, systemImage: TVDestination.settings.symbol, value: TVSidebarItem.page(.settings)) {
+                page(.settings)
+            }
+        }
+        .tabViewStyle(.sidebarAdaptable)
+        .background(Brand.background.ignoresSafeArea())
+        // «Se sammen» fra en detaljside eller en kortmeny: gå til rommet.
+        .onChange(of: PartySession.shared.showRequest) { _, _ in selection = .page(.party) }
+    }
+
+    private var profileName: String {
+        model.activeProfile?.name ?? model.user?.displayName ?? "Profil"
+    }
+
+    private func page(_ destination: TVDestination) -> some View {
+        TVTabStack(path: pathBinding(destination)) {
+            TVDestinationRoot(destination: destination)
+        }
+        // Sidene legger selv inn plass til venstre (`tvGutter`) og går helt ut til kantene, som før.
+        .ignoresSafeArea(edges: .horizontal)
+    }
+
+    private func pathBinding(_ destination: TVDestination) -> Binding<NavigationPath> {
+        Binding(get: { paths[destination] ?? NavigationPath() }, set: { paths[destination] = $0 })
+    }
+}
+
+/// Profilsiden i systemets sidemeny: hvem som ser på nå, og «Bytt profil» (åpner «Hvem ser på?»).
+struct TVProfilePage: View {
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 34) {
+            Spacer(minLength: 0)
+            CurrentProfileAvatar(size: 200)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Ser på nå")
+                    .font(.plexMono(22, medium: true))
+                    .tracking(1.6)
+                    .foregroundStyle(Brand.goldLight.opacity(0.85))
+                Text(model.activeProfile?.name ?? model.user?.displayName ?? "Profil")
+                    .font(.sora(64, .semibold))
+                    .foregroundStyle(.white)
+                    .lineLimit(1)
+            }
+            Button {
+                model.showProfilePicker = true
+            } label: {
+                Label("Bytt profil", systemImage: "person.2.circle")
+            }
+            // Glasskapsel som de andre brikkene (hvit i fokus).
+            .buttonStyle(TVChipStyle())
+            .accessibilityHint("Viser «Hvem ser på?»")
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .tvGutter()
+        .background {
+            ZStack {
+                Brand.background
+                RadialGradient(colors: [Brand.gold.opacity(0.14), .clear], center: .topTrailing, startRadius: 0, endRadius: 1100)
+            }
+            .ignoresSafeArea()
+        }
+        .ignoresSafeArea(edges: .horizontal)
+    }
+}
+
+/// tvOS 17 (reserve): én NavigationStack per side, med den egenlagde glassmenyen over.
+struct TVCustomMenuRootView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.resetFocus) private var resetFocus
     @State private var destination: TVDestination = .home
@@ -213,7 +351,8 @@ struct TVDestinationRoot: View {
     var body: some View {
         switch destination {
         case .search:
-            TVSearchView().toolbar(.hidden, for: .navigationBar)
+            // Navigasjonslinjen må være synlig her: systemets søkefelt (`.searchable`) bor i den på tvOS.
+            TVSearchView()
         case .home:
             TVBrowseView(kind: nil).toolbar(.hidden, for: .navigationBar)
         case .movies:

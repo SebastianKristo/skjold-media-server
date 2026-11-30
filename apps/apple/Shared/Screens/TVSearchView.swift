@@ -1,15 +1,16 @@
 #if os(tvOS)
 import SwiftUI
 
-// Søk på Apple TV: søkefelt øverst med én vannrett tastaturrad (a–å, 123, mellomrom, slett), nylige søk som brikker
-// (hold inne for å fjerne ett, eller «Tøm søkehistorikk»), og «Populære søk» som plakater når feltet er tomt.
-// Resultatene (Filmer, Serier, Episoder, Personer) oppdateres mens du skriver. Bruker /api/search.
+// Søk på Apple TV: systemets søkefelt og tastatur (`.searchable`), så fjernkontrollens mikrofon kan brukes – trykk på
+// mikrofonen i tastaturet, eller hold inne mikrofonknappen mens feltet er i fokus, og si det du leter etter.
+// Under tastaturet: nylige søk som brikker (hold inne for å fjerne ett, eller «Tøm søkehistorikk»), og «Populære søk»
+// som plakater når feltet er tomt. Resultatene (Filmer, Serier, Episoder, Personer) oppdateres mens du skriver eller
+// snakker. Bruker /api/search.
 
 struct TVSearchView: View {
     @Environment(AppModel.self) private var model
     @AppStorage("tvRecentSearches") private var recentStorage = ""
     @State private var query = ""
-    @State private var digits = false
     @State private var results: SearchResults?
     @State private var isSearching = false
     @State private var errorMessage: String?
@@ -17,8 +18,6 @@ struct TVSearchView: View {
     @FocusState private var focusedKey: String?
     @Namespace private var focusNamespace
 
-    private static let letters: [String] = "abcdefghijklmnopqrstuvwxyzæøå".map { String($0) }
-    private static let numbers: [String] = "1234567890".map { String($0) }
     private static let maxRecent = 8
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespaces) }
@@ -30,8 +29,6 @@ struct TVSearchView: View {
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(alignment: .leading, spacing: 26) {
-                field
-                keyboard
                 if !recent.isEmpty { recentChips }
                 Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1).tvGutter()
                 if trimmed.isEmpty {
@@ -45,6 +42,11 @@ struct TVSearchView: View {
         }
         .scrollClipDisabled()
         .focusScope(focusNamespace)
+        // Systemets søkefelt med tastatur og diktering (mikrofon). Teksten herfra går rett inn i det samme søket.
+        .searchable(text: $query, prompt: Text("Søk etter filmer, serier og personer"))
+        .onSubmit(of: .search) {
+            if !trimmed.isEmpty { remember(trimmed) }
+        }
         .background(alignment: .top) {
             ZStack {
                 Brand.background
@@ -60,82 +62,13 @@ struct TVSearchView: View {
         }
     }
 
-    // MARK: Field + keyboard
-
-    private var field: some View {
-        HStack(spacing: 22) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 40, weight: .semibold))
-                .foregroundStyle(Brand.goldLight)
-            HStack(spacing: 2) {
-                Text(query.isEmpty ? "Søk" : query)
-                    .font(.sora(50, .semibold))
-                    .foregroundStyle(query.isEmpty ? Color.white.opacity(0.4) : Color.white)
-                    .lineLimit(1)
-                // Caret
-                RoundedRectangle(cornerRadius: 2)
-                    .fill(Brand.goldLight)
-                    .frame(width: 4, height: 52)
-                    .opacity(focusedKey?.hasPrefix("k-") == true ? 1 : 0.35)
-            }
-            Spacer(minLength: 0)
-            if isSearching {
-                ProgressView()
-            }
-        }
-        .tvGutter()
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel(query.isEmpty ? "Søk" : "Søk: \(query)")
-    }
-
-    private var keyboard: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 6) {
-                key("k-mode", wide: true) { digits.toggle() } label: {
-                    Text(digits ? "abc" : "123").font(.plexMono(22, medium: true))
-                }
-                .accessibilityLabel(digits ? "Bokstaver" : "Tall")
-                key("k-space", wide: true) { type(" ") } label: {
-                    Text("mellomrom").font(.plexMono(20, medium: true))
-                }
-                .accessibilityLabel("Mellomrom")
-                ForEach(digits ? Self.numbers : Self.letters, id: \.self) { letter in
-                    key("k-" + letter, prefersDefault: letter == "a") { type(letter) } label: {
-                        Text(letter).font(.system(size: 34, weight: .medium))
-                    }
-                }
-                key("k-delete", wide: true) { deleteLast() } label: {
-                    Image(systemName: "delete.left").font(.system(size: 28, weight: .semibold))
-                }
-                .accessibilityLabel("Slett")
-                .contextMenu {
-                    Button(role: .destructive) { query = "" } label: { Label("Tøm feltet", systemImage: "xmark") }
-                }
-            }
+    /// Hint om tale under feltet.
+    private var voiceHint: some View {
+        Label("Hold inne mikrofonknappen på fjernkontrollen for å snakke", systemImage: "mic.fill")
+            .font(.system(size: 24, weight: .medium))
+            .foregroundStyle(.white.opacity(0.6))
+            .labelStyle(TVHintLabelStyle())
             .tvGutter()
-            .padding(.vertical, 14)
-        }
-        .scrollClipDisabled()
-        .focusSection()
-    }
-
-    private func key<KeyLabel: View>(_ id: String, wide: Bool = false, prefersDefault: Bool = false, action: @escaping () -> Void,
-                                  @ViewBuilder label: () -> KeyLabel) -> some View {
-        Button(action: action) { label() }
-            .buttonStyle(TVKeyStyle(wide: wide))
-            .focused($focusedKey, equals: id)
-            .prefersDefaultFocus(prefersDefault, in: focusNamespace)
-    }
-
-    private func type(_ text: String) {
-        guard query.count < 60 else { return }
-        if text == " ", query.isEmpty || query.hasSuffix(" ") { return }
-        query += text
-    }
-
-    private func deleteLast() {
-        guard !query.isEmpty else { return }
-        query.removeLast()
     }
 
     // MARK: Recent searches
@@ -181,10 +114,13 @@ struct TVSearchView: View {
 
     @ViewBuilder
     private var suggestions: some View {
-        Text("Du kan søke etter filmer, serier, episoder og personer.")
-            .font(.system(size: 26, weight: .medium))
-            .foregroundStyle(.white.opacity(0.6))
-            .tvGutter()
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Du kan søke etter filmer, serier, episoder og personer.")
+                .font(.system(size: 26, weight: .medium))
+                .foregroundStyle(.white.opacity(0.6))
+                .tvGutter()
+            voiceHint
+        }
         if !popular.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
                 Text("Populære søk")
@@ -209,6 +145,9 @@ struct TVSearchView: View {
 
     @ViewBuilder
     private var resultsSection: some View {
+        if isSearching, results != nil {
+            ProgressView().tvGutter()
+        }
         if let results {
             if results.isEmpty && !isSearching {
                 ContentUnavailableView.search(text: trimmed)
@@ -304,33 +243,12 @@ struct TVSearchView: View {
     }
 }
 
-/// One key in the keyboard row: plain letter, white rounded key with black text when focused.
-struct TVKeyStyle: ButtonStyle {
-    var wide = false
-
+/// Ikon og tekst på én linje, ikonet i Skjold-gull (hintet om tale).
+struct TVHintLabelStyle: LabelStyle {
     func makeBody(configuration: Configuration) -> some View {
-        StyleBody(configuration: configuration, wide: wide)
-    }
-
-    private struct StyleBody: View {
-        let configuration: ButtonStyleConfiguration
-        let wide: Bool
-        @Environment(\.isFocused) private var isFocused
-
-        var body: some View {
-            configuration.label
-                .foregroundStyle(isFocused ? Color.black : Color.white.opacity(0.88))
-                .padding(.horizontal, wide ? 18 : 0)
-                .frame(minWidth: 48)
-                .frame(height: 66)
-                .background {
-                    RoundedRectangle(cornerRadius: 14, style: .continuous)
-                        .fill(isFocused ? Color.white : Color.white.opacity(wide ? 0.1 : 0))
-                }
-                .scaleEffect(configuration.isPressed ? 0.92 : (isFocused ? 1.18 : 1))
-                .shadow(color: .black.opacity(isFocused ? 0.35 : 0), radius: 12, y: 6)
-                .animation(.spring(duration: 0.2), value: isFocused)
-                .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        HStack(spacing: 14) {
+            configuration.icon.foregroundStyle(Brand.goldLight)
+            configuration.title
         }
     }
 }

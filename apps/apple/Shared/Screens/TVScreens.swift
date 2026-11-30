@@ -1,9 +1,9 @@
 #if os(tvOS)
 import SwiftUI
 
-// Apple TV (eget TV-design i Skjold-merkevaren): sammenleggbar glassmeny til venstre (TVNavigation.swift), hjem og
+// Apple TV (eget TV-design i Skjold-merkevaren): sidemeny til venstre (TVNavigation.swift), hjem og
 // bibliotek med helskjerms bakgrunn som følger kortet i fokus (TVHome.swift), seriesider med episoderad og runde
-// handlingsknapper (TVDetail.swift), søk med tastaturrad (TVSearchView.swift). Her ligger de felles byggeklossene.
+// handlingsknapper (TVDetail.swift), søk med systemets tastatur og tale (TVSearchView.swift). Her ligger de felles byggeklossene.
 
 enum TVChrome {
     /// Space above the first element under the top safe area (there is no top bar any more).
