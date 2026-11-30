@@ -644,6 +644,13 @@ aside.info .path { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; co
 .ipl .track b { position: absolute; top: 50%; width: 22px; height: 22px; border-radius: 50%; background: #fff; transform: translate(-50%, -50%); box-shadow: 0 2px 6px rgba(0,0,0,.4); }
 .ipl .chev { text-align: center; color: rgba(255,255,255,.7); }
 .ipl .chev svg.i { width: 1.2em; height: 1.2em; }
+.ipl .dtz { position: absolute; top: 18%; bottom: 26%; width: 35%; z-index: 1; cursor: pointer; }
+.ipl .dtz.l { left: 0; } .ipl .dtz.r { right: 0; }
+.ipl .dtfb { position: absolute; top: 0; bottom: 0; width: 38%; z-index: 2; pointer-events: none; display: grid; place-items: center; background: rgba(255,255,255,.12); animation: dtfb .7s ease-out forwards; }
+.ipl .dtfb.l { left: 0; border-radius: 0 50% 50% 0 / 0 50% 50% 0; } .ipl .dtfb.r { right: 0; border-radius: 50% 0 0 50% / 50% 0 0 50%; }
+.ipl .dtfb div { display: grid; justify-items: center; gap: .3em; font-weight: 700; } .ipl .dtfb svg.i { width: 1.8em; height: 1.8em; }
+@keyframes dtfb { 0% { opacity: 0; } 15% { opacity: 1; } 70% { opacity: 1; } 100% { opacity: 0; } }
+.erate { color: #F0C46A; font-weight: 600; }
 .app .ipill { position: absolute; z-index: 5; background: #fff; color: #111 !important; border-radius: 999px; padding: .75em 1.4em; font-weight: 600; font-size: 1.1em; box-shadow: 0 10px 30px rgba(0,0,0,.4); animation: pop .25s ease; }
 </style>
 
@@ -739,11 +746,11 @@ const M = [
 const S = { id: 's1', t: 'Vinterhavn', y: 2022, g: ['Krim', 'Drama'], r: 8.4, h: 215, age: '15', badges: ['4K', 'HDR'], seasons: 2,
   ov: 'I en liten havneby i Finnmark forsvinner en tråler sporløst. Lensmann Ingrid Hætta må grave i byens hemmeligheter mens isen legger seg over havna.',
   eps: [
-    { n: 1, t: 'Isen legger seg', min: 52, p: 1, ov: 'Tråleren «Nordstjerna» kommer ikke tilbake til havna, og Ingrid får saken på sin første dag.' },
-    { n: 2, t: 'Fyrvokteren', min: 49, p: 1, ov: 'En gammel fyrvokter påstår han så lys på havet natten tråleren forsvant.' },
-    { n: 3, t: 'Under overflaten', min: 51, p: .42, ov: 'Dykkerne finner noe på havbunnen som ikke stemmer med mannskapslisten.' },
-    { n: 4, t: 'Kald front', min: 54, p: 0, ov: 'Stormen isolerer byen, og noen prøver å få bevisene til å forsvinne.' },
-    { n: 5, t: 'Polarnatt', min: 50, p: 0, ov: 'Ingrid må velge mellom sannheten og familien.' },
+    { n: 1, r: '8,2', t: 'Isen legger seg', min: 52, p: 1, ov: 'Tråleren «Nordstjerna» kommer ikke tilbake til havna, og Ingrid får saken på sin første dag.' },
+    { n: 2, r: '7,9', t: 'Fyrvokteren', min: 49, p: 1, ov: 'En gammel fyrvokter påstår han så lys på havet natten tråleren forsvant.' },
+    { n: 3, r: '8,6', t: 'Under overflaten', min: 51, p: .42, ov: 'Dykkerne finner noe på havbunnen som ikke stemmer med mannskapslisten.' },
+    { n: 4, r: '8,4', t: 'Kald front', min: 54, p: 0, ov: 'Stormen isolerer byen, og noen prøver å få bevisene til å forsvinne.' },
+    { n: 5, r: '9,1', t: 'Polarnatt', min: 50, p: 0, ov: 'Ingrid må velge mellom sannheten og familien.' },
   ] };
 const S2 = { id: 's2', t: 'Fjordens hemmelighet', y: 2020, g: ['Mysterie'], r: 7.7, h: 175, age: '12', badges: ['1080p'], seasons: 3, ov: '', eps: [] };
 const S3 = { id: 's3', t: 'Grenseland', y: 2024, g: ['Drama'], r: 7.3, h: 40, age: '15', badges: ['4K'], seasons: 1, ov: '', eps: [] };
@@ -768,7 +775,7 @@ const DEVICES = {
   iphone: { label: 'iPhone', icon: 'phone', frame: 'phone ios', w: 393, h: 852, nav: 'bottom', fs: 14, gut: 16, os: 'ios',
     tech: ['SwiftUI', 'AVKit', 'iOS 17+', 'Liquid Glass (iOS 26)'], path: 'apps/apple/', title: 'iPhone',
     status: 'Bygges i GitHub Actions med Xcode 26 (iOS, tvOS og macOS). Nytt iPhone-oppsett: Plex-struktur med Silo-stil.',
-    points: ['Plex-struktur, Silo-stil: Hjem / Biblioteker / For deg / Kalender i en flytende glass-fanelinje', 'Store avrundede plakater med kvalitetspiller (4K, 1080P, HDR, ATMOS, EAC3)', '«Fortsett å se» som brede kort med glassknapp for avspilling', 'Glasskapsel over fanelinjen: Anbefalt / Bla gjennom / Kategorier, og bytte mellom Filmer og Serier', 'Kalender med ukestripe, antall episoder per dag og «Følger / Alle»', 'Skjold-merket, Sora-skrift og Skjold-gull', 'AirPlay og Chromecast: kø for hele serien, mini-kontroll over fanelinjen, undertekster på TV-en', 'Spiller med bilde-i-bilde og forhåndsbilder på tidslinjen'] },
+    points: ['Plex-struktur, Silo-stil: Hjem / Biblioteker / For deg / Kalender i en flytende glass-fanelinje', 'Dobbelttrykk på venstre/høyre side av spilleren spoler 15 s (flere trykk legger sammen)', 'Rating, rolleliste og info på filmer, serier og episoder', 'Store avrundede plakater med kvalitetspiller (4K, 1080P, HDR, ATMOS, EAC3)', '«Fortsett å se» som brede kort med glassknapp for avspilling', 'Glasskapsel over fanelinjen: Anbefalt / Bla gjennom / Kategorier, og bytte mellom Filmer og Serier', 'Kalender med ukestripe, antall episoder per dag og «Følger / Alle»', 'Skjold-merket, Sora-skrift og Skjold-gull', 'AirPlay og Chromecast: kø for hele serien, mini-kontroll over fanelinjen, undertekster på TV-en', 'Spiller med bilde-i-bilde og forhåndsbilder på tidslinjen'] },
   ipad: { label: 'iPad', icon: 'tablet', frame: 'tablet', w: 1180, h: 820, nav: 'sidebar', fs: 14.5, gut: 28, os: 'ios',
     tech: ['SwiftUI', 'sidebarAdaptable', 'AVKit', 'Liquid Glass (iPadOS 26)'], path: 'apps/apple/', title: 'iPad',
     status: 'Samme kode som iPhone. Ikke kompilert ennå.',
@@ -1085,7 +1092,7 @@ function detail(d) {
   const castW = d.tv ? 150 : compact ? 78 : 96;
   const cast = shelf('Skuespillere', CAST.map(([role, name], i) => `<button class="card cast" data-f style="width:${castW}px;text-align:center"><div class="art" style="aspect-ratio:1;background:hsl(${30 + i * 50},35%,30%);font-size:${castW / 3.2}px">${name.split(' ').map((x) => x[0]).join('')}</div><div class="cap">${name}<small>${role}</small></div></button>`).join(''), d);
   const epCols = compact ? `${Math.round(tw * .62)}px 1fr` : `${d.tv ? 380 : 260}px 1fr`;
-  const eps = it.eps.map((e) => `<button class="ep" data-f data-play="s1" style="grid-template-columns:${epCols}"><div class="art">${art({ ...it, h: it.h + e.n * 14 }, 'thumb')}${e.p > 0 && e.p < 1 ? `<div class="prog"><i style="width:${e.p * 100}%"></i></div>` : ''}${e.p === 1 ? `<span class="played">${ic('check')}</span>` : ''}</div><div><h4>${e.n}. ${e.t}</h4><div class="muted" style="font-size:.8em;margin-bottom:.35em">${e.min} min${e.n === 1 ? ' · Intro 0:09–0:34' : ''}</div><p>${e.ov}</p></div></button>`).join('');
+  const eps = it.eps.map((e) => `<button class="ep" data-f data-play="s1" style="grid-template-columns:${epCols}"><div class="art">${art({ ...it, h: it.h + e.n * 14 }, 'thumb')}${e.p > 0 && e.p < 1 ? `<div class="prog"><i style="width:${e.p * 100}%"></i></div>` : ''}${e.p === 1 ? `<span class="played">${ic('check')}</span>` : ''}</div><div><h4>${e.n}. ${e.t}</h4><div class="muted" style="font-size:.8em;margin-bottom:.35em">${e.min} min${e.r ? ` · <span class="erate">★ ${e.r}</span>` : ''}${e.n === 1 ? ' · Intro 0:09–0:34' : ''}</div><p>${e.ov}</p></div></button>`).join('');
   const body = gut(d, `<div style="display:grid;gap:${d.tv ? 40 : 26}px"><div style="display:grid;gap:14px"><div class="seasons"><button class="on" data-f>Sesong 1</button><button data-f>Sesong 2</button></div>${eps}</div>${cast}${shelf('Mer som dette', [S2, M[1], S3, M[6], M[4]].map((x) => card(x, d, 'poster', sizes(d).pw)).join(''), d)}</div>`);
   return wrap(d, head + body + menu, { flush: true });
 }
@@ -1278,7 +1285,7 @@ function iosDetail(d) {
   const menu = st.menu ? `<div class="menu glass" style="left:${compact ? 140 : 520}px;top:${top + (compact ? 330 : 300)}px">
       <button data-act="identify">${ic('wand')} Fiks treff</button><button data-act="noop">${ic('edit')} Rediger metadata</button><button data-act="noop">${ic('refresh')} Oppdater metadata</button><hr><button data-act="noop">${ic('clock')} Rediger intro og rulletekst</button></div>` : '';
   const lab = (icon, text, act = '') => `<button class="ilab" ${act}><span class="c">${ic(icon)}</span>${text}</button>`;
-  const eps = it.eps.map((e) => `<button class="iep" data-play="s1" style="grid-template-columns:${compact ? '9.5em' : '13em'} 1fr"><div class="art">${art({ ...it, h: it.h + e.n * 14 }, 'thumb')}<span class="etab">E${e.n}</span>${e.p > 0 && e.p < 1 ? `<div class="prog"><i style="width:${e.p * 100}%"></i></div>` : ''}${e.p === 1 ? `<span class="played">${ic('check')}</span>` : ''}</div><div><h4>${e.t}</h4><div class="dt">${12 + e.n * 7}. jan. 2022 · ${e.min}m</div><p>${e.ov}</p></div></button>`).join('');
+  const eps = it.eps.map((e) => `<button class="iep" data-play="s1" style="grid-template-columns:${compact ? '9.5em' : '13em'} 1fr"><div class="art">${art({ ...it, h: it.h + e.n * 14 }, 'thumb')}<span class="etab">E${e.n}</span>${e.p > 0 && e.p < 1 ? `<div class="prog"><i style="width:${e.p * 100}%"></i></div>` : ''}${e.p === 1 ? `<span class="played">${ic('check')}</span>` : ''}</div><div><h4>${e.t}</h4><div class="dt">${12 + e.n * 7}. jan. 2022 · ${e.min}m${e.r ? ` · <span class="erate">★ ${e.r}</span>` : ''}</div><p>${e.ov}</p></div></button>`).join('');
   const castSize = compact ? 92 : 150;
   const cast = `<section class="shelf"><h3 style="font-size:1.45em">Rolleliste og stab ›</h3><div class="row">${CAST.map(([role, name], i) => `<button class="card cast" style="width:${castSize}px;text-align:center"><div class="art" style="aspect-ratio:1;background:hsl(${30 + i * 50},35%,30%);font-size:${castSize / 3.2}px">${name.split(' ').map((x) => x[0]).join('')}</div><div class="cap">${name}<small>${role}</small></div></button>`).join('')}</div></section>`;
   const pad = compact ? 22 : 56;
@@ -1320,9 +1327,11 @@ function iosPlayer(d) {
       ${showSub ? `<div class="subline" style="bottom:8%;font-size:${compact ? 15 : 24}px">${SUBS[subLang][lineI]}</div>` : ''}</div>
     <div class="top" style="padding:${compact ? 60 : 30}px ${pad}px 0"><div><b>${S.eps[2].t}</b><small>S1 • E3 • Vinterhavn • 51 minutter</small></div>
       <div class="icons">${ic('airplay')}${ic('pip')}<button data-act="closePlayer" aria-label="Lukk">${ic('x')}</button></div></div>
-    <div class="mid"><button class="rb" data-act="r10" style="width:${compact ? 50 : 62}px;height:${compact ? 50 : 62}px" aria-label="Til start">${ic('prev')}</button>
+    <div class="mid" style="${st.dtFb ? 'opacity:0;pointer-events:none' : ''}"><button class="rb" data-act="r10" style="width:${compact ? 50 : 62}px;height:${compact ? 50 : 62}px" aria-label="Til start">${ic('prev')}</button>
       <button class="rb" data-act="toggle" style="width:${compact ? 66 : 80}px;height:${compact ? 66 : 80}px;font-size:1.5em" aria-label="Spill/pause">${ic(st.playing ? 'pause' : 'play')}</button>
       <button class="rb" data-act="nextEp" style="width:${compact ? 50 : 62}px;height:${compact ? 50 : 62}px" aria-label="Neste episode">${ic('next')}</button></div>
+    <div class="dtz l" data-dt="-1" title="Dobbelttrykk: −15 s"></div><div class="dtz r" data-dt="1" title="Dobbelttrykk: +15 s"></div>
+    ${st.dtFb ? `<div class="dtfb ${st.dtFb.dir < 0 ? 'l' : 'r'}"><div>${ic(st.dtFb.dir < 0 ? 'prev' : 'next')}<b>${st.dtFb.dir < 0 ? '−' : '+'}${st.dtFb.n * 15} s</b></div></div>` : ''}
     ${pill}${panel}
     <div class="bot" style="padding:0 ${pad}px ${compact ? 36 : 22}px">
       <div class="tools"><button data-act="panel" aria-label="Undertekster">${ic('cc')}</button><button data-act="panel" aria-label="Innstillinger">${ic('gear')}</button></div>
@@ -1550,6 +1559,20 @@ function go(screen) {
   if (screen === 'player' && DEVICES[st.dev].tv) focusIdx = 1;
   render();
 }
+let dtTimer = null;
+let lastTap = { dir: 0, at: 0 };
+scaler.addEventListener('pointerdown', (e) => {
+  const z = e.target.closest('[data-dt]'); if (!z) return;
+  const dir = +z.dataset.dt, now = Date.now();
+  // as in the app: two taps on the same side within 300 ms, further taps within 0.8 s add 15 s each
+  const streak = st.dtFb && st.dtFb.dir === dir;
+  if (!streak && !(lastTap.dir === dir && now - lastTap.at < 300)) { lastTap = { dir, at: now }; return; }
+  lastTap = { dir: 0, at: 0 };
+  const n = st.dtFb && st.dtFb.dir === dir ? st.dtFb.n + 1 : 1;
+  st.t = Math.max(0, Math.min(st.dur - 1, st.t + dir * 15)); st.countdown = 10;
+  st.dtFb = { dir, n }; render();
+  clearTimeout(dtTimer); dtTimer = setTimeout(() => { st.dtFb = null; render(); }, 800);
+});
 scaler.addEventListener('click', (e) => {
   const el = e.target.closest('button,[data-seek],[data-f]');
   if (!el) { if (st.menu) { st.menu = false; render(); } return; }
