@@ -73,50 +73,11 @@ struct CurrentProfileAvatar: View {
     var size: CGFloat = 40
 
     var body: some View {
-        SkjoldRing(on: model.user?.showsSkjoldRing ?? false, size: size) { inner in
-            if let profile = model.activeProfile {
-                ProfileAvatarView(profile: profile, size: inner)
-            } else {
-                ProfileAvatarView(name: model.user?.displayName ?? "S", avatarUrl: model.user?.avatarUrl,
-                                  avatar: model.user?.avatar, size: inner)
-            }
-        }
-    }
-}
-
-/// The Skjold ring around a profile picture: five arcs in the colours of the Skjold family with small gaps, the first
-/// centred at the top – the same ring as on the web (web/src/components/SkjoldRing.tsx) and in the Skjold app.
-struct SkjoldRing<Content: View>: View {
-    let on: Bool
-    let size: CGFloat
-    @ViewBuilder let content: (CGFloat) -> Content
-
-    static var colors: [Color] {
-        [Color(red: 0.941, green: 0.769, blue: 0.416), Color(red: 0.878, green: 0.439, blue: 0.353), Color(red: 0.690, green: 0.290, blue: 0.604),
-         Color(red: 0.478, green: 0.549, blue: 1.0), Color(red: 0.373, green: 0.702, blue: 0.631)]
-    }
-
-    var body: some View {
-        if on {
-            let thick = max(2, (size / 18).rounded())
-            let gap = max(1.5, (size / 28).rounded())
-            ZStack {
-                ZStack {
-                    ForEach(0..<5, id: \.self) { i in
-                        Circle()
-                            .trim(from: (Double(i) * 72 + 3.5) / 360, to: (Double(i + 1) * 72 - 3.5) / 360)
-                            .stroke(Self.colors[i], style: StrokeStyle(lineWidth: thick, lineCap: .butt))
-                    }
-                }
-                .rotationEffect(.degrees(-90 - 36))
-                .padding(thick / 2)
-                content(size - 2 * (thick + gap))
-            }
-            .frame(width: size, height: size)
-            .accessibilityElement(children: .combine)
-            .accessibilityHint("Logget inn med Skjold")
+        if let profile = model.activeProfile {
+            ProfileAvatarView(profile: profile, size: size)
         } else {
-            content(size)
+            ProfileAvatarView(name: model.user?.displayName ?? "S", avatarUrl: model.user?.avatarUrl,
+                              avatar: model.user?.avatar, size: size)
         }
     }
 }

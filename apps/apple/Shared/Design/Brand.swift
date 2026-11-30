@@ -19,6 +19,14 @@ extension Font {
 
     /// Sora with Dynamic Type scaling; falls back to the system font if the font file is missing.
     static func sora(_ size: CGFloat, _ weight: SoraWeight = .regular, relativeTo style: Font.TextStyle = .body) -> Font {
+        #if os(macOS)
+        // Mac (like the web, owner's choice 30.11.2026): the system font (SF Pro) for all text; Sora only in the logo
+        switch weight {
+        case .light: return .system(size: size, weight: .light)
+        case .regular: return .system(size: size, weight: .regular)
+        case .semibold: return .system(size: size, weight: .bold)
+        }
+        #else
         let name: String
         switch weight {
         case .light: name = "Sora-Light"
@@ -26,6 +34,7 @@ extension Font {
         case .semibold: name = "Sora-SemiBold"
         }
         return .custom(name, size: size, relativeTo: style)
+        #endif
     }
 
     /// IBM Plex Mono for small labels and numbers.

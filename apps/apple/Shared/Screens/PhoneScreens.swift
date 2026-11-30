@@ -437,6 +437,7 @@ enum PhoneSheet: String, Identifiable {
 
 /// Title (or the Skjold wordmark) on the left; search, AirPlay and the profile avatar on the right.
 struct PhoneHeader<Leading: View>: View {
+    @Environment(AppModel.self) private var model
     @Binding var sheet: PhoneSheet?
     let leading: Leading
 
@@ -449,26 +450,10 @@ struct PhoneHeader<Leading: View>: View {
         HStack(alignment: .center, spacing: 10) {
             leading
             Spacer(minLength: 8)
-            PhoneHeaderActions(sheet: $sheet)
-        }
-        .foregroundStyle(.primary)
-        .padding(.horizontal, PhoneMetrics.gutter)
-        .padding(.top, PhoneMetrics.regular ? 14 : 6)
-    }
-}
-
-/// Search, AirPlay, Cast, (iPad: Favoritter) and the profile picture with the Skjold ring. Used in the header on
-/// iPhone and in the navigation bar on iPad, where it shares the row with the floating tab bar.
-struct PhoneHeaderActions: View {
-    @Environment(AppModel.self) private var model
-    @Binding var sheet: PhoneSheet?
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 10) {
             Button { sheet = .search } label: {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: PhoneMetrics.regular ? 21 : 21, weight: .semibold))
-                    .frame(width: PhoneMetrics.regular ? 40 : 36, height: 36)
+                    .font(.system(size: PhoneMetrics.regular ? 25 : 21, weight: .semibold))
+                    .frame(width: PhoneMetrics.regular ? 46 : 36, height: 36)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -488,8 +473,8 @@ struct PhoneHeaderActions: View {
                     model.selectedTab = .discover
                 } label: {
                     Image(systemName: "bookmark.fill")
-                        .font(.system(size: 20, weight: .semibold))
-                        .frame(width: 40, height: 36)
+                        .font(.system(size: 23, weight: .semibold))
+                        .frame(width: 46, height: 36)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -498,6 +483,8 @@ struct PhoneHeaderActions: View {
             avatar
         }
         .foregroundStyle(.primary)
+        .padding(.horizontal, PhoneMetrics.gutter)
+        .padding(.top, PhoneMetrics.regular ? 14 : 6)
     }
 
     private var avatar: some View {
@@ -511,7 +498,8 @@ struct PhoneHeaderActions: View {
             Button { sheet = .downloads } label: { Label("Nedlastinger", systemImage: "arrow.down.circle") }
             Button { sheet = .settings } label: { Label("Innstillinger", systemImage: "gearshape") }
         } label: {
-            CurrentProfileAvatar(size: PhoneMetrics.regular ? 44 : 40)
+            CurrentProfileAvatar(size: PhoneMetrics.regular ? 50 : 40)
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.08), lineWidth: 1))
                 .overlay(alignment: .topTrailing) {
                     if !model.network.isConnected {
                         Circle().fill(Theme.accent).frame(width: 9, height: 9)
@@ -568,11 +556,11 @@ private struct PhoneSheetHost: ViewModifier {
 
 extension View {
     /// Black Skjold background, no navigation bar (the header is part of the content), sheets for the header buttons.
-    fileprivate func phoneRoot(sheet: Binding<PhoneSheet?>, showsNavigationBar: Bool = false) -> some View {
+    fileprivate func phoneRoot(sheet: Binding<PhoneSheet?>) -> some View {
         self
             .background(Theme.background.ignoresSafeArea())
             #if os(iOS)
-            .toolbar(showsNavigationBar ? .visible : .hidden, for: .navigationBar)
+            .toolbar(.hidden, for: .navigationBar)
             #endif
             .modifier(PhoneSheetHost(sheet: sheet))
     }
@@ -589,10 +577,9 @@ struct PhoneHomeView: View {
     var body: some View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 30) {
-                if !PhoneMetrics.regular {
-                    PhoneHeader(sheet: $sheet) {
-                        BrandWordmark(height: 20, showsProduct: false)
-                    }
+                PhoneHeader(sheet: $sheet) {
+                    // «SKJOLD» only – with «MEDIA» the header (search, AirPlay, Cast, avatar) no longer fits on an iPhone
+                    BrandWordmark(height: PhoneMetrics.regular ? 30 : 20, showsProduct: false)
                 }
                 if let home {
                     sections(home)
@@ -604,20 +591,7 @@ struct PhoneHomeView: View {
             }
             .padding(.bottom, 24)
         }
-        .phoneRoot(sheet: $sheet, showsNavigationBar: PhoneMetrics.regular)
-        #if os(iOS)
-        .toolbar {
-            if PhoneMetrics.regular {
-                // iPadOS 26: these share one row with the floating tab bar – logo left, actions right
-                ToolbarItem(placement: .topBarLeading) {
-                    BrandWordmark(height: 24, showsProduct: false)
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    PhoneHeaderActions(sheet: $sheet)
-                }
-            }
-        }
-        #endif
+        .phoneRoot(sheet: $sheet)
         .task(id: model.libraryVersion) { await load() }
         .skjoldRefreshable { await load() }
     }

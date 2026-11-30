@@ -58,13 +58,6 @@ struct User: Codable, Hashable, Sendable {
     var avatarUrl: String?
     var avatar: ProfileAvatar?
     var isKid: Bool
-    /// This session came from «Logg inn med Skjold» / Skjold Cloud (only on /api/me and login responses).
-    var skjoldSession: Bool
-    /// «skjold» = the account was created from a Skjold account (Skjold Cloud).
-    var source: String?
-
-    /// The Skjold ring around the profile picture: Skjold session or an account from Skjold Cloud.
-    var showsSkjoldRing: Bool { skjoldSession || source == "skjold" }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -76,8 +69,6 @@ struct User: Codable, Hashable, Sendable {
         avatarUrl = c.optional(.avatarUrl)
         avatar = c.optional(.avatar)
         isKid = c.value(.isKid, false)
-        skjoldSession = c.value(.skjoldSession, false)
-        source = c.optional(.source)
     }
 
     /// Name shown in the profile menu / picker.
