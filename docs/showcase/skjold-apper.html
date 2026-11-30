@@ -764,7 +764,7 @@ const DEVICES = {
   web: { label: 'Web', icon: 'globe', frame: 'window web', w: 1280, h: 800, nav: 'webshell', fs: 15, gut: 40, os: 'web',
     tech: ['React 18', 'Vite', 'hls.js', 'TypeScript'], path: 'web/', title: 'Webapp',
     status: 'Bygget og testet i nettleser mot serveren. Admin, Skjold Cloud og casting er nye.',
-    points: ['Plex Web-oppsett i Skjold-merkevare: toppfelt med bredt søk, enkelt sidepanel, rader med piler', 'Fortsett å se som plakater med gull fremdriftslinje, hjørnemerker og hover-verktøy', 'Detaljsider med artwork-farget bakgrunn, «Fortsett», «Gi vurdering» og «Fortsett avspilling»-dialog', 'Admin i Silo-oppsett: dashbord, aktivitet, logger, biblioteker, historikk, plugins og leverandører – med Plex sine innstillinger', '«Sett opp med Skjold»: QR/kode → Skjold Cloud fyller inn innlogging, fjerntilgang og brukere', 'Chromecast fra Chrome/Edge og AirPlay fra Safari'] },
+    points: ['Plex Web-oppsett i Skjold-merkevare: toppfelt med bredt søk, enkelt sidepanel, rader med piler', 'Fortsett å se som plakater med gull fremdriftslinje, hjørnemerker og hover-verktøy', 'Detaljsider med artwork-farget bakgrunn, «Fortsett», «Gi vurdering» og «Fortsett avspilling»-dialog', 'Innstillinger samlet i Plex-stil: Konto · Skjold Web · Server · Status – samme oppsett på hver side, lagre-linje bare ved endringer', '«Sett opp med Skjold»: QR/kode → Skjold Cloud fyller inn innlogging, fjerntilgang og brukere', 'Chromecast fra Chrome/Edge og AirPlay fra Safari'] },
   iphone: { label: 'iPhone', icon: 'phone', frame: 'phone ios', w: 393, h: 852, nav: 'bottom', fs: 14, gut: 16, os: 'ios',
     tech: ['SwiftUI', 'AVKit', 'iOS 17+', 'Liquid Glass (iOS 26)'], path: 'apps/apple/', title: 'iPhone',
     status: 'Bygges i GitHub Actions med Xcode 26 (iOS, tvOS og macOS). Nytt iPhone-oppsett: Plex-struktur med Silo-stil.',
@@ -1365,19 +1365,22 @@ function profilesScreen(d) {
 }
 
 function adminScreen(d) {
-  const nav = [['OVERVÅK', [['Dashbord', 'grid', 1], ['Aktivitet', 'activity'], ['Logger', 'edit', 0, 1]]],
-    ['ADMINISTRER', [['Biblioteker', 'film', 0, 1], ['Brukere', 'user', 0, 1], ['Avspilling', 'play', 0, 1], ['Nedlastinger', 'down', 0, 1]]],
-    ['KONFIGURER', [['Server', 'gear', 0, 1], ['Innlogging og sikkerhet', 'lock', 0, 1], ['Integrasjoner', 'wand', 0, 1]]]];
-  const side = `<div class="as"><div class="lg2">${brandMark(20)}<b>SKJOLD</b></div><div class="srch">${ic('search')} Søk <kbd>⌘ K</kbd></div>
-    ${nav.map(([lab, items]) => `<div class="lab">${lab}</div>${items.map(([l, i, on, cv]) => `<button class="${on ? 'on' : ''}">${ic(i)}${l}${cv ? `<span class="cv">${ic('back', 'style="transform:scaleX(-1)"')}</span>` : ''}</button>`).join('')}`).join('')}
-    <div class="build">BUILD<b>0.4.0 · 2afc5c2</b></div><button data-go="home" style="margin-top:6px">${ic('back')} Tilbake til appen</button></div>`;
+  // 0.6: one Plex-style settings area – plain text groups, active item gold with a thin bar
+  const grp = (title, items, on) => `<div class="lab">${title}</div>${items.map((l) => `<button class="${l === on ? 'on' : ''}" style="${l === on ? 'color:var(--a-accent);background:none;box-shadow:inset 2px 0 0 var(--a-accent)' : ''}">${l}</button>`).join('')}`;
+  const side = `<div class="as"><div class="srch">${ic('search')} Søk i innstillinger</div>
+    <div style="display:flex;align-items:center;gap:8px;padding:6px 10px 2px"><span class="avatar" style="width:26px;height:26px;font-size:12px">S</span><b>sebastian</b></div>
+    ${grp('', ['Konto', 'Innlogging og sikkerhet', 'Enheter', 'Profiler'])}
+    ${grp('SKJOLD WEB', ['Generelt', 'Avspilling', 'Undertekster'])}
+    ${grp('● HJEMME ▾', ['Generelt ', 'Biblioteker', 'Fjerntilgang', 'Brukere og deling', 'Transkoding', 'Nedlastere', 'Metadata og plugins', 'Planlagte oppgaver', 'Avansert'])}
+    ${grp('STATUS', ['Dashbord', 'Aktivitet', 'Historikk', 'Forespørsler', 'Logger og varsler'], 'Dashbord')}
+    <button data-go="home" style="margin-top:auto">${ic('back')} Tilbake</button></div>`;
   const stat = (l, v, sub) => `<div class="st"><small>${l}</small><b>${v}</b><span>${sub}</span></div>`;
   const pts = [2, 3, 2, 5, 8, 6, 4, 3, 2, 1, 1, 2, 4, 7, 9, 6, 5, 7, 8, 6, 4, 3, 2, 2];
   const line = (arr, col) => `<svg viewBox="0 0 240 60" preserveAspectRatio="none"><polyline fill="none" stroke="${col}" stroke-width="1.6" points="${arr.map((v, i) => `${i * 240 / (arr.length - 1)},${58 - v * 5.5}`).join(' ')}"/></svg>`;
   const main = `<div class="am"><div class="ah"><div><h1>Dashbord</h1><p>Strømmer, bibliotek og serverstatus samlet.</p></div><div class="bt"><small class="muted">Oppdatert for under ett minutt siden</small><button class="ob2">${ic('refresh')} Oppdater</button><button class="ob2 pri">Skann alle biblioteker</button></div></div>
     <div class="att"><h4>${ic('alert')} Trenger oppmerksomhet</h4><div class="it"><div><b>Skjold Cloud · Ikke koblet</b><small>Fjerntilgang og «Logg inn med Skjold» er av</small></div><a data-go="cloud">Koble til →</a></div></div>
     <div class="stc">${stat('Aktive strømmer', '1', '1 transkoding (VAAPI)')}${stat('Utgående nå', '8,4 Mbps', 'HLS + direkte')}${stat('Profiler · 24 t', '3', 'har sett noe')}${stat('Filmer', '412', '431 filer')}${stat('Serier', '86', '3 904 episoder')}${stat('Lagring', '6,7 TB', '4 335 filer')}</div>
-    <div class="sys"><div>Versjon<b>0.4.0</b></div><div>Oppetid<b>2 t 18 m</b></div><div>Database<b class="ok">OK · 0,4 ms</b></div><div>Motor<b class="ok">Jellyfin OK</b></div><div>Maskinvare<b>VAAPI · AMD</b></div><div>Feil · 24 t<b>0</b></div></div>
+    <div class="sys"><div>Versjon<b>0.6.0</b></div><div>Oppetid<b>2 t 18 m</b></div><div>Database<b class="ok">OK · 0,4 ms</b></div><div>Motor<b class="ok">Jellyfin OK</b></div><div>Maskinvare<b>VAAPI · AMD</b></div><div>Feil · 24 t<b>0</b></div></div>
     <div><h3 style="margin:0 0 10px">Spilles nå</h3><div class="np"><div class="th">${art(S, 'thumb')}</div><div style="flex:1"><b>Vinterhavn</b><div class="muted" style="font-size:.85em">S1 · E3 · Under overflaten — sebastian · iPhone</div><div style="height:4px;border-radius:2px;background:rgba(255,255,255,.15);margin-top:8px"><i style="display:block;width:42%;height:100%;border-radius:2px;background:var(--a-accent)"></i></div></div><span class="pl">TRANSKODING · 1080P → 720P</span><button class="ob2">Stopp</button></div></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:14px"><div class="ch"><b>Avspillingsaktivitet · 24 t</b>${line(pts, '#D9A441')}</div><div class="ch"><b>Utgående trafikk · 24 t</b>${line(pts.map((v, i) => (v * 0.7 + (i % 3))), '#8b8b86')}</div></div></div>`;
   return `<div class="adm">${side}${main}</div>`;
@@ -1475,7 +1478,7 @@ function renderChrome() {
   const d = DEVICES[st.dev];
   document.getElementById('devices').innerHTML = Object.entries(DEVICES).map(([k, v]) => `<button aria-pressed="${k === st.dev}" data-dev="${k}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[v.icon]}</svg>${v.label}</button>`).join('');
   const list = isPh(d) ? [...PH_SCREENS.slice(0, 6), ['profiles', 'Profiler'], ...PH_SCREENS.slice(6)]
-    : d.os === 'web' ? [...SCREENS.slice(0, 3), ['webcal', 'Kalender'], ['request', 'Søk og last ned'], ['profiles', 'Profiler'], ['cloud', 'Skjold Cloud'], ['admin', 'Admin'], ...SCREENS.slice(3)]
+    : d.os === 'web' ? [...SCREENS.slice(0, 3), ['webcal', 'Kalender'], ['request', 'Søk og last ned'], ['profiles', 'Profiler'], ['cloud', 'Skjold Cloud'], ['admin', 'Innstillinger'], ...SCREENS.slice(3)]
     : d.os === 'tvos' ? [...SCREENS.slice(0, 3), ['profiles', 'Hvem ser på?'], ...SCREENS.slice(3)] : SCREENS;
   const cur = isPh(d) ? (st.screen === 'movies' || st.screen === 'shows' ? 'libraries' : st.screen) : st.screen === 'movies' || st.screen === 'shows' ? 'home' : st.screen;
   document.getElementById('screens').innerHTML = list.map(([k, l]) => `<button aria-pressed="${k === cur}" data-go="${k}">${l}</button>`).join('');
