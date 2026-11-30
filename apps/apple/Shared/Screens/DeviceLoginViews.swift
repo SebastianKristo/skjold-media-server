@@ -53,132 +53,27 @@ struct QRCodeCard: View {
 
 // MARK: - Code sign-in (new device)
 
-/// Bottom part of the sign-in screen in code mode: title, QR + large code, countdown, polling.
-/// Signs in through `AppModel.completeDeviceLogin` once another device approves.
-struct DeviceCodeLoginPanel: View {
-    @Environment(AppModel.self) private var model
-    /// Shown as a glass capsule «Logg inn med passord» when set.
-    var onUsePassword: (() -> Void)?
-
-    private enum Stage: Equatable {
+/// The code sign-in flow itself (start → show code/QR → poll → sign in), shared by the phone/Mac panel
+/// (`DeviceCodeLoginPanel`) and the Apple TV screen (`TVLoginView`). Signs in through
+/// `AppModel.completeDeviceLogin` once another device approves.
+@MainActor
+@Observable
+final class DeviceCodeLoginSession {
+    enum Stage: Equatable {
         case starting, waiting, approving, expired, denied
         case failed(String)
     }
 
-    @State private var stage: Stage = .starting
-    @State private var displayCode = ""
-    @State private var linkAddress: String?
-    @State private var qrImage: CGImage?
-    @State private var expiresAt = Date.distantFuture
-    @State private var attempt = 0
+    private(set) var stage: Stage = .starting
+    private(set) var displayCode = ""
+    /// "media.eksempel.no/link" – what the user types on the approving device.
+    private(set) var linkAddress: String?
+    /// What the QR code encodes: the server's `/link?code=…` page.
+    private(set) var qrPayload = ""
+    private(set) var qrImage: CGImage?
+    private(set) var expiresAt = Date.distantFuture
 
-    #if os(tvOS)
-    private let qrSize: CGFloat = 260
-    private let codeSize: CGFloat = 64
-    #elseif os(macOS)
-    private let qrSize: CGFloat = 160
-    private let codeSize: CGFloat = 40
-    #else
-    private let qrSize: CGFloat = 140
-    private let codeSize: CGFloat = 34
-    #endif
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            OnboardingTitle(title: "Logg inn\nmed kode", subtitle: subtitle)
-                .padding(.bottom, 6)
-
-            ViewThatFits(in: .horizontal) {
-                HStack(alignment: .center, spacing: 24) {
-                    QRCodeCard(image: qrImage, size: qrSize)
-                    codeColumn
-                }
-                VStack(alignment: .leading, spacing: 18) {
-                    QRCodeCard(image: qrImage, size: qrSize)
-                    codeColumn
-                }
-            }
-            .padding(.vertical, 4)
-
-            statusLine
-
-            if let message = errorText {
-                OnboardingErrorRow(message: message)
-            }
-
-            if needsNewCode {
-                OnboardingPrimaryButton(title: "Lag ny kode") { attempt += 1 }
-                    .padding(.top, 4)
-            }
-
-            if let onUsePassword {
-                OnboardingSecondaryButton(title: "Logg inn med passord", systemImage: "key", action: onUsePassword)
-            }
-        }
-        .animation(.spring(duration: 0.35), value: stage)
-        .task(id: attempt) { await run() }
-    }
-
-    // MARK: Pieces
-
-    private var subtitle: String {
-        let address = linkAddress ?? ((model.serverURL?.host() ?? "skjold-adressen") + "/link")
-        return "Åpne \(address) på en innlogget enhet, eller skann koden."
-    }
-
-    private var codeColumn: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text("Koden din")
-                .font(.callout.weight(.semibold))
-                .foregroundStyle(OnboardingPalette.tertiary)
-            Text(displayCode.isEmpty ? "–––-–––" : displayCode)
-                .font(.system(size: codeSize, weight: .heavy, design: .monospaced))
-                .tracking(2)
-                .foregroundStyle(stage == .expired || stage == .denied ? OnboardingPalette.tertiary : .white)
-                .lineLimit(1)
-                .minimumScaleFactor(0.6)
-                .redacted(reason: displayCode.isEmpty ? .placeholder : [])
-                .accessibilityLabel(displayCode.isEmpty ? "Henter kode" : "Kode \(displayCode.map { String($0) }.joined(separator: " "))")
-            if stage == .waiting {
-                TimelineView(.periodic(from: .now, by: 1)) { context in
-                    Text("Utløper om \(Self.countdown(expiresAt.timeIntervalSince(context.date)))")
-                        .font(.callout.monospacedDigit())
-                        .foregroundStyle(OnboardingPalette.secondary)
-                }
-            }
-        }
-        .fixedSize(horizontal: true, vertical: false)
-    }
-
-    @ViewBuilder
-    private var statusLine: some View {
-        switch stage {
-        case .starting:
-            statusRow(progress: true, text: "Henter kode …")
-        case .waiting:
-            statusRow(progress: true, text: "Venter på godkjenning …")
-        case .approving:
-            statusRow(progress: true, text: "Godkjent – logger inn …")
-        case .expired, .denied, .failed:
-            EmptyView()
-        }
-    }
-
-    private func statusRow(progress: Bool, text: String) -> some View {
-        HStack(spacing: 10) {
-            if progress {
-                ProgressView()
-                    .tint(.white)
-                    .smallControlSize()
-            }
-            Text(text)
-                .font(.body.weight(.medium))
-                .foregroundStyle(OnboardingPalette.secondary)
-        }
-        .padding(.horizontal, 6)
-    }
-
-    private var errorText: String? {
+    var errorText: String? {
         switch stage {
         case .expired: "Koden er utløpt. Lag en ny kode."
         case .denied: "Innloggingen ble avvist på den andre enheten."
@@ -187,29 +82,33 @@ struct DeviceCodeLoginPanel: View {
         }
     }
 
-    private var needsNewCode: Bool {
+    var needsNewCode: Bool {
         switch stage {
         case .expired, .denied, .failed: true
         default: false
         }
     }
 
+    /// The code shown is no longer usable (dim it).
+    var isInactive: Bool { stage == .expired || stage == .denied }
+
     static func countdown(_ seconds: TimeInterval) -> String {
         let total = max(0, Int(seconds.rounded(.down)))
         return String(format: "%d:%02d", total / 60, total % 60)
     }
 
-    // MARK: Flow
-
-    private func run() async {
+    /// Runs one code until it is approved, denied, expires or the task is cancelled.
+    func run(model: AppModel) async {
         stage = .starting
         displayCode = ""
         qrImage = nil
+        qrPayload = ""
         do {
             let started = try await model.api.deviceLoginStart(deviceName: AppModel.deviceName, deviceType: AppModel.deviceType)
             displayCode = started.displayCode
             linkAddress = started.linkAddress
-            qrImage = QRCodeRenderer.image(for: started.qrUrl.isEmpty ? started.code : started.qrUrl)
+            qrPayload = started.qrUrl.isEmpty ? started.code : started.qrUrl
+            qrImage = QRCodeRenderer.image(for: qrPayload)
             expiresAt = started.expiresAt ?? Date().addingTimeInterval(600)
             stage = .waiting
 
@@ -260,6 +159,121 @@ struct DeviceCodeLoginPanel: View {
         } catch {
             stage = .failed(error.localizedDescription)
         }
+    }
+}
+
+/// Bottom part of the sign-in screen in code mode (iPhone, iPad, Mac): title, QR + large code, countdown, polling.
+struct DeviceCodeLoginPanel: View {
+    @Environment(AppModel.self) private var model
+    /// Shown as a glass capsule «Logg inn med passord» when set.
+    var onUsePassword: (() -> Void)?
+
+    @State private var session = DeviceCodeLoginSession()
+    @State private var attempt = 0
+
+    #if os(tvOS)
+    private let qrSize: CGFloat = 260
+    private let codeSize: CGFloat = 64
+    #elseif os(macOS)
+    private let qrSize: CGFloat = 160
+    private let codeSize: CGFloat = 40
+    #else
+    private let qrSize: CGFloat = 140
+    private let codeSize: CGFloat = 34
+    #endif
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            OnboardingTitle(title: "Logg inn\nmed kode", subtitle: subtitle)
+                .padding(.bottom, 4)
+
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .center, spacing: 24) {
+                    QRCodeCard(image: session.qrImage, size: qrSize)
+                    codeColumn
+                }
+                VStack(alignment: .leading, spacing: 18) {
+                    QRCodeCard(image: session.qrImage, size: qrSize)
+                    codeColumn
+                }
+            }
+            .padding(.vertical, 4)
+
+            statusLine
+
+            if let message = session.errorText {
+                OnboardingErrorRow(message: message)
+            }
+
+            if session.needsNewCode {
+                OnboardingPrimaryButton(title: "Lag ny kode") { attempt += 1 }
+                    .padding(.top, 4)
+            }
+
+            if let onUsePassword {
+                OnboardingSecondaryButton(title: "Logg inn med passord", systemImage: "key", action: onUsePassword)
+            }
+        }
+        .animation(.spring(duration: 0.35), value: session.stage)
+        .task(id: attempt) { await session.run(model: model) }
+    }
+
+    // MARK: Pieces
+
+    private var subtitle: String {
+        let address = session.linkAddress ?? ((model.serverURL?.host() ?? "skjold-adressen") + "/link")
+        return "Åpne \(address) på en innlogget enhet, eller skann koden."
+    }
+
+    private var codeColumn: some View {
+        let code = session.displayCode
+        return VStack(alignment: .leading, spacing: 8) {
+            Text("Koden din")
+                .font(.callout.weight(.semibold))
+                .foregroundStyle(OnboardingPalette.tertiary)
+            Text(code.isEmpty ? "–––-–––" : code)
+                .font(.system(size: codeSize, weight: .heavy, design: .monospaced))
+                .tracking(2)
+                .foregroundStyle(session.isInactive ? OnboardingPalette.tertiary : .white)
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .redacted(reason: code.isEmpty ? .placeholder : [])
+                .accessibilityLabel(code.isEmpty ? "Henter kode" : "Kode \(code.map { String($0) }.joined(separator: " "))")
+            if session.stage == .waiting {
+                TimelineView(.periodic(from: .now, by: 1)) { context in
+                    Text("Utløper om \(DeviceCodeLoginSession.countdown(session.expiresAt.timeIntervalSince(context.date)))")
+                        .font(.callout.monospacedDigit())
+                        .foregroundStyle(OnboardingPalette.secondary)
+                }
+            }
+        }
+        .fixedSize(horizontal: true, vertical: false)
+    }
+
+    @ViewBuilder
+    private var statusLine: some View {
+        switch session.stage {
+        case .starting:
+            statusRow(text: "Henter kode …")
+        case .waiting:
+            statusRow(text: "Venter på godkjenning …")
+        case .approving:
+            statusRow(text: "Godkjent – logger inn …")
+        case .expired, .denied, .failed:
+            EmptyView()
+        }
+    }
+
+    private func statusRow(text: String) -> some View {
+        HStack(spacing: 10) {
+            ProgressView()
+                .tint(.white)
+                .smallControlSize()
+            Text(text)
+                .font(.body.weight(.medium))
+                .foregroundStyle(OnboardingPalette.secondary)
+        }
+        .padding(.horizontal, 6)
     }
 }
 

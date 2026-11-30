@@ -12,6 +12,8 @@ struct RootView: View {
 
     var body: some View {
         content
+            // «Vifte»-animasjonen ved kaldstart (Design/LaunchAnimation.swift); tones over i appen når første skjerm er klar.
+            .launchSplash(isReady: model.phase != .launching)
             .environment(\.layout, layout)
             .tint(Theme.accent)
             .preferredColorScheme(colorScheme)
@@ -36,9 +38,17 @@ struct RootView: View {
             LoadingView()
                 .background(Theme.background)
         case .needsServer:
+            #if os(tvOS)
+            TVConnectView()
+            #else
             NavigationStack { ConnectView() }
+            #endif
         case .needsLogin:
+            #if os(tvOS)
+            TVLoginView()
+            #else
             NavigationStack { LoginView() }
+            #endif
         case .ready:
             MainView()
                 .sheet(item: Binding(get: { model.linkRequest }, set: { model.linkRequest = $0 })) { request in

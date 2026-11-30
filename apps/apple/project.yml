@@ -107,7 +107,9 @@ targets:
         CFBundleLocalizations: [nb]
         ITSAppUsesNonExemptEncryption: false
         LSRequiresIPhoneOS: true
-        UILaunchScreen: {}
+        # Nesten svart oppstartsskjerm (også i lyst modus) som går sømløst over i «Vifte»-animasjonen.
+        UILaunchScreen:
+          UIColorName: LaunchBackground
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: true
         UIRequiredDeviceCapabilities: [arm64]
