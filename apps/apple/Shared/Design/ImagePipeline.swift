@@ -32,7 +32,13 @@ final class ImagePipeline: @unchecked Sendable {
     private let session: URLSession
     private let lock = NSLock()
     /// Lastinger som pågår, per nøkkel (beskyttet av `lock`).
-    private var inflight: [String: Task<PlatformImage?, Never>] = [:]
+    private var inflight: [String: Task<LoadedImage, Never>] = [:]
+
+    /// Resultatet av en lasting (UIImage/NSImage er ikke merket Sendable på alle SDK-er vi bygger med).
+    private final class LoadedImage: @unchecked Sendable {
+        let image: PlatformImage?
+        init(_ image: PlatformImage?) { self.image = image }
+    }
 
     init() {
         let directory = AppPaths.cachesDirectory.appendingPathComponent("Images", isDirectory: true)
@@ -61,7 +67,7 @@ final class ImagePipeline: @unchecked Sendable {
     func image(for url: URL) async -> PlatformImage? {
         let key = Self.key(for: url)
         if let hit = memory.object(forKey: key as NSString) { return hit }
-        return await load(url, key: key, priority: .userInitiated).value
+        return await load(url, key: key, priority: .userInitiated).value.image
     }
 
     /// Varmer bildene (disk + dekodet i minnet) med lav prioritet, så kortene viser dem i første bilde når de kommer
@@ -76,13 +82,13 @@ final class ImagePipeline: @unchecked Sendable {
 
     /// Felles lasting per nøkkel. Oppgaven fjerner seg selv fra `inflight` når den er ferdig; den legges inn mens
     /// låsen holdes, så fjerningen kan aldri komme før innleggingen.
-    private func load(_ url: URL, key: String, priority: TaskPriority) -> Task<PlatformImage?, Never> {
+    private func load(_ url: URL, key: String, priority: TaskPriority) -> Task<LoadedImage, Never> {
         lock.withLock {
             if let running = inflight[key] { return running }
-            let task = Task.detached(priority: priority) { [self] () -> PlatformImage? in
+            let task = Task.detached(priority: priority) { [self] () -> LoadedImage in
                 let image = await self.fetch(url, key: key)
                 self.lock.withLock { self.inflight[key] = nil }
-                return image
+                return LoadedImage(image)
             }
             inflight[key] = task
             return task
