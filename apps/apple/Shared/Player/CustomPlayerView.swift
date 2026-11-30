@@ -163,6 +163,16 @@ struct CustomPlayerView: View {
     @State private var scrubTime: Double?
     @State private var showOptions = false
     @Environment(\.horizontalSizeClass) private var sizeClass
+    // Double-tap the left / right side to skip 15 s (each extra tap adds 15 s, like YouTube)
+    @State private var lastTapSide = 0
+    @State private var lastTapTime = Date.distantPast
+    @State private var pendingTap: Task<Void, Never>?
+    @State private var streakSide = 0
+    @State private var streakUntil = Date.distantPast
+    @State private var streakTarget: Double?
+    @State private var seekFeedback: SeekFeedback?
+    @State private var feedbackTask: Task<Void, Never>?
+    private static let doubleTapSkip: Double = 15
 
     var body: some View {
         ZStack {
@@ -179,11 +189,23 @@ struct CustomPlayerView: View {
 
             SubtitleOverlayView(controller: controller)
 
-            // Tap anywhere to show / hide the controls.
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture { toggleControls() }
-                .ignoresSafeArea()
+            // Tap to show / hide the controls; double-tap the left or right side to skip 15 s.
+            GeometryReader { geo in
+                Color.clear
+                    .contentShape(Rectangle())
+                    .gesture(SpatialTapGesture().onEnded { value in
+                        handleTap(at: value.location, width: geo.size.width)
+                    })
+            }
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+
+            if let feedback = seekFeedback {
+                SeekFeedbackView(feedback: feedback)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+            }
 
             if controlsVisible {
                 controls
@@ -455,6 +477,51 @@ struct CustomPlayerView: View {
         .accessibilityLabel(label)
     }
 
+    // MARK: Double-tap to skip
+
+    private func handleTap(at point: CGPoint, width: CGFloat) {
+        let side = point.x < width * 0.35 ? -1 : (point.x > width * 0.65 ? 1 : 0)
+        let now = Date()
+        let inStreak = side != 0 && side == streakSide && now < streakUntil
+        let isDouble = side != 0 && side == lastTapSide && now.timeIntervalSince(lastTapTime) < 0.35
+        lastTapSide = side
+        lastTapTime = now
+        if inStreak || isDouble {
+            pendingTap?.cancel()
+            pendingTap = nil
+            doubleTapSkip(side: side, continuing: inStreak)
+            return
+        }
+        // A single tap toggles the controls – on the sides only after the double-tap window has passed.
+        pendingTap?.cancel()
+        pendingTap = Task { @MainActor in
+            if side != 0 { try? await Task.sleep(for: .milliseconds(300)) }
+            guard !Task.isCancelled else { return }
+            toggleControls()
+        }
+    }
+
+    private func doubleTapSkip(side: Int, continuing: Bool) {
+        let base = continuing ? (streakTarget ?? controller.currentTime) : controller.currentTime
+        let target = min(max(0, base + Self.doubleTapSkip * Double(side)), max(controller.totalDuration - 1, 0))
+        controller.seek(to: target)
+        streakTarget = target
+        streakSide = side
+        streakUntil = Date().addingTimeInterval(0.8)
+        let seconds = continuing && seekFeedback?.forward == (side > 0) ? (seekFeedback?.seconds ?? 0) + Int(Self.doubleTapSkip) : Int(Self.doubleTapSkip)
+        withAnimation(.easeOut(duration: 0.15)) { seekFeedback = SeekFeedback(forward: side > 0, seconds: seconds) }
+        #if os(iOS)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        #endif
+        feedbackTask?.cancel()
+        feedbackTask = Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(800))
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeOut(duration: 0.25)) { seekFeedback = nil }
+            streakTarget = nil
+        }
+    }
+
     // MARK: Auto-hide
 
     private func toggleControls() {
@@ -473,6 +540,44 @@ struct CustomPlayerView: View {
             guard !Task.isCancelled, !controller.isPaused, !showOptions, scrubTime == nil, !controller.isExternalPlaybackActive else { return }
             controlsVisible = false
         }
+    }
+}
+
+struct SeekFeedback: Equatable {
+    var forward: Bool
+    var seconds: Int
+}
+
+/// Half-moon on the tapped side with «15 s» / «30 s» – the double-tap skip feedback.
+private struct SeekFeedbackView: View {
+    let feedback: SeekFeedback
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width * 0.4
+            HStack(spacing: 0) {
+                if feedback.forward { Spacer(minLength: 0) }
+                ZStack {
+                    Ellipse()
+                        .fill(Color.white.opacity(0.14))
+                        .frame(width: w * 2, height: geo.size.height * 1.3)
+                        .offset(x: feedback.forward ? w * 0.5 : -w * 0.5)
+                    VStack(spacing: 8) {
+                        Image(systemName: feedback.forward ? "goforward" : "gobackward")
+                            .font(.system(size: 34, weight: .semibold))
+                        Text("\(feedback.forward ? "+" : "−")\(feedback.seconds) s")
+                            .font(.system(size: 17, weight: .bold).monospacedDigit())
+                    }
+                    .foregroundStyle(.white)
+                    .shadow(color: .black.opacity(0.4), radius: 6)
+                }
+                .frame(width: w, height: geo.size.height)
+                .clipped()
+                if !feedback.forward { Spacer(minLength: 0) }
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(feedback.forward ? "Spoler \(feedback.seconds) sekunder frem" : "Spoler \(feedback.seconds) sekunder tilbake")
     }
 }
 
