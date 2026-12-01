@@ -972,16 +972,6 @@ struct DetailView: View {
         return Format.compactRuntime(max(60, runtime - item.userData.position)).map { $0 + " igjen" } ?? ""
     }
 
-    /// Antallet runde knapper på iPad (må stemme med `actionIcons`): Start på nytt, Favoritt, Se trailer, Merk som
-    /// sett, Last ned og Mer.
-    private func padActionCount(_ d: ItemDetail) -> Int {
-        var count = 3 // Favoritt, Merk som sett, Mer
-        if resumeInfo(d) != nil { count += 1 }
-        if let trailer = d.trailerUrl, URL(string: trailer) != nil { count += 1 }
-        if [.movie, .episode, .show, .season].contains(d.type) { count += 1 }
-        return count
-    }
-
     /// «Gjenoppta S9 E2 • 38 min igjen», «Gjenoppta • 38 min igjen», «Spill av S1:E1» eller «Spill av».
     private func padPlayTitle(_ d: ItemDetail, remaining: String?) -> String {
         let next: ItemSummary? = d.type == .show ? d.nextUp : nil
@@ -999,6 +989,16 @@ struct DetailView: View {
         return "Spill av"
     }
     #endif
+
+    /// Antallet runde knapper på iPad (må stemme med `actionIcons`): Start på nytt, Favoritt, Se trailer, Merk som
+    /// sett, Last ned og Mer.
+    private func padActionCount(_ d: ItemDetail) -> Int {
+        var count = 3 // Favoritt, Merk som sett, Mer
+        if resumeInfo(d) != nil { count += 1 }
+        if let trailer = d.trailerUrl, URL(string: trailer) != nil { count += 1 }
+        if [.movie, .episode, .show, .season].contains(d.type) { count += 1 }
+        return count
+    }
 
     @ViewBuilder
     private func actionIcons(_ d: ItemDetail) -> some View {
