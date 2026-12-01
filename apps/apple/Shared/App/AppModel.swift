@@ -77,7 +77,7 @@ final class AppModel {
     private(set) var isDemo = false
 
     /// Testkrok for skjermbilder fra simulatoren (.github/workflows/apple-skjermbilder.yml i skjold-media-server):
-    /// `-SkjoldOpen item:<id> | seeAll:shows | seeAll:movies | search | home`. Hentes én gang av Hjem
+    /// `-SkjoldOpen item:<id> | person:<id> | seeAll:shows | seeAll:movies | search | home`. Hentes én gang av Hjem
     /// (`takeLaunchRoute()`). Uten startargumentet er den tom og gjør ingenting – også i utgivelsesbygg.
     @ObservationIgnored private var launchRoute = UserDefaults.standard.string(forKey: "SkjoldOpen")
 

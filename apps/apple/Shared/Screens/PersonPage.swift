@@ -102,8 +102,13 @@ struct PersonPage: View {
                 .padding(.bottom, 60)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 // Testkroken (-SkjoldScrollY): et usynlig merke så langt ned som siden skal rulles
+                // (offset flytter ikke rammen scrollTo bruker, så merket står etter en tom blokk med riktig høyde)
                 .background(alignment: .topLeading) {
-                    Color.clear.frame(width: 1, height: 1).offset(y: LaunchHook.scrollY).id("skjoldScrollHook")
+                    VStack(spacing: 0) {
+                        Color.clear.frame(width: 1, height: LaunchHook.scrollY)
+                        Color.clear.frame(width: 1, height: 1).id("skjoldScrollHook")
+                        Spacer(minLength: 0)
+                    }
                 }
             }
             .coordinateSpace(name: "personPage")
