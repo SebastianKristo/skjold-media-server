@@ -36,6 +36,16 @@ struct RouteDestination: View {
     let route: Route
 
     var body: some View {
+        #if os(iOS)
+        // iPad: kantsveip går tilbake, ikke til sidepanelet (EdgeSwipeBack.swift)
+        destination.skjoldEdgeSwipeBack(enabled: PhoneMetrics.regular)
+        #else
+        destination
+        #endif
+    }
+
+    @ViewBuilder
+    private var destination: some View {
         switch route {
         case .item(let id):
             #if os(tvOS)
