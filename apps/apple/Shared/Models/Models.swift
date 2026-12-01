@@ -259,6 +259,8 @@ struct ItemSummary: Codable, Hashable, Sendable, Identifiable {
     /// Quality pills from the server («4K», «1080P», «DOLBY VISION», «ATMOS», «EAC3» …).
     var badges: [String]
     var userData: UserData
+    /// Fant ingen treff i metadatakildene («UTEN TREFF» på kortene på Mac og web).
+    var unmatched: Bool = false
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -288,6 +290,7 @@ struct ItemSummary: Codable, Hashable, Sendable, Identifiable {
         overview = c.optional(.overview)
         badges = c.value(.badges, [])
         userData = c.value(.userData, UserData())
+        unmatched = c.value(.unmatched, false)
     }
 }
 
