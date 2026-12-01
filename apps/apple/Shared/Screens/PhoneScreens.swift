@@ -663,11 +663,10 @@ struct PhoneHeaderActions: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Favoritter")
             avatar
-                .padding(.leading, 10)
         }
         .foregroundStyle(.white)
         // Simulatorbildene mot Plex (1.12.2026): profilbildet slutter 53 fra høyre kant og raden står 57 ned (midten)
-        .padding(.trailing, 23)
+        .padding(.trailing, 29)
         .offset(y: 3)
     }
 
