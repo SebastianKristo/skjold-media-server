@@ -178,7 +178,25 @@ extension APIClient {
     }
 
     func item(_ id: String) async throws -> ItemDetail {
-        try await get("/api/items/\(p(id))")
+        let detail: ItemDetail = try await get("/api/items/\(p(id))")
+        RecentDetails.shared.store(detail, key: recentKey(id))
+        return detail
+    }
+
+    /// Detaljen som sist ble hentet for `id` (detaljsiden, forhåndslastet neste episode), når den er yngre enn
+    /// `maxAge` sekunder. Spilleren starter med den i stedet for å vente på en ny `GET /api/items/:id`.
+    func recentItem(_ id: String, maxAge: TimeInterval = 600) -> ItemDetail? {
+        RecentDetails.shared.detail(key: recentKey(id), maxAge: maxAge)
+    }
+
+    /// Glemmer den lagrede detaljen (posisjonen eller «sett» har endret seg).
+    func forgetRecentItem(_ id: String) {
+        RecentDetails.shared.remove(key: recentKey(id))
+    }
+
+    /// Server + bruker + element: en annen profil har egen posisjon og eget «sett».
+    private func recentKey(_ id: String) -> String {
+        "\(baseURL.absoluteString)|\(token ?? "")|\(id)"
     }
 
     func children(_ id: String) async throws -> [ItemSummary] {
@@ -193,6 +211,15 @@ extension APIClient {
         try await get("/api/genres", query: [URLQueryItem(name: "type", value: type)])
     }
 
+    /// «Anbefalt» på biblioteksiden i det utvidede oppsettet (Begynn å se, Gjenoppdag, Mer i <sjanger> …).
+    func libraryRows(type: String) async throws -> [LibraryRow] {
+        let response: LibraryRowsResponse = try await get("/api/recommended", query: [
+            URLQueryItem(name: "type", value: type),
+            URLQueryItem(name: "layout", value: "extended"),
+        ])
+        return response.rows
+    }
+
     func search(_ text: String) async throws -> SearchResults {
         try await get("/api/search", query: [URLQueryItem(name: "q", value: text)])
     }
@@ -202,7 +229,8 @@ extension APIClient {
     }
 
     func setPlayed(_ id: String, _ played: Bool) async throws -> UserData {
-        try await send(played ? "POST" : "DELETE", "/api/items/\(p(id))/played")
+        forgetRecentItem(id)
+        return try await send(played ? "POST" : "DELETE", "/api/items/\(p(id))/played")
     }
 
     func setFavorite(_ id: String, _ favorite: Bool) async throws -> UserData {
@@ -249,6 +277,7 @@ extension APIClient {
     }
 
     func reportProgress(_ report: ProgressReport) async throws {
+        forgetRecentItem(report.itemId)
         try await perform("POST", "/api/playback/progress", body: report)
     }
 
@@ -385,5 +414,36 @@ extension APIClient {
     /// Admin: new household profile without password.
     func createProfile(_ body: NewProfileBody) async throws {
         try await perform("POST", "/api/profiles", body: body)
+    }
+}
+
+/// Siste `ItemDetail` per element, i minnet. Gjør at «Spill av» fra detaljsiden og neste episode slipper en ekstra
+/// runde mot serveren før avspillingen kan bestilles. Fremdrift og «sett»/«usett» fjerner elementet, så en
+/// gjenopptakelse aldri starter fra en gammel posisjon.
+final class RecentDetails: @unchecked Sendable {
+    static let shared = RecentDetails()
+
+    private let lock = NSLock()
+    private var entries: [String: (detail: ItemDetail, at: Date)] = [:]
+
+    func store(_ detail: ItemDetail, key: String) {
+        lock.withLock {
+            if entries.count > 40 {
+                let cutoff = Date().addingTimeInterval(-600)
+                entries = entries.filter { $0.value.at > cutoff }
+            }
+            entries[key] = (detail, Date())
+        }
+    }
+
+    func detail(key: String, maxAge: TimeInterval) -> ItemDetail? {
+        lock.withLock {
+            guard let entry = entries[key], Date().timeIntervalSince(entry.at) <= maxAge else { return nil }
+            return entry.detail
+        }
+    }
+
+    func remove(key: String) {
+        lock.withLock { entries[key] = nil }
     }
 }

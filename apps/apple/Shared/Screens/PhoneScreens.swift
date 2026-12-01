@@ -8,9 +8,11 @@ enum PhoneMetrics {
     /// iPad (regular width) uses the same screens with larger artwork and margins (Plex-like iPad layout).
     /// Set by PhoneMainView before the screens are built; a size-class change rebuilds them.
     static var regular = false
-    static var gutter: CGFloat { regular ? 44 : 20 }
+    // iPad-målene er målt med PIL på eierens skjermbilder av Plex på samme iPad (2420 × 1668 px = 1210 × 834 pt,
+    // 1.12.2026): marg 48, plakat 157 × 236, 16 mellom plakatene på Hjem
+    static var gutter: CGFloat { regular ? 48 : 20 }
     static var spacing: CGFloat { regular ? 22 : 14 }
-    static var posterWidth: CGFloat { regular ? 186 : 150 }
+    static var posterWidth: CGFloat { regular ? 157 : 150 }
     static var continueWidth: CGFloat { regular ? 400 : 290 }
     static var posterRadius: CGFloat { regular ? 16 : 14 }
 }
@@ -130,34 +132,46 @@ struct SiloPosterCard: View {
 struct PadPosterCard: View {
     @Environment(AppModel.self) private var model
     let item: ItemSummary
-    var width: CGFloat = PhoneMetrics.posterWidth
+    var width: CGFloat? = PhoneMetrics.posterWidth
     var subtitle: String?
+    /// Tredje linje («Se alle»-arket: episodetittelen under «S2 • E8»).
+    var detail: String?
+
+    /// Mål (pt) fra eierens skjermbilder av Plex på samme iPad (PIL, 1210 pt bred skjerm): hjørner 7, fremdrift 6 høy
+    /// med 5 inn fra kantene, 8,5 ned til tittelen (13,5 pt), 1,5 mellom linjene, undertekstene 12 pt medium grå.
+    static let radius: CGFloat = 7
 
     var body: some View {
         NavigationLink(value: Route.item(item.id)) {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 8.5) {
                 ArtworkView(url: model.api.imageURL(item.posterUrl, width: ImageWidth.poster), aspectRatio: 2.0 / 3.0,
-                            cornerRadius: 7, placeholderSymbol: item.type == .movie ? "film" : "tv")
-                    .overlay(alignment: .topTrailing) { PlayedBadge(item: item) }
+                            cornerRadius: Self.radius, placeholderSymbol: item.type == .movie ? "film" : "tv")
+                    .frame(width: width, height: width.map { $0 * 1.5 })
+                    .overlay(alignment: .topTrailing) { badge }
                     .overlay(alignment: .bottom) {
                         if item.userData.isResumable {
-                            ProgressBar(value: item.userData.progress, height: 5)
-                                .padding(3)
-                                .background(Capsule().fill(Color.black.opacity(0.55)))
-                                .padding(.horizontal, 7)
-                                .padding(.bottom, 7)
+                            PadProgress(value: item.userData.progress)
+                                .padding(.horizontal, 5)
+                                .padding(.bottom, 5)
                         }
                     }
-                    .skjoldZoomSource(item.id, cornerRadius: 7)
-                VStack(alignment: .leading, spacing: 3) {
+                    .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+                    .skjoldZoomSource(item.id, cornerRadius: Self.radius)
+                VStack(alignment: .leading, spacing: 1.5) {
                     Text(item.cardTitle)
-                        .font(.system(size: 17, weight: .regular))
+                        .font(.system(size: 13.5, weight: .regular))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     if let line = subtitle ?? defaultSubtitle {
                         Text(line)
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(.secondary)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.62))
+                            .lineLimit(1)
+                    }
+                    if let detail, !detail.isEmpty {
+                        Text(detail)
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.62))
                             .lineLimit(1)
                     }
                 }
@@ -167,7 +181,38 @@ struct PadPosterCard: View {
         }
         .skjoldCardPress()
         .itemContextMenu(item)
-        .accessibilityLabel([item.cardTitle, subtitle ?? defaultSubtitle].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityLabel([item.cardTitle, subtitle ?? defaultSubtitle, detail].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    /// Plex: en mørk firkant i hjørnet (31 pt, avrundet nede til venstre) med antallet usette, eller en hvit hake når
+    /// alt er sett.
+    @ViewBuilder
+    private var badge: some View {
+        if !item.userData.played, let count = item.unplayedCount, count > 0, item.type == .show || item.type == .season {
+            cornerBox {
+                Text("\(count)")
+                    .font(.system(size: 14, weight: .semibold))
+                    .monospacedDigit()
+            }
+            .accessibilityLabel("\(count) usette")
+        } else if item.userData.played {
+            cornerBox {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 14, weight: .bold))
+            }
+            .accessibilityLabel("Sett")
+        }
+    }
+
+    private func cornerBox<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
+        content()
+            .foregroundStyle(.white)
+            .padding(.horizontal, 7)
+            .frame(minWidth: 31, minHeight: 31)
+            .background(
+                UnevenRoundedRectangle(cornerRadii: .init(bottomLeading: Self.radius), style: .continuous)
+                    .fill(Color.black.opacity(0.72))
+            )
     }
 
     /// «S1 • E10» for episodes, «Sesong 1» for seasons, the year otherwise.
@@ -178,16 +223,40 @@ struct PadPosterCard: View {
     }
 }
 
+/// iPad: fremdriften inne i plakaten – én 6 pt høy kapsel, mørkt spor og Plex-gult (229, 160, 13).
+struct PadProgress: View {
+    let value: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.black.opacity(0.75))
+                Capsule()
+                    .fill(PadPlexColor.yellow)
+                    .frame(width: max(6, geo.size.width * min(max(value, 0), 1)))
+            }
+        }
+        .frame(height: 6)
+        .accessibilityElement()
+        .accessibilityLabel("Fremdrift")
+        .accessibilityValue("\(Int(value * 100)) prosent")
+    }
+}
+
 /// iPad section header: bold title with › and an optional muted line below (newest title in the row).
 struct PadSectionHeader: View {
     let title: String
     var subtitle: String?
     var route: Route?
+    /// Trykk på overskriften gjør noe annet enn å åpne en side (for eksempel hele rollelisten i et ark).
+    var action: (() -> Void)?
 
     var body: some View {
         Group {
             if let route {
                 NavigationLink(value: route) { label }.buttonStyle(.plain)
+            } else if let action {
+                Button(action: action) { label }.buttonStyle(.plain)
             } else {
                 label
             }
@@ -196,22 +265,24 @@ struct PadSectionHeader: View {
         .accessibilityAddTraits(.isHeader)
     }
 
+    /// Plex-målene: tittelen har versalhøyde 14,5–15 pt (systemskriften, `Font.padHeading`), › 15 til høyre (11,5 pt høy), og
+    /// undertekstlinjen (11,5 pt halvfet, grå) 4,5 under.
     private var label: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 4.5) {
+            HStack(spacing: 15) {
                 Text(title)
-                    .font(.sora(25, .semibold, relativeTo: .title2))
+                    .font(.padHeading)
                     .lineLimit(1)
-                if route != nil {
+                if route != nil || action != nil {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                 }
             }
             .foregroundStyle(.primary)
             if let subtitle {
                 Text(subtitle)
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(.secondary)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.62))
                     .lineLimit(1)
             }
         }
@@ -219,24 +290,70 @@ struct PadSectionHeader: View {
     }
 }
 
-/// iPad row: PadSectionHeader + posters.
+/// iPad row: PadSectionHeader + posters. Plex: 15 fra overskriften til plakatene (13 under en undertekstlinje),
+/// 16 mellom plakatene.
 struct PadRow: View {
     let title: String
     var subtitle: String?
     var route: Route?
+    /// Trykk på overskriften åpner noe annet enn en side («Se alle»-arket på Hjem).
+    var action: (() -> Void)?
     let items: [ItemSummary]
+    /// Egen undertekst per kort (sesongene: «22 episoder»). nil bruker kortets egen.
+    var cardSubtitle: ((ItemSummary) -> String?)?
+    /// Fra overskriften til plakatene når den ikke har undertekstlinje (biblioteksidene: 18).
+    var headerSpacing: CGFloat = 15
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            PadSectionHeader(title: title, subtitle: subtitle, route: route)
+        VStack(alignment: .leading, spacing: subtitle == nil ? headerSpacing : 13) {
+            PadSectionHeader(title: title, subtitle: subtitle, route: route, action: action)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 14) {
-                    StaggeredForEach(items) { PadPosterCard(item: $0) }
+                LazyHStack(alignment: .top, spacing: 16) {
+                    StaggeredForEach(items) { PadPosterCard(item: $0, subtitle: cardSubtitle?($0)) }
                 }
                 .padding(.horizontal, PhoneMetrics.gutter)
             }
             .scrollClipDisabled()
         }
+    }
+}
+
+/// iPad: rundt portrett i «Rolleliste og stab» (mål fra eierens skjermbilder av Plex på samme iPad): 135 pt i
+/// diameter, navnet 14 pt hvitt og rollen 12 pt grått, begge sentrert under.
+struct PadPersonCircle: View {
+    @Environment(AppModel.self) private var model
+    let personId: String
+    let name: String
+    let role: String?
+    let profileUrl: String?
+    var size: CGFloat = 135
+
+    var body: some View {
+        NavigationLink(value: Route.person(personId)) {
+            VStack(spacing: 9.5) {
+                RemoteImage(url: model.api.imageURL(profileUrl, width: ImageWidth.profile), placeholderSymbol: "person.fill")
+                    .frame(width: size, height: size)
+                    .background(Color.white.opacity(0.06))
+                    .clipShape(Circle())
+                VStack(spacing: 1.5) {
+                    Text(name)
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    if let role, !role.isEmpty {
+                        Text(role)
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .lineLimit(1)
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .frame(width: size)
+            }
+            .contentShape(Rectangle())
+        }
+        .skjoldCardPress()
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -477,16 +594,29 @@ struct PhoneHeaderActions: View {
     @Binding var sheet: PhoneSheet?
 
     var body: some View {
+        if PhoneMetrics.regular {
+            padBody
+        } else {
+            phoneBody
+        }
+    }
+
+    private var phoneBody: some View {
         HStack(alignment: .center, spacing: 10) {
+            if model.isDemo {
+                DemoPill()
+            }
             Button { sheet = .search } label: {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: PhoneMetrics.regular ? 21 : 21, weight: .semibold))
-                    .frame(width: PhoneMetrics.regular ? 40 : 36, height: 36)
+                    .font(.system(size: 21, weight: .semibold))
+                    .frame(width: 36, height: 36)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Søk")
             #if os(iOS)
+            // Aktivitetsringen (administratorer): fremdrift for skanning og andre oppgaver (Shared/Activity)
+            ActivityRingButton()
             AirPlayButton()
                 .frame(width: 30, height: 30)
                 .accessibilityLabel("AirPlay")
@@ -495,22 +625,53 @@ struct PhoneHeaderActions: View {
                     .frame(width: 30, height: 30)
             }
             #endif
-            if PhoneMetrics.regular {
-                Button {
-                    UserDefaults.standard.set(DiscoverView.Mode.favorites.rawValue, forKey: "discover.mode")
-                    model.selectedTab = .discover
-                } label: {
-                    Image(systemName: "bookmark.fill")
-                        .font(.system(size: 20, weight: .semibold))
-                        .frame(width: 40, height: 36)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Favoritter")
-            }
             avatar
         }
         .foregroundStyle(.primary)
+    }
+
+    /// iPad (Plex, 85.webp): søk, Cast og favoritter som tynne ikoner på 20 pt med 44 mellom sentrene, og profilbildet
+    /// (40 pt) 52 til høyre for favorittene. Uten Chromecast står AirPlay der Cast står.
+    private var padBody: some View {
+        HStack(alignment: .center, spacing: 0) {
+            if model.isDemo {
+                DemoPill().padding(.trailing, 12)
+            }
+            Button { sheet = .search } label: {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 19, weight: .regular))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Søk")
+            #if os(iOS)
+            Group {
+                if CastManager.shared.isSupported {
+                    CastButton(tint: .white)
+                } else {
+                    AirPlayButton().accessibilityLabel("AirPlay")
+                }
+            }
+            .frame(width: 44, height: 44)
+            #endif
+            Button {
+                UserDefaults.standard.set(DiscoverView.Mode.favorites.rawValue, forKey: "discover.mode")
+                model.selectedTab = .discover
+            } label: {
+                Image(systemName: "bookmark.fill")
+                    .font(.system(size: 19, weight: .regular))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Favoritter")
+            avatar
+        }
+        .foregroundStyle(.white)
+        // Simulatorbildene mot Plex (1.12.2026): profilbildet slutter 53 fra høyre kant og raden står 57 ned (midten)
+        .padding(.trailing, 29)
+        .offset(y: 3)
     }
 
     private var avatar: some View {
@@ -525,7 +686,7 @@ struct PhoneHeaderActions: View {
             Button { sheet = .downloads } label: { Label("Nedlastinger", systemImage: "arrow.down.circle") }
             Button { sheet = .settings } label: { Label("Innstillinger", systemImage: "gearshape") }
         } label: {
-            CurrentProfileAvatar(size: PhoneMetrics.regular ? 34 : 40)
+            CurrentProfileAvatar(size: 40)
                 .overlay(alignment: .topTrailing) {
                     if !model.network.isConnected {
                         Circle().fill(Theme.accent).frame(width: 9, height: 9)
@@ -557,7 +718,32 @@ struct PhoneTitle: View {
     }
 }
 
-private struct PhoneSheetHost: ViewModifier {
+/// Arkene bak knappene i toppfeltet (søk, nedlastinger, innstillinger). Også brukt av iPad-bibliotekssiden (PadLibrary.swift).
+struct PhoneSheetHost: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var sheet: PhoneSheet?
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        // iPad: søket er et fullskjermsark som hos Plex (faner Media/Personer, søkefelt, nylige og populære søk)
+        content
+            .modifier(PhoneSheetList(sheet: Binding(
+                get: { PhoneMetrics.regular && sheet == .search ? nil : sheet },
+                set: { sheet = $0 }
+            )))
+            .fullScreenCover(isPresented: Binding(
+                get: { PhoneMetrics.regular && sheet == .search },
+                set: { if !$0 { sheet = nil } }
+            )) {
+                PadSearchSheet().environment(model)
+            }
+        #else
+        content.modifier(PhoneSheetList(sheet: $sheet))
+        #endif
+    }
+}
+
+private struct PhoneSheetList: ViewModifier {
     @Binding var sheet: PhoneSheet?
 
     func body(content: Content) -> some View {
@@ -566,7 +752,7 @@ private struct PhoneSheetHost: ViewModifier {
                 Group {
                     switch which {
                     case .search: SearchView()
-                    case .downloads: DownloadsView()
+                    case .downloads: DemoGate(title: "Nedlastinger", systemImage: "arrow.down.circle") { DownloadsView() }
                     case .settings: SettingsView()
                     }
                 }
@@ -602,10 +788,19 @@ extension View {
     @ViewBuilder
     fileprivate func padTopRow(_ show: Bool, sheet: Binding<PhoneSheet?>) -> some View {
         if show {
-            padLogoToolbar(true)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) { PhoneHeaderActions(sheet: sheet) }
-                }
+            // Plex: ikonene står fritt, uten glassboblen systemet ellers legger rundt verktøylinjeelementer
+            if #available(iOS 26, *) {
+                padLogoToolbar(true)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) { PhoneHeaderActions(sheet: sheet) }
+                            .sharedBackgroundVisibility(.hidden)
+                    }
+            } else {
+                padLogoToolbar(true)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarTrailing) { PhoneHeaderActions(sheet: sheet) }
+                    }
+            }
         } else {
             self
         }
@@ -632,8 +827,10 @@ extension View {
     /// Logoen står på linje med overskriftene («Fortsett å se»): systemet setter elementet ~12 pt fra kanten,
     /// sidene bruker PhoneMetrics.gutter (44 pt på iPad) – resten tas med innrykk (eierens ønske 30.11.2026).
     private var padWordmark: some View {
-        BrandWordmark(height: 19)
+        // Plex-logoen er 65 × 30 pt med venstrekant 53 og midten 57 ned: merket 22 høyt (ikonet 26)
+        BrandWordmark(height: 22)
             .padding(.leading, max(0, PhoneMetrics.gutter - 12))
+            .offset(y: 3)
     }
 }
 
@@ -656,13 +853,21 @@ struct PadTabChrome: ViewModifier {
 
 struct PhoneHomeView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.navigate) private var navigate
     @State private var home: HomeResponse?
     @State private var errorMessage: String?
     @State private var sheet: PhoneSheet?
+    #if os(iOS)
+    /// iPad: «Nylig lagt til i Serier» som hos Plex – de nyeste episodene samlet per sesong («S2 • E8» / «Sesong 3»).
+    @State private var recentShowEntries: [RecentEntry] = []
+    /// iPad: «Se alle»-arket som åpnes fra radoverskriftene «Nylig lagt til i … ›».
+    @State private var seeAll: PadSeeAllKind?
+    #endif
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 30) {
+            // iPad: 37 mellom radene og 12 ekstra øverst, som Plex på samme iPad
+            LazyVStack(alignment: .leading, spacing: PhoneMetrics.regular ? 37 : 30) {
                 if !PhoneMetrics.regular {
                     PhoneHeader(sheet: $sheet) {
                         BrandWordmark(height: 18)
@@ -676,11 +881,46 @@ struct PhoneHomeView: View {
                     LoadingView().frame(height: 320)
                 }
             }
+            // iPad: 17 under navigasjonslinjen, så «Fortsett å se» står 105 ned og plakatene 143 ned (Plex, målt i simulatoren)
+            .padding(.top, PhoneMetrics.regular ? 17 : 0)
             .padding(.bottom, 24)
         }
         .phoneRoot(sheet: $sheet, showsNavigationBar: PhoneMetrics.regular)
+        #if os(iOS)
+        .fullScreenCover(item: $seeAll) { kind in
+            PadSeeAllSheet(kind: kind).environment(model)
+        }
+        #endif
         .task(id: model.libraryVersion) { await load() }
+        .task { await openLaunchRoute() }
         .skjoldRefreshable { await load() }
+    }
+
+    /// Testkrok (`-SkjoldOpen`, LaunchHook.swift): åpner siden skjermbildet i CI skal vise.
+    private func openLaunchRoute() async {
+        guard let route = model.takeLaunchRoute() else { return }
+        try? await Task.sleep(for: .milliseconds(800))
+        switch route {
+        case .home: break
+        case .item(let id): navigate(.item(id))
+        case .search: sheet = .search
+        case .seeAll(let shows):
+            #if os(iOS)
+            seeAll = shows ? .shows : .movies
+            #else
+            navigate(.library(shows ? .shows : .movies, genre: nil))
+            #endif
+        case .library(let shows, let tab, let row):
+            #if os(iOS)
+            PadLibraryLaunch.pending = (shows, tab, row)
+            #endif
+            if PhoneMetrics.regular {
+                model.selectedTab = shows ? .shows : .movies
+            } else {
+                UserDefaults.standard.set(shows ? LibraryKind.shows.rawValue : LibraryKind.movies.rawValue, forKey: "phone.libraryKind")
+                model.selectedTab = .libraries
+            }
+        }
     }
 
     @ViewBuilder
@@ -692,21 +932,34 @@ struct PhoneHomeView: View {
         }
     }
 
-    /// iPad: «Fortsett å se», «Nylig lagt til i Serier ›» (newest title below), «Nylig lagt til i Filmer ›», the rest.
+    /// iPad: «Fortsett å se», «Nylig lagt til i Serier ›», «Nylig lagt til i Filmer ›», the rest. Som hos Plex står
+    /// servernavnet under «Nylig lagt til»-overskriftene, og overskriften åpner «Se alle»-arket (rutenett med 6 kolonner).
     @ViewBuilder
     private func padSections(_ home: HomeResponse) -> some View {
         let resume = PhoneFormat.dedupe(home.continueWatching + home.nextUp)
+        let server = model.serverInfo?.name
         if !resume.isEmpty {
             PadRow(title: "Fortsett å se", items: resume)
         }
-        if !home.recentShows.isEmpty {
-            PadRow(title: "Nylig lagt til i Serier", subtitle: home.recentShows.first?.cardTitle,
-                   route: .library(.shows, genre: nil), items: home.recentShows)
+        #if os(iOS)
+        if !recentShowEntries.isEmpty {
+            let lines = Dictionary(recentShowEntries.map { ($0.item.id, $0.line1) }, uniquingKeysWith: { first, _ in first })
+            PadRow(title: "Nylig lagt til i Serier", subtitle: server, action: { seeAll = .shows },
+                   items: recentShowEntries.prefix(24).map(\.item), cardSubtitle: { lines[$0.id] ?? nil })
+        } else if !home.recentShows.isEmpty {
+            PadRow(title: "Nylig lagt til i Serier", subtitle: server, action: { seeAll = .shows }, items: home.recentShows)
         }
         if !home.recentMovies.isEmpty {
-            PadRow(title: "Nylig lagt til i Filmer", subtitle: home.recentMovies.first?.title,
-                   route: .library(.movies, genre: nil), items: home.recentMovies)
+            PadRow(title: "Nylig lagt til i Filmer", subtitle: server, action: { seeAll = .movies }, items: home.recentMovies)
         }
+        #else
+        if !home.recentShows.isEmpty {
+            PadRow(title: "Nylig lagt til i Serier", subtitle: server, route: .library(.shows, genre: nil), items: home.recentShows)
+        }
+        if !home.recentMovies.isEmpty {
+            PadRow(title: "Nylig lagt til i Filmer", subtitle: server, route: .library(.movies, genre: nil), items: home.recentMovies)
+        }
+        #endif
         ForEach(home.rows, id: \.title) { row in
             if !row.items.isEmpty { PadRow(title: row.title, items: row.items) }
         }
@@ -753,6 +1006,11 @@ struct PhoneHomeView: View {
         do {
             home = try await model.api.home()
             errorMessage = nil
+            #if os(iOS)
+            if PhoneMetrics.regular {
+                recentShowEntries = (try? await RecentlyAdded.shows(model.api, episodes: 150)) ?? []
+            }
+            #endif
         } catch is CancellationError {
         } catch {
             if home == nil { errorMessage = error.localizedDescription }
@@ -819,6 +1077,9 @@ struct LibrariesView: View {
                 Label("Filmer", systemImage: "film").tag(LibraryKind.movies.rawValue)
                 Label("Serier", systemImage: "tv").tag(LibraryKind.shows.rawValue)
             }
+            #if os(iOS)
+            LibraryScanMenuItems(kind: kind)
+            #endif
         } label: {
             Image(systemName: kind == .movies ? "film" : "tv")
                 .font(.system(size: 20, weight: .semibold))
@@ -829,12 +1090,6 @@ struct LibrariesView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Bytt bibliotek, nå \(kind.title)")
     }
-}
-
-private struct GenreRow: Identifiable {
-    let name: String
-    let items: [ItemSummary]
-    var id: String { name }
 }
 
 private func itemQuery(_ kind: LibraryKind, sort: ItemSort, ascending: Bool = false, unplayed: Bool = false,
@@ -857,90 +1112,45 @@ private func isoDay(_ date: Date) -> String {
     return String(format: "%04d-%02d-%02d", c.year ?? 2000, c.month ?? 1, c.day ?? 1)
 }
 
-/// «Anbefalt»: fortsett å se, nylig lagt til, nylig sendte episoder, høyest vurdert, usett og sjangerrader.
+/// «Anbefalt»: de samme radene som på iPad (GET /api/recommended?layout=extended) – «Fortsett å se» som brede kort,
+/// resten som plakater. En sjangerrad («Mer i Komedie ›») åpner biblioteket filtrert på sjangeren.
 private struct LibraryRecommendedSection: View {
     let kind: LibraryKind
     @Environment(AppModel.self) private var model
-    @State private var resume: [ItemSummary] = []
-    @State private var recent: [ItemSummary] = []
-    @State private var episodes: [ItemSummary] = []
-    @State private var topRated: [ItemSummary] = []
-    @State private var unwatched: [ItemSummary] = []
-    @State private var genreRows: [GenreRow] = []
+    @State private var rows: [LibraryRow] = []
     @State private var loaded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 30) {
-            if !resume.isEmpty {
-                PhoneRow("Fortsett å se", symbol: "play.circle.fill") {
-                    StaggeredForEach(resume) { SiloContinueCard(item: $0) }
-                }
-            }
-            if !recent.isEmpty {
-                PhoneRow("Nylig lagt til", route: .library(kind, genre: nil)) {
-                    StaggeredForEach(recent) { SiloPosterCard(item: $0) }
-                }
-            }
-            if !episodes.isEmpty {
-                PhoneRow("Nylig sendte episoder") {
-                    StaggeredForEach(episodes) { SiloPosterCard(item: $0) }
-                }
-            }
-            if !topRated.isEmpty {
-                PhoneRow("Høyest vurdert") {
-                    StaggeredForEach(topRated) { SiloPosterCard(item: $0) }
-                }
-            }
-            if !unwatched.isEmpty {
-                PhoneRow("Ikke sett ennå") {
-                    StaggeredForEach(unwatched) { SiloPosterCard(item: $0) }
-                }
-            }
-            ForEach(genreRows) { row in
-                PhoneRow(row.name, route: .library(kind, genre: row.name)) {
-                    StaggeredForEach(row.items) { SiloPosterCard(item: $0) }
+            ForEach(rows) { row in
+                if row.key == "continue" {
+                    PhoneRow(row.title, symbol: "play.circle.fill") {
+                        StaggeredForEach(row.items) { SiloContinueCard(item: $0) }
+                    }
+                } else {
+                    PhoneRow(row.title, route: route(for: row)) {
+                        StaggeredForEach(row.items) { SiloPosterCard(item: $0, subtitle: LibraryCardText.subtitle($0)) }
+                    }
                 }
             }
             if !loaded {
                 LoadingView().frame(height: 300)
+            } else if rows.isEmpty {
+                ContentUnavailableView(kind == .movies ? "Ingen filmer ennå" : "Ingen serier ennå",
+                                       systemImage: kind == .movies ? "film" : "tv")
+                    .frame(maxWidth: .infinity)
             }
         }
-        .task(id: model.libraryVersion) { await load() }
-    }
-
-    private static func recentlyAired(api: APIClient, enabled: Bool, today: Date) async -> CalendarResponse? {
-        guard enabled else { return nil }
-        return try? await api.calendar(from: isoDay(today.addingTimeInterval(-45 * 86_400)), to: isoDay(today), mine: false)
-    }
-
-    private func load() async {
-        let api = model.api
-        let kind = kind
-        let today = Date()
-        async let homeResponse = try? api.home()
-        async let recentPage = try? api.items(itemQuery(kind, sort: .added))
-        async let ratedPage = try? api.items(itemQuery(kind, sort: .rating))
-        async let unwatchedPage = try? api.items(itemQuery(kind, sort: .random, unplayed: true))
-        async let genreList = try? api.genres(type: kind.itemType)
-        async let calendar = Self.recentlyAired(api: api, enabled: kind == .shows, today: today)
-
-        let home = await homeResponse
-        let resumeType: ItemType = kind == .movies ? .movie : .episode
-        resume = PhoneFormat.dedupe((home?.continueWatching ?? []) + (home?.nextUp ?? [])).filter { $0.type == resumeType }
-        recent = await recentPage?.items ?? []
-        topRated = await ratedPage?.items ?? []
-        unwatched = await unwatchedPage?.items ?? []
-        episodes = Array(((await calendar)?.days ?? []).reversed().flatMap(\.libraryItems).prefix(30))
-        loaded = true
-
-        let genres = ((await genreList) ?? []).sorted { ($0.count ?? 0) > ($1.count ?? 0) }.prefix(4)
-        var rows: [GenreRow] = []
-        for genre in genres {
-            if let page = try? await api.items(itemQuery(kind, sort: .rating, genre: genre.name)), !page.items.isEmpty {
-                rows.append(GenreRow(name: genre.name, items: page.items))
-            }
+        .task(id: model.libraryVersion) {
+            rows = (try? await model.api.libraryRows(type: kind.itemType)) ?? []
+            loaded = true
         }
-        genreRows = rows
+    }
+
+    private func route(for row: LibraryRow) -> Route? {
+        if row.key == "added" { return .library(kind, genre: nil) }
+        if row.key.hasPrefix("genre-") { return .library(kind, genre: String(row.key.dropFirst("genre-".count))) }
+        return nil
     }
 }
 
@@ -1036,46 +1246,26 @@ private struct LibraryBrowseSection: View {
     }
 }
 
-/// «Kategorier»: genre tiles with artwork.
+/// «Kategorier»: de samme fargede sjangerflisene som på iPad (GenreTile), to kolonner.
 private struct LibraryCategoriesSection: View {
     let kind: LibraryKind
     @Environment(AppModel.self) private var model
     @State private var genres: [Genre] = []
 
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 12) {
+        LazyVGrid(columns: columns, spacing: 10) {
             StaggeredForEach(genres) { genre in
                 NavigationLink(value: Route.library(kind, genre: genre.name)) {
-                    ArtworkView(url: model.api.imageURL(genre.backdropUrl, width: ImageWidth.thumb), aspectRatio: 16.0 / 10.0,
-                                cornerRadius: 16, placeholderSymbol: "square.grid.2x2")
-                        .overlay {
-                            LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
-                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        }
-                        .overlay(alignment: .bottomLeading) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(genre.name)
-                                    .font(.sora(17, .semibold, relativeTo: .headline))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                                if let count = genre.count {
-                                    Text("\(count)")
-                                        .font(.plexMono(11))
-                                        .foregroundStyle(.white.opacity(0.7))
-                                }
-                            }
-                            .padding(12)
-                        }
+                    GenreTile(genre: genre, height: 84, radius: 10, fontSize: 15)
                 }
                 .skjoldCardPress()
             }
         }
         .padding(.horizontal, PhoneMetrics.gutter)
         .task(id: model.libraryVersion) {
-            genres = ((try? await model.api.genres(type: kind.itemType)) ?? [])
-                .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+            genres = GenreTile.sorted((try? await model.api.genres(type: kind.itemType)) ?? [])
         }
     }
 }

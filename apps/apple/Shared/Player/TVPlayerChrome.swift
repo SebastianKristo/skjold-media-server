@@ -208,17 +208,15 @@ struct TVPlayerInfoCard: View {
                     .font(.plexMono(17, medium: true))
                     .tracking(1.4)
                     .foregroundStyle(Brand.goldLight)
-                Text(next.title.isEmpty ? (next.showTitle ?? "Neste episode") : next.title)
+                Text(NextEpisodeText.line(next))
                     .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(2)
-                Text([TVFormat.dotCode(next), next.showTitle, Format.runtime(next.runtime)].compactMap { $0 }.joined(separator: " · "))
+                Text([next.showTitle, Format.runtime(next.runtime)].compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 21, weight: .medium))
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)
-                Text(countdownText)
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.9))
+                TVNextCountdownLine(text: countdownText, progress: controller.nextCountdownProgress)
                     .padding(.top, 4)
             }
             .frame(width: 400, alignment: .leading)
@@ -229,11 +227,39 @@ struct TVPlayerInfoCard: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// The buttons are the system contextual actions («Spill av om 10» / «Spill av neste», «Lukk»).
     private var countdownText: String {
         if let seconds = controller.nextCountdown {
-            return seconds <= 0 ? "Starter nå …" : "Starter om \(seconds) s"
+            return seconds <= 0 ? "Starter nå …" : "Spill av om \(seconds)"
         }
-        return "Velg «Neste episode» for å fortsette"
+        if controller.nextWaitsForUser { return "Spill av neste når du er klar" }
+        return "Velg «Spill av nå» for å fortsette"
+    }
+}
+
+/// «Spill av om 10» with a gold bar that fills as the countdown runs (no bar without a countdown).
+private struct TVNextCountdownLine: View {
+    let text: String
+    let progress: Double?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(text)
+                .font(.system(size: 21, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.9))
+            if let progress {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.2))
+                        Capsule().fill(Brand.gold)
+                            .frame(width: geo.size.width * progress)
+                            .animation(.linear(duration: 1), value: progress)
+                    }
+                }
+                .frame(height: 5)
+            }
+        }
     }
 }
 #endif
