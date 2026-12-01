@@ -138,6 +138,11 @@ final class CastManager {
 
     /// Cast button: Google's device list (start discovery first – it otherwise waits for a tap on Google's own button).
     func presentDevicePicker() {
+        // Chromecast spiller fra serveren – ikke mulig i demoen («Prøv uten server»).
+        if DemoMode.isActive {
+            DemoMode.presentUnavailableNotice()
+            return
+        }
         #if canImport(GoogleCast)
         guard isSupported else { return }
         let context = GCKCastContext.sharedInstance()

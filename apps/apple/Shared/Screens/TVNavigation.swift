@@ -346,9 +346,24 @@ private struct TVPlainFocusStyle: ButtonStyle {
 
 /// First page of a menu destination.
 struct TVDestinationRoot: View {
+    @Environment(AppModel.self) private var model
     let destination: TVDestination
 
     var body: some View {
+        page
+            // «Prøv uten server»: liten «DEMO»-pille øverst til høyre på alle sidene.
+            .overlay(alignment: .topTrailing) {
+                if model.isDemo {
+                    DemoPill(size: 22)
+                        .padding(.top, 24)
+                        .padding(.trailing, 64)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var page: some View {
         switch destination {
         case .search:
             // Navigasjonslinjen må være synlig her: systemets søkefelt (`.searchable`) bor i den på tvOS.
@@ -366,7 +381,8 @@ struct TVDestinationRoot: View {
         case .calendar:
             TVCalendarView().toolbar(.hidden, for: .navigationBar)
         case .party:
-            TVPartyScreen().toolbar(.hidden, for: .navigationBar)
+            DemoGate(title: "Se sammen", systemImage: "person.2") { TVPartyScreen() }
+                .toolbar(.hidden, for: .navigationBar)
         case .settings:
             SettingsView()
                 .safeAreaPadding(.leading, TVChrome.rail)

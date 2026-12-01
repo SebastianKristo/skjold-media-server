@@ -423,21 +423,25 @@ struct CastActionButton: View {
     /// Samme størrelse som de andre runde knappene på detaljsiden (46 pt på iPad), så teksten står på linje.
     var circle: CGFloat = 52
     var labelWidth: CGFloat = 92
+    /// iPad: Plex-målene (mørk sirkel, 10 pt ned til teksten, tekst 13 pt grå). Ellers som før.
+    var pad = false
     @State private var cast = CastManager.shared
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: pad ? 10 : 8) {
             ZStack {
                 Circle().fill(Color.clear)
                     .frame(width: circle, height: circle)
-                    .skjoldGlass(.clear, in: Circle(), tint: cast.isConnected ? Theme.accent.opacity(0.35) : Color.white.opacity(0.10), interactive: true)
+                    .skjoldGlass(.clear, in: Circle(),
+                                 tint: cast.isConnected ? Theme.accent.opacity(0.35) : (pad ? Color.black.opacity(0.35) : Color.white.opacity(0.10)),
+                                 interactive: true)
                 // The whole circle is the button (the glyph is drawn 24 pt in the middle)
                 CastButton(tint: cast.isConnected ? UIColor(Theme.accent) : .white)
                     .frame(width: circle, height: circle)
             }
             Text(cast.isConnected ? (cast.deviceName ?? "Caster") : "Cast")
-                .font(.caption.weight(.medium))
-                .foregroundStyle(.white.opacity(0.7))
+                .font(pad ? .system(size: 13, weight: .regular) : .caption.weight(.medium))
+                .foregroundStyle(.white.opacity(pad ? 0.6 : 0.7))
                 .multilineTextAlignment(.center)
                 .lineLimit(2)
                 .fixedSize(horizontal: false, vertical: true)

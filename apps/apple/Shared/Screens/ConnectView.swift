@@ -55,6 +55,20 @@ struct ConnectView: View {
 
                 OnboardingPrimaryButton(title: "Fortsett", isLoading: isConnecting, action: connect)
                     .padding(.top, 4)
+
+                // «Prøv uten server»: hele appen med åpne filmer fra Blender Foundation, uten egen server (Shared/Demo).
+                OnboardingSecondaryButton(title: "Prøv uten server", systemImage: "play.rectangle.on.rectangle") {
+                    focus = nil
+                    model.startDemo()
+                }
+                .disabled(isConnecting)
+                .accessibilityHint("Åpner appen med eksempelinnhold. Ingenting lagres.")
+
+                Text("Ingen server ennå? Se hvordan appen virker med åpne filmer fra Blender Foundation.")
+                    .font(.footnote)
+                    .foregroundStyle(OnboardingPalette.tertiary)
+                    .padding(.horizontal, 8)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             .animation(.spring(duration: 0.35), value: errorMessage)
             .animation(.spring(duration: 0.35), value: showAdvanced)

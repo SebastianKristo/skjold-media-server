@@ -100,13 +100,28 @@ final class PlayerController {
     @ObservationIgnored private var duration: Double = 0
     @ObservationIgnored private(set) var currentTime: Double = 0
     @ObservationIgnored private var pendingSeek: Double?
+    /// Startposisjonen elementet ble spolt til før det ble lagt i spilleren (kontrolleres når det er klart).
+    @ObservationIgnored private var startSeek: Double?
+    /// Nytt element som ikke har startet ennå – første `play` skjer når det er klart (og TV-en har byttet modus).
+    @ObservationIgnored private var awaitingFirstPlay = false
+    /// Apple TV: skjermmodusen byttes mens elementet laster; avspillingen venter på byttet.
+    @ObservationIgnored private var displayHold = false
+    @ObservationIgnored private var startAfterDisplay = false
+    @ObservationIgnored private var displayTask: Task<Void, Never>?
+    /// Neste episode er hentet på forhånd (detaljen ligger klar når den starter).
+    @ObservationIgnored private var nextPrefetched = false
+    @ObservationIgnored private var trickplayPrefetched = false
     // Seeking («chase seek», Apple QA1820): one AVPlayer seek at a time, the newest target wins. Every seek makes
     // AVPlayer cancel its segment request and ask for a new one – over HLS from the server (Jellyfin restarts the
     // transcoder for a far segment) a burst of seeks from scrubbing / double-taps queued up restarts.
     @ObservationIgnored private var seekInFlight = false
     @ObservationIgnored private var chaseTarget: Double?
     @ObservationIgnored private var playAfterSeek = false
+    /// Øker for hver spoling og hvert nytt element – svar fra eldre spolinger ignoreres.
     @ObservationIgnored private var seekGeneration = 0
+    /// Målet og nøyaktigheten til spolingen som pågår / venter.
+    @ObservationIgnored private var inFlightTarget: Double?
+    @ObservationIgnored private var chasePrecision: SeekPrecision = .fast
     /// Target of a seek that has not finished yet – shown on the timeline (and reported) instead of the old position.
     @ObservationIgnored private(set) var seekTarget: Double?
     @ObservationIgnored private var timeObserver: Any?
@@ -201,6 +216,7 @@ final class PlayerController {
         externalObservation = nil
         loadTask?.cancel()
         subtitleTask?.cancel()
+        displayTask?.cancel()
         stopRemoteSession()
         removeItemObservers()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
@@ -245,6 +261,8 @@ final class PlayerController {
         fallbackLevel = 0
         itemHasPlayed = false
         reconnectAttempts = 0
+        nextPrefetched = false
+        trickplayPrefetched = false
     }
 
     private func begin(itemId: String, startPosition: Double?) async {
@@ -262,25 +280,48 @@ final class PlayerController {
         #endif
 
         do {
-            let detail = try await model.api.item(itemId)
-            guard !Task.isCancelled else { return }
-            self.detail = detail
-            self.summary = detail.summary
-            applyTitles(detail.summary)
-            loadEpisodeLists(for: detail.summary)
-            let source = chosenSource(in: detail)
             let requestedAudio = itemId == request.itemId ? request.audioIndex : nil
-            if let requestedAudio, (source?.audioTracks ?? []).contains(where: { $0.index == requestedAudio }) {
-                selectedAudioIndex = requestedAudio
-            } else {
-                selectedAudioIndex = Self.chooseAudio(source?.audioTracks ?? [], preferences: model.preferences)
-            }
             quality = model.preferredQuality
-            let start = startPosition ?? (detail.userData.isResumable ? detail.userData.position : 0)
-            let playback = try await requestPlayback(start: start, burnSubtitleId: nil, mediaSourceId: source?.id)
-            guard !Task.isCancelled else { return }
-            await prepareDisplay(for: playback)
-            guard !Task.isCancelled else { return }
+            // Detaljsiden (eller forhåndslastingen av neste episode) har som regel nettopp hentet elementet – da kan
+            // avspillingen bestilles med en gang i stedet for etter en ny runde mot serveren.
+            if let recent = model.api.recentItem(itemId) {
+                useDetail(recent)
+                let source = chosenSource(in: recent)
+                selectedAudioIndex = Self.audioChoice(requested: requestedAudio, in: source, preferences: model.preferences)
+                let start = startPosition ?? (recent.userData.isResumable ? recent.userData.position : 0)
+                let playback = try await requestPlayback(start: start, burnSubtitleId: nil, mediaSourceId: source?.id)
+                guard !Task.isCancelled else { return }
+                apply(playback, startAt: start, initialSelection: true)
+                return
+            }
+            // Ingen fersk detalj: be om elementet og avspillingen samtidig. Serveren finner startposisjonen selv
+            // (`resume`, docs/API.md «Playback») og lydsporet etter innstillingene.
+            selectedAudioIndex = requestedAudio
+            let wantedSource = itemId == request.itemId ? request.mediaSourceId : nil
+            let api = model.api
+            async let detailCall = api.item(itemId)
+            async let playbackCall = requestPlayback(start: startPosition ?? 0, burnSubtitleId: nil, mediaSourceId: wantedSource,
+                                                     resumeOnServer: startPosition == nil)
+            let (detail, first) = try await (detailCall, playbackCall)
+            guard !Task.isCancelled else {
+                stopSession(of: first)
+                return
+            }
+            useDetail(detail)
+            let source = chosenSource(in: detail)
+            // Startposisjonen fra serveren; en eldre server (uten `resume`) eller en posisjon under 30 s gir 0 – da
+            // gjelder appens egen regel som før.
+            let start = startPosition ?? (first.startPosition > 0 ? first.startPosition
+                : (detail.userData.isResumable ? detail.userData.position : 0))
+            var playback = first
+            let wantedAudio = Self.audioChoice(requested: requestedAudio, in: source, preferences: model.preferences)
+            if let wantedAudio, wantedAudio != first.selectedAudioIndex {
+                // Serveren valgte et annet lydspor enn appen ville (språkkodene sammenlignes litt ulikt): be på nytt.
+                stopSession(of: first)
+                selectedAudioIndex = wantedAudio
+                playback = try await requestPlayback(start: start, burnSubtitleId: nil, mediaSourceId: first.mediaSourceId)
+                guard !Task.isCancelled else { return }
+            }
             apply(playback, startAt: start, initialSelection: true)
         } catch is CancellationError {
         } catch {
@@ -288,6 +329,28 @@ final class PlayerController {
             errorMessage = error.localizedDescription
             notifyIfChanged()
         }
+    }
+
+    private func useDetail(_ detail: ItemDetail) {
+        self.detail = detail
+        self.summary = detail.summary
+        applyTitles(detail.summary)
+        loadEpisodeLists(for: detail.summary)
+    }
+
+    /// Lydsporet valgt på detaljsiden (hvis det finnes i kilden), ellers etter innstillingene.
+    nonisolated static func audioChoice(requested: Int?, in source: MediaSource?, preferences: Preferences) -> Int? {
+        let tracks = source?.audioTracks ?? []
+        if let requested, tracks.contains(where: { $0.index == requested }) { return requested }
+        return chooseAudio(tracks, preferences: preferences)
+    }
+
+    /// Avslutter en HLS-økt vi ikke bruker likevel (serveren rydder den ellers bort etter 60 s).
+    private func stopSession(of playback: PlaybackInfo) {
+        guard playback.isHls, !playback.sessionId.isEmpty else { return }
+        let api = model.api
+        let sessionId = playback.sessionId
+        Task { try? await api.stopHLS(sessionId) }
     }
 
     /// The version picked on the detail page (only for the item that was asked for), else the first one.
@@ -299,10 +362,14 @@ final class PlayerController {
         return detail.mediaSources.first
     }
 
-    private func requestPlayback(start: Double, burnSubtitleId: String?, mediaSourceId: String?) async throws -> PlaybackInfo {
+    /// `resumeOnServer`: serveren regner ut startposisjonen fra den lagrede posisjonen (`resume: true`, uten
+    /// `startPosition`) – brukes når appen ber om avspillingen før den har elementet.
+    private func requestPlayback(start: Double, burnSubtitleId: String?, mediaSourceId: String?,
+                                 resumeOnServer: Bool = false) async throws -> PlaybackInfo {
         var body = PlaybackRequest(mediaSourceId: mediaSourceId, quality: quality, startPosition: start,
                                    audioIndex: selectedAudioIndex, subtitleId: burnSubtitleId,
                                    burnSubtitles: burnSubtitleId != nil, device: DeviceProfile.current())
+        body.resume = resumeOnServer ? true : nil
         if fallbackLevel >= 1 { body.noDirectPlay = true }
         if fallbackLevel >= 2 { body.forceTranscode = true }
         if isExternalPlaybackActive {
@@ -332,7 +399,15 @@ final class PlayerController {
             notifyIfChanged()
             return
         }
-        replaceItem(url: url, start: start)
+        let asset = AVURLAsset(url: url)
+        #if os(tvOS)
+        // «Tilpass innhold»: TV-en bytter modus mens strømmen laster, ikke før den begynner å laste.
+        let holdForDisplay = displayMatcher.isEnabled
+        replaceItem(asset: asset, start: start, holdForDisplay: holdForDisplay)
+        if holdForDisplay { matchDisplay(for: playback, asset: asset) }
+        #else
+        replaceItem(asset: asset, start: start)
+        #endif
 
         if playback.subtitleBurnedIn, let burnedId = playback.selectedSubtitleId {
             // Image subtitle burned into the video by the server – nothing to render.
@@ -371,7 +446,7 @@ final class PlayerController {
         audioTracks = []
         subtitleTracks = entry.subtitles.map(\.track)
         nextCandidate = model.downloads.nextOfflineEpisode(after: item)?.item
-        replaceItem(url: file, start: start)
+        replaceItem(asset: AVURLAsset(url: file), start: start)
         let audioLanguage = entry.detail?.mediaSources.first?.audioTracks.first?.language
         if let pick = Self.chooseSubtitle(subtitleTracks, preferences: model.preferences, audioLanguage: audioLanguage) {
             selectSubtitle(pick)
@@ -399,21 +474,39 @@ final class PlayerController {
 
     // MARK: AVPlayer item
 
-    private func replaceItem(url: URL, start: Double) {
+    private func replaceItem(asset: AVURLAsset, start: Double, holdForDisplay: Bool = false) {
         removeItemObservers()
-        let item = AVPlayerItem(asset: AVURLAsset(url: url))
+        let item = AVPlayerItem(asset: asset)
         #if os(iOS) || os(tvOS)
         item.externalMetadata = makeExternalMetadata()
         loadArtwork(into: item)
         #endif
-        pendingSeek = start > 1 ? start : nil
+        // HLS: begynn med varianten i master-spillelisten i stedet for å måle båndbredden først.
+        item.startsOnFirstEligibleVariant = true
+        pendingSeek = nil
         itemStartPosition = start
         seekGeneration += 1
         seekInFlight = false
         seekStartedAt = nil
         chaseTarget = nil
+        inFlightTarget = nil
         seekTarget = nil
         playAfterSeek = false
+        awaitingFirstPlay = true
+        displayHold = holdForDisplay
+        startAfterDisplay = false
+        if start > 1 {
+            // Gjenoppta: spol elementet før det legges i spilleren, så første forespørsel gjelder startposisjonen.
+            // Ellers henter AVPlayer begynnelsen først og spoler etterpå – over HLS starter serveren da omkodingen
+            // to ganger (fra 0 og så fra posisjonen). Uten fullføringsblokk: AVPlayerItem tar bare imot en når det er klart.
+            item.seek(to: CMTime(seconds: start, preferredTimescale: 600), toleranceBefore: SeekPrecision.resume.before,
+                      toleranceAfter: SeekPrecision.resume.after, completionHandler: nil)
+            startSeek = start
+            seekTarget = start
+            currentTime = start
+        } else {
+            startSeek = nil
+        }
 
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] _, _ in
             Task { @MainActor in self?.itemStatusChanged() }
@@ -451,7 +544,6 @@ final class PlayerController {
                 Task { @MainActor in self?.playbackStateChanged(paused: paused) }
             }
         }
-        if pendingSeek == nil { player.play() }
     }
 
     private func removeItemObservers() {
@@ -476,12 +568,29 @@ final class PlayerController {
             applyLegibleSelection()
             updateNowPlaying(force: true)
             if let target = pendingSeek {
-                // Start / resume position, or a seek the user made while the item was still loading
+                // A seek the user (or «Se sammen») made while the item was still loading
                 pendingSeek = nil
+                startSeek = nil
                 seekTarget = target
                 chaseTarget = target
-                playAfterSeek = true
+                playAfterSeek = awaitingFirstPlay
                 if !seekInFlight { performChaseSeek() }
+            } else if let wanted = startSeek {
+                startSeek = nil
+                let now = item.currentTime().seconds
+                if now.isFinite, abs(now - wanted) <= 10 {
+                    seekTarget = nil
+                    startPlayback()
+                } else {
+                    // Den tidlige spolingen ble ikke fulgt: spol nå, som før.
+                    seekTarget = wanted
+                    chaseTarget = wanted
+                    chasePrecision = .resume
+                    playAfterSeek = true
+                    if !seekInFlight { performChaseSeek() }
+                }
+            } else if awaitingFirstPlay {
+                startPlayback()
             }
             notifyIfChanged()
         case .failed:
@@ -502,6 +611,7 @@ final class PlayerController {
         } else if !hasReportedStart {
             hasReportedStart = true
             report(event: "start", paused: false)
+            prefetchTrickplay()
         }
         notifyIfChanged()
     }
@@ -558,7 +668,7 @@ final class PlayerController {
         let segment = segments.first { ($0.type == .intro || $0.type == .recap) && time >= $0.start && time < $0.end - 0.5 }
         if let segment, model.preferences.autoSkipIntro, !autoSkipped.contains(segment.id), partySync?.follower != true {
             autoSkipped.insert(segment.id)
-            seek(to: segment.end)
+            skipSegment(to: segment.end)
             flash(segment.type == .intro ? "Intro hoppet over" : "Sammendrag hoppet over")
             if activeSkipSegment != nil { activeSkipSegment = nil }
             return
@@ -573,6 +683,12 @@ final class PlayerController {
         }
         let credits = segments.filter { $0.type == .credits }.max { $0.start < $1.start }
         let creditsStart = credits?.start ?? max(duration - 30, duration * 0.96)
+        if !nextPrefetched, !isOffline, time >= min(creditsStart, duration - 120) - 60 {
+            // Hent neste episode litt før rulleteksten, så den kan bestilles med en gang den skal starte.
+            nextPrefetched = true
+            let api = model.api
+            Task { _ = try? await api.item(next.id) }
+        }
         guard time >= creditsStart else {
             clearNextOffer()
             autoplayCancelled = false
@@ -611,7 +727,7 @@ final class PlayerController {
     func skipActiveSegment() {
         guard let segment = activeSkipSegment else { return }
         autoSkipped.insert(segment.id)
-        seek(to: segment.end)
+        skipSegment(to: segment.end)
         activeSkipSegment = nil
         notifyIfChanged()
     }
@@ -620,44 +736,93 @@ final class PlayerController {
     func seek(to seconds: Double) {
         guard seconds.isFinite else { return }
         if let partySync, !partySync.allowsSeek(to: seconds) { return }
-        performSeek(to: seconds)
+        performSeek(to: seconds, precision: .fast)
     }
 
-    /// «Se sammen» follows the room's timeline (not sent back to the room).
+    /// Hopper over intro / sammendrag: lander aldri før slutten (et nøkkelbilde like etter er greit).
+    private func skipSegment(to end: Double) {
+        guard end.isFinite else { return }
+        if let partySync, !partySync.allowsSeek(to: end) { return }
+        performSeek(to: end, precision: .forward)
+    }
+
+    /// «Se sammen» follows the room's timeline (not sent back to the room) – exact, the room compares positions.
     func partySeek(to seconds: Double) {
         guard seconds.isFinite else { return }
-        performSeek(to: seconds)
+        performSeek(to: seconds, precision: .exact)
     }
 
     /// A seek is running or waiting for the item to load.
-    var isSeeking: Bool { seekInFlight || pendingSeek != nil }
+    var isSeeking: Bool { seekInFlight || pendingSeek != nil || startSeek != nil }
 
-    private func performSeek(to seconds: Double) {
+    /// Hvor nøyaktig en spoling må treffe. Litt slingringsmonn lar AVPlayer lande på et nøkkelbilde i nærheten i stedet
+    /// for å dekode seg frem til eksakt tid (over HLS: fra starten av segmentet) – merkbart raskere, særlig for 4K.
+    enum SeekPrecision {
+        /// Brukerens spoling (tidslinje, ±10 s, tastatur, låseskjerm): innen ett sekund.
+        case fast
+        /// «Hopp over intro»: aldri før slutten av introen, gjerne litt etter.
+        case forward
+        /// «Se sammen»: eksakt, rommet sammenligner posisjoner.
+        case exact
+        /// Gjenoppta: gjerne inntil tre sekunder før (litt kontekst), aldri etter.
+        case resume
+
+        var before: CMTime {
+            switch self {
+            case .fast: CMTime(seconds: 1, preferredTimescale: 600)
+            case .forward, .exact: .zero
+            case .resume: CMTime(seconds: 3, preferredTimescale: 600)
+            }
+        }
+
+        var after: CMTime {
+            switch self {
+            case .fast: CMTime(seconds: 1, preferredTimescale: 600)
+            case .forward: CMTime(seconds: 2, preferredTimescale: 600)
+            case .exact: CMTime(seconds: 0.5, preferredTimescale: 600)
+            case .resume: .zero
+            }
+        }
+    }
+
+    private func performSeek(to seconds: Double, precision: SeekPrecision) {
         let target = duration > 1 ? min(max(0, seconds), duration - 0.5) : max(0, seconds)
         seekTarget = target
         currentTime = target
         guard let item = player.currentItem, item.status == .readyToPlay else {
             // Still loading (start, quality / audio switch): seek there when ready instead of to the start position
             pendingSeek = target
+            chasePrecision = precision
             notifyIfChanged()
             return
         }
         chaseTarget = target
-        if !seekInFlight { performChaseSeek() }
+        chasePrecision = precision
+        if !seekInFlight {
+            performChaseSeek()
+        } else if let running = inFlightTarget, abs(running - target) > 30 {
+            // Langt unna spolingen som pågår (dra langt på tidslinjen etter et slipp): ikke vent på et mål vi ikke vil
+            // ha lenger. AVPlayer avbryter den gamle (og serveren slipper å omkode et segment ingen skal se).
+            performChaseSeek()
+        }
     }
 
     /// Seeks to `chaseTarget`; when a newer target arrived meanwhile, seeks again once this seek has finished.
     private func performChaseSeek() {
         guard let target = chaseTarget else {
             seekInFlight = false
+            inFlightTarget = nil
             return
         }
         chaseTarget = nil
         seekInFlight = true
+        inFlightTarget = target
         if seekStartedAt == nil { seekStartedAt = Date() }
+        seekGeneration += 1
         let generation = seekGeneration
+        let precision = chasePrecision
         player.seek(to: CMTime(seconds: target, preferredTimescale: 600),
-                    toleranceBefore: .zero, toleranceAfter: CMTime(seconds: 0.5, preferredTimescale: 600)) { [weak self] _ in
+                    toleranceBefore: precision.before, toleranceAfter: precision.after) { [weak self] _ in
             Task { @MainActor in
                 guard let self, generation == self.seekGeneration else { return }
                 if self.chaseTarget != nil {
@@ -665,6 +830,7 @@ final class PlayerController {
                     return
                 }
                 self.seekInFlight = false
+                self.inFlightTarget = nil
                 self.seekTarget = nil
                 if let started = self.seekStartedAt {
                     self.lastSeekDuration = min(5, max(0.1, Date().timeIntervalSince(started)))
@@ -672,10 +838,30 @@ final class PlayerController {
                 }
                 if self.playAfterSeek {
                     self.playAfterSeek = false
-                    self.player.play()
+                    self.startPlayback()
                 }
                 self.updateNowPlaying(force: true)
             }
+        }
+    }
+
+    /// Første start av et nytt element. Direkte fil / remux / nedlastet: spill med en gang det er klart – AVPlayer
+    /// venter ellers til den mener bufferen holder til slutten, og går tilbake til å vente hvis den går tom. Omkoding
+    /// får vente som vanlig (serveren lager segmentene i sanntid).
+    private func startPlayback() {
+        guard awaitingFirstPlay else {
+            player.play()
+            return
+        }
+        if displayHold {
+            startAfterDisplay = true
+            return
+        }
+        awaitingFirstPlay = false
+        if isOffline || info?.method != "transcode" {
+            player.playImmediately(atRate: player.defaultRate > 0 ? player.defaultRate : 1)
+        } else {
+            player.play()
         }
     }
 
@@ -929,8 +1115,6 @@ final class PlayerController {
             do {
                 let playback = try await self.requestPlayback(start: position, burnSubtitleId: burn, mediaSourceId: mediaSourceId)
                 guard !Task.isCancelled else { return }
-                await self.prepareDisplay(for: playback)
-                guard !Task.isCancelled else { return }
                 self.apply(playback, startAt: position, initialSelection: false)
             } catch is CancellationError {
             } catch {
@@ -1002,8 +1186,6 @@ final class PlayerController {
             do {
                 let playback = try await self.requestPlayback(start: position, burnSubtitleId: burn, mediaSourceId: mediaSourceId)
                 guard !Task.isCancelled else { return }
-                await self.prepareDisplay(for: playback)
-                guard !Task.isCancelled else { return }
                 self.apply(playback, startAt: position, initialSelection: false)
             } catch is CancellationError {
             } catch {
@@ -1018,14 +1200,44 @@ final class PlayerController {
         notifyIfChanged()
     }
 
-    /// Apple TV: skjermmodus etter innholdet før første bilde (no-op på iPhone, iPad og Mac).
-    private func prepareDisplay(for playback: PlaybackInfo) async {
-        #if os(tvOS)
-        guard let url = model.api.mediaURL(playback.url) else { return }
+    #if os(tvOS)
+    /// Apple TV: skjermmodus etter innholdet før første bilde. Strømmen laster mens TV-en bytter (det tar 1–3 s);
+    /// avspillingen starter når begge deler er ferdige.
+    private func matchDisplay(for playback: PlaybackInfo, asset: AVURLAsset) {
         let source = detail.flatMap { detail in
             detail.mediaSources.first { $0.id == playback.mediaSourceId } ?? chosenSource(in: detail)
         }
-        await displayMatcher.prepare(video: source?.video, method: playback.method, url: url)
+        let item = player.currentItem
+        displayTask?.cancel()
+        displayTask = Task { [weak self] in
+            guard let self else { return }
+            await self.displayMatcher.prepare(video: source?.video, method: playback.method, asset: asset)
+            guard !Task.isCancelled, !self.stopped, self.player.currentItem === item else { return }
+            self.displayHold = false
+            if self.startAfterDisplay {
+                self.startAfterDisplay = false
+                self.startPlayback()
+            }
+        }
+    }
+    #endif
+
+    /// Varmer trickplay-arkene når filmen har startet (ikke før – de skal ikke konkurrere med de første segmentene),
+    /// så miniatyrene vises med en gang man drar på tidslinjen.
+    private func prefetchTrickplay() {
+        #if !os(tvOS)
+        guard !trickplayPrefetched, let trickplay = info?.trickplay, trickplay.count > 0 else { return }
+        trickplayPrefetched = true
+        let perSheet = max(1, trickplay.columns * trickplay.rows)
+        let sheets = min(40, (trickplay.count + perSheet - 1) / perSheet)
+        let api = model.api
+        let urls = (0..<sheets).compactMap { api.url(trickplay.sheetPath($0)) }
+        let current = itemId
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(3))
+            guard let self, !self.stopped, self.itemId == current else { return }
+            ImagePipeline.shared.prefetch(urls)
+        }
         #endif
     }
 
