@@ -15,9 +15,13 @@ struct TrickplayThumbnail: View {
         let pos = trickplay.position(at: time)
         let path = trickplay.sheetPath(pos.sheet)
         let height = width * CGFloat(trickplay.height / max(trickplay.width, 1))
+        // Arket ligger som regel klart i minnet (PlayerController varmer dem når filmen starter) – vis det i samme
+        // bilde i stedet for svart til `.task` har kjørt.
+        let shown = (loadedPath == path ? sheet : nil)
+            ?? model.api.url(path).flatMap { ImagePipeline.shared.cachedImage(for: $0) }
         ZStack(alignment: .topLeading) {
             Color.black
-            if let sheet, loadedPath == path {
+            if let sheet = shown {
                 // Scaled from the sheet's real pixel size (thumbnail width → `width`): a last sheet may hold fewer
                 // rows / columns than `columns × rows`, and stretching it to the full grid would pick wrong tiles.
                 let scale = width / CGFloat(max(trickplay.width, 1))
@@ -32,7 +36,7 @@ struct TrickplayThumbnail: View {
         .frame(width: width, height: height, alignment: .topLeading)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .task(id: path) {
-            guard let url = model.api.url(path) else { return }
+            guard loadedPath != path, let url = model.api.url(path) else { return }
             if let image = await ImagePipeline.shared.image(for: url) {
                 sheet = image
                 loadedPath = path
