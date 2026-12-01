@@ -10,6 +10,9 @@ import UIKit
 // "Hopp over intro" / "Hopp over rulleteksten" as a white capsule above the timeline.
 // «Spillekø» (bare episoder): sveip opp eller trykk «Spillekø» → rad med episodekort nederst (PlayQueuePanel.swift);
 // sveip ned, trykk på videoen eller pila skjuler den. Mens den er åpen skjules kontrollene ikke automatisk.
+// «Neste episode» (som Plex): det lille kortet kommer når rulleteksten starter («Spill av» / «Lukk», ingen nedtelling),
+// og de siste ~10 sekundene tar helsiden «Etter avspilling» over med nedtellingen (PostPlayView.swift). Statuslinjen
+// synes mens den er åpen; sveip ned lukker siden, ✕ lukker spilleren.
 
 // MARK: - Video surface
 
@@ -98,12 +101,15 @@ final class CustomPlayerHostingController: UIHostingController<AnyView> {
     let controller: PlayerController
     let pip = PictureInPictureHolder()
     private var isInPictureInPicture = false
+    /// Helsiden etter avspilling er åpen – da synes statuslinjen (som hos Plex).
+    private var showsStatusBar = false
 
     init(controller: PlayerController) {
         self.controller = controller
         super.init(rootView: AnyView(EmptyView()))
         modalPresentationStyle = .fullScreen
         view.backgroundColor = .black
+        controller.usesPostPlay = true
         rootView = AnyView(
             CustomPlayerView(controller: controller, pip: pip) { [weak self] in self?.close() }
                 .environment(controller.model)
@@ -111,6 +117,7 @@ final class CustomPlayerHostingController: UIHostingController<AnyView> {
         pip.onWillStart = { [weak self] in
             guard let self else { return }
             self.isInPictureInPicture = true
+            self.controller.postPlaySuspended = true
             PlayerPresenter.shared.activeCustomPlayer = self
             self.dismiss(animated: true)
         }
@@ -122,21 +129,30 @@ final class CustomPlayerHostingController: UIHostingController<AnyView> {
                 completion(true)
             }
             self.isInPictureInPicture = false
+            self.controller.postPlaySuspended = false
             PlayerPresenter.shared.activeCustomPlayer = nil
         }
         pip.onDidStopWithoutRestore = { [weak self] in
             guard let self else { return }
             self.isInPictureInPicture = false
+            self.controller.postPlaySuspended = false
             if self.presentingViewController == nil { self.controller.stop() }
             PlayerPresenter.shared.activeCustomPlayer = nil
         }
         controller.onRequestDismiss = { [weak self] in self?.close() }
+        controller.onPostPlayChange = { [weak self] open in
+            guard let self else { return }
+            self.showsStatusBar = open
+            UIView.animate(withDuration: 0.3) { self.setNeedsStatusBarAppearanceUpdate() }
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    override var prefersStatusBarHidden: Bool { true }
+    override var prefersStatusBarHidden: Bool { !showsStatusBar }
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
 
@@ -215,7 +231,7 @@ struct CustomPlayerView: View {
                     .transition(.opacity)
             }
 
-            if controlsVisible {
+            if controlsVisible && !queueOpen {
                 controls
                     .transition(.opacity)
             }
@@ -225,10 +241,19 @@ struct CustomPlayerView: View {
             nextEpisodeCard
 
             if queueOpen {
+                // Som Plex: bildet forsvinner bak svart, kontrollene skjules og køen står nederst. Trykk i det svarte lukker.
+                Color.black.opacity(0.96)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { closeQueue() }
+                    .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded(handleSwipe))
+                    .transition(.opacity)
+                    .zIndex(4)
+                    .accessibilityHidden(true)
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    PlayQueuePanel(controller: controller, cardWidth: sizeClass == .regular ? 280 : 200,
-                                   gutter: sizeClass == .regular ? 40 : 20) { item in
+                    PlayQueuePanel(controller: controller, cardWidth: sizeClass == .regular ? 157 : 150,
+                                   gutter: sizeClass == .regular ? 24 : 20, plexStyle: true) { item in
                         if item.id != controller.itemId { controller.playFromQueue(item) }
                         closeQueue()
                     } onClose: {
@@ -240,6 +265,13 @@ struct CustomPlayerView: View {
                 }
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 .zIndex(5)
+            }
+
+            // «Etter avspilling»: helsiden over alt annet (videoen står på pause bak).
+            if let content = controller.postPlay {
+                postPlayPage(content)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .zIndex(20)
             }
 
             // «Undertekster» / «Innstillinger»: black card at the bottom centre
@@ -254,6 +286,7 @@ struct CustomPlayerView: View {
         // The «Undertekster» / «Innstillinger» card springs up from the bottom.
         .animation(Motion.respecting(Motion.entrance, reduceMotion: reduceMotion), value: sheetPage)
         .animation(Motion.respecting(Motion.entrance, reduceMotion: reduceMotion), value: queueOpen)
+        .animation(Motion.respecting(Motion.entrance, reduceMotion: reduceMotion), value: controller.postPlay != nil)
         .preferredColorScheme(.dark)
         .persistentSystemOverlays(.hidden)
         // Sveip opp fra kanten åpner «Spillekø» før hjem-indikatoren tar den (et nytt sveip går hjem som vanlig).
@@ -274,6 +307,28 @@ struct CustomPlayerView: View {
         .onChange(of: controller.queue.isEmpty) { _, empty in
             if empty, queueOpen { closeQueue() }
         }
+        .onChange(of: controller.postPlay != nil) { _, open in
+            // Helsiden tar over: lukk køen og arkene, så spilleren er ryddig når siden sveipes bort.
+            if open {
+                sheetPage = nil
+                if queueOpen { closeQueue() }
+            }
+        }
+    }
+
+    /// Helsiden «Etter avspilling» (PostPlayView.swift). AnyView: hold de generiske typene grunne.
+    private func postPlayPage(_ content: PostPlayContent) -> AnyView {
+        AnyView(
+            PostPlayView(content: content,
+                         onReplay: { controller.replayFromPostPlay() },
+                         onPlayNext: { controller.playNextFromPostPlay() },
+                         onPlay: { controller.playFromPostPlay($0) },
+                         onDismiss: {
+                             controller.closePostPlay()
+                             showControls(autoHide: false)
+                         },
+                         onClosePlayer: onClose)
+        )
     }
 
     // MARK: Controls
@@ -455,7 +510,7 @@ struct CustomPlayerView: View {
     @ViewBuilder
     private var nextEpisodeCard: some View {
         ZStack {
-            if controller.nextEpisode != nil, !queueOpen {
+            if controller.nextEpisode != nil, !queueOpen, controller.postPlay == nil {
                 VStack {
                     Spacer()
                     HStack {
@@ -519,6 +574,8 @@ struct CustomPlayerView: View {
     private var keyboardShortcuts: some View {
         ZStack {
             Button("Spill av / pause") {
+                // Helsiden etter avspilling: videoen står på pause bak og skal ikke spille videre i det skjulte.
+                guard controller.postPlay == nil else { return }
                 controller.togglePlayPause()
                 showControls(autoHide: true)
             }
@@ -528,7 +585,13 @@ struct CustomPlayerView: View {
             Button("Tilbake 1 minutt") { skip(-60) }.keyboardShortcut(.leftArrow, modifiers: .shift)
             Button("Frem 1 minutt") { skip(60) }.keyboardShortcut(.rightArrow, modifiers: .shift)
             Button("Lukk") {
-                if queueOpen { closeQueue() } else { onClose() }
+                if controller.postPlay != nil {
+                    controller.closePostPlay()
+                } else if queueOpen {
+                    closeQueue()
+                } else {
+                    onClose()
+                }
             }
             .keyboardShortcut(.escape, modifiers: [])
             Button("Undertekster") { sheetPage = .subtitles }.keyboardShortcut("c", modifiers: [])

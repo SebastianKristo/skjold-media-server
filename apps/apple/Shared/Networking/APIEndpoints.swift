@@ -255,6 +255,15 @@ extension APIClient {
         try await get("/api/genres", query: [URLQueryItem(name: "type", value: type)])
     }
 
+    /// «Anbefalt» på biblioteksiden i det utvidede oppsettet (Begynn å se, Gjenoppdag, Mer i <sjanger> …).
+    func libraryRows(type: String) async throws -> [LibraryRow] {
+        let response: LibraryRowsResponse = try await get("/api/recommended", query: [
+            URLQueryItem(name: "type", value: type),
+            URLQueryItem(name: "layout", value: "extended"),
+        ])
+        return response.rows
+    }
+
     func search(_ text: String) async throws -> SearchResults {
         try await get("/api/search", query: [URLQueryItem(name: "q", value: text)])
     }

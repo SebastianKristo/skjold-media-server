@@ -2,6 +2,8 @@ import SwiftUI
 
 // «Neste episode» i spilleren på iPhone, iPad og Mac: bilde, «S1 · E4 · Tittel», «Spill av om 10» med fyll som går
 // og «Lukk». Etter tre episoder på rad av seg selv: bare «Spill av neste» og «Spill av neste når du er klar».
+// iPhone/iPad (som Plex): kortet kommer når rulleteksten starter, uten nedtelling – bare «Spill av» og «Lukk». Nedtellingen
+// står på helsiden etter avspilling de siste ~10 sekundene (PostPlayView.swift).
 // Apple TV har sitt eget kort (TVPlayerInfoCard) og systemknappene nederst til høyre.
 // Små, egne View-typer: hold de generiske typene grunne (se CLAUDE.md om demangleren).
 

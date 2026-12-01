@@ -216,7 +216,8 @@ final class DemoServer: @unchecked Sendable {
         // Serie 1: Blender Open Movies – de samme filmene, to sesonger.
         let showId = "demo-open-movies"
         let showTitle = "Blender Open Movies"
-        items[showId] = Item(id: showId, type: "show", title: showTitle, year: 2006, genres: ["Animasjon", "Kortfilm"],
+        items[showId] = Item(id: showId, type: "show", title: showTitle, year: 2006,
+                             genres: ["Animasjon", "Kortfilm", "Eventyr", "Fantasy", "Komedie", "Familie"],
                              overview: "Blender Foundations åpne filmer samlet som en serie. Hver episode er en hel kortfilm, laget med fri programvare og delt slik at alle kan se, lære av og bruke den. Sesong 1 er de første filmene, sesong 2 de nyere." + Self.credit,
                              tagline: "Laget i det åpne.", runtime: nil, rating: 7.3, officialRating: "12", hue: 7, videos: [],
                              premiereDate: "2006-03-24", addedAt: Self.iso(daysAgo: 8), cast: [],
@@ -231,7 +232,8 @@ final class DemoServer: @unchecked Sendable {
         // Serie 2: Smakebiter – korte klipp med «nye» episoder rundt dagens dato (Kalender og «Nylig utgitte»).
         let tasteId = "demo-smakebiter"
         let tasteTitle = "Smakebiter"
-        items[tasteId] = Item(id: tasteId, type: "show", title: tasteTitle, year: 2010, genres: ["Animasjon", "Kortfilm"],
+        items[tasteId] = Item(id: tasteId, type: "show", title: tasteTitle, year: 2010,
+                              genres: ["Animasjon", "Kortfilm", "Action", "Science fiction", "Dokumentar", "Komedie"],
                               overview: "Korte klipp fra Blender-filmene: en trailer og to filmer i lommeformat. Fint når du bare har noen minutter." + Self.credit,
                               tagline: nil, runtime: nil, rating: 6.8, officialRating: "A", hue: 8, videos: [],
                               premiereDate: Self.day(offset: -5), addedAt: Self.iso(daysAgo: 2), cast: [],
@@ -383,7 +385,9 @@ final class DemoServer: @unchecked Sendable {
         case ("GET", 2, "items") where route[1] == "letters":
             return .json(letters(query))
         case ("GET", 1, "recommended"):
-            return .json(["rows": recommended(type: query["type"] ?? "movie")])
+            return .json(["rows": query["layout"] == "extended"
+                ? recommendedExtended(type: query["type"] ?? "movie")
+                : recommended(type: query["type"] ?? "movie")])
         case ("GET", 1, "genres"):
             return .json(genres(type: query["type"]))
         case ("GET", 1, "search"):
@@ -971,7 +975,71 @@ final class DemoServer: @unchecked Sendable {
                 counts[genre, default: 0] += 1
             }
         }
-        return order.sorted().map { name -> [String: Any] in ["name": name, "count": counts[name] ?? 0, "backdropUrl": backdrops[name] ?? ""] }
+        // Som på en ekte server har noen sjangre ikke noe bakgrunnsbilde (flisen blir svart med bare navnet)
+        let withoutImage: Set<String> = ["Kortfilm", "Dokumentar"]
+        return order.sorted().map { name -> [String: Any] in
+            ["name": name, "count": counts[name] ?? 0,
+             "backdropUrl": withoutImage.contains(name) ? NSNull() as Any : (backdrops[name].map { $0 as Any } ?? NSNull()),
+             "color": Self.genreColors[name] ?? "#4A4560"]
+        }
+    }
+
+    // MARK: Anbefalt i det utvidede oppsettet (iPad og iPhone)
+
+    /// Samme farger som serveren (libraryRows.ts `genreColor`) for sjangrene i demoen.
+    private static let genreColors: [String: String] = [
+        "Action": "#386270", "Animasjon": "#446835", "Dokumentar": "#764530", "Eventyr": "#723E6C", "Familie": "#75463E",
+        "Fantasy": "#795629", "Komedie": "#472A44", "Kortfilm": "#3B3F6E", "Science fiction": "#2F4A66",
+    ]
+
+    /// GET /api/recommended?layout=extended – radene i samme rekkefølge som serveren (docs/API.md).
+    private func recommendedExtended(type: String) -> [[String: Any]] {
+        let isShows = type == "show"
+        let list = allOf(isShows ? "show" : "movie")
+        let noun = isShows ? "serier" : "filmer"
+        var rows: [[String: Any]] = []
+        func add(_ key: String, _ title: String, _ list: [Item], seeAll: String? = nil) {
+            guard !list.isEmpty else { return }
+            var row: [String: Any] = ["key": key, "title": title, "items": list.prefix(20).map(summary)]
+            if let seeAll { row["seeAll"] = seeAll }
+            rows.append(row)
+        }
+        let resume = (continueWatching() + nextUpList()).filter { isShows ? $0.type == "episode" : $0.type == "movie" }
+        add("continue", "Fortsett å se", resume)
+        if isShows {
+            // Serveren viser én episode per serie; demoen har bare to serier og viser derfor alle de nyeste
+            add("episodes", "Nylig utgitte episoder", allOf("episode").sorted { $0.premiereDate > $1.premiereDate })
+        } else {
+            add("released", "Nylig utgitte filmer", list.sorted { $0.premiereDate > $1.premiereDate }, seeAll: "?tab=library&sort=premiere&order=desc")
+        }
+        add("added", "Nylig lagt til i \(isShows ? "Serier" : "Filmer")", list.sorted { $0.addedAt > $1.addedAt },
+            seeAll: "?tab=library&sort=added&order=desc")
+        if isShows {
+            // Demoen har bare to serier: «Begynn å se» er seriene uten noe påbegynt
+            let start = list.filter { show in !episodes(under: show.id).contains { isResumable($0) } }
+            add("start", "Begynn å se", start, seeAll: "?tab=library&sort=added&order=desc&unplayed=1")
+        }
+        // Gjenoppdag: det som er sett, eldst først (demoen har ikke noe som er over 30 dager gammelt)
+        let watched = list.filter { item in
+            isShows ? episodes(under: item.id).contains { state[$0.id]?.lastPlayedAt != nil } : state[item.id]?.lastPlayedAt != nil
+        }
+        add("rediscover", "Gjenoppdag", Array(watched.reversed()))
+        let genreNames = isShows ? ["Animasjon", "Eventyr", "Komedie"] : ["Animasjon", "Komedie", "Fantasy"]
+        for genre in genreNames {
+            add("genre-\(genre)", "Mer i \(genre)", list.filter { $0.genres.contains(genre) }.sorted { ($0.rating ?? 0) > ($1.rating ?? 0) },
+                seeAll: "?tab=library&sort=rating&order=desc&genre=\(genre)")
+        }
+        add("top-rated", "Topprangerte \(noun)", list.sorted { ($0.rating ?? 0) > ($1.rating ?? 0) }, seeAll: "?tab=library&sort=rating&order=desc")
+        if isShows {
+            let played = allOf("episode").filter { state[$0.id]?.played == true }
+                .sorted { (state[$0.id]?.lastPlayedAt ?? "") > (state[$1.id]?.lastPlayedAt ?? "") }
+            add("watched-episodes", "Nylig sette episoder", played)
+        } else {
+            let seen = list.filter { state[$0.id]?.lastPlayedAt != nil }
+                .sorted { (state[$0.id]?.lastPlayedAt ?? "") > (state[$1.id]?.lastPlayedAt ?? "") }
+            add("watched", "Nylig sett", seen, seeAll: "?tab=library&sort=played&order=desc")
+        }
+        return rows
     }
 
     private func search(_ text: String) -> [String: Any] {
@@ -1008,28 +1076,104 @@ final class DemoServer: @unchecked Sendable {
         return days.keys.sorted().map { date -> [String: Any] in ["date": date, "items": days[date] ?? []] }
     }
 
+    /// Oppdiktede titler som ikke finnes i demoen («Kjent for» og filmografien på personsiden). Plakatene tegnes.
+    private static let externalTitles: [(id: String, title: String, type: String, year: Int, seasons: Int?, hue: Int)] = [
+        ("demo-ext-fjellbyen", "Fjellbyen", "show", 2024, 3, 3),
+        ("demo-ext-nordlys", "Nordlys over Lyngen", "movie", 2025, nil, 5),
+        ("demo-ext-saltvann", "Saltvann", "movie", 2021, nil, 1),
+    ]
+
     private func person(_ id: String) -> [String: Any]? {
         guard let person = people[id] else { return nil }
         var credits: [[String: Any]] = []
+        var watched: [[String: Any]] = []
+        var filmography: [[String: Any]] = []
+        var libraryCounts: [String: Int] = [:]
         for item in allOf("movie") + allOf("show") {
             let roles = item.type == "show"
                 ? episodes(under: item.id).flatMap(\.cast).filter { $0.personId == id }
                 : item.cast.filter { $0.personId == id }
             guard let role = roles.first else { continue }
+            let libraryId = item.type == "show" ? "demo-serier" : "demo-filmer"
             var entry = summary(item)
             entry["role"] = role.role
+            entry["libraryId"] = libraryId
             credits.append(entry)
+            libraryCounts[libraryId, default: 0] += 1
+            let started = item.type == "show"
+                ? episodes(under: item.id).contains { (state[$0.id]?.played ?? false) || (state[$0.id]?.position ?? 0) > 0 }
+                : (state[item.id]?.played ?? false) || (state[item.id]?.position ?? 0) > 0
+            if started { watched.append(summary(item)) }
+            filmography.append(["mediaType": item.type, "title": item.title, "year": item.year, "kind": "acting",
+                                "role": role.role, "itemId": item.id, "tmdbId": NSNull(), "department": NSNull()])
         }
+        let libraries = [("demo-serier", "Serier", "shows"), ("demo-filmer", "Filmer", "movies")]
+            .filter { libraryCounts[$0.0] != nil }
+            .map { lib -> [String: Any] in ["id": lib.0, "name": lib.1, "type": lib.2, "count": libraryCounts[lib.0] ?? 0] }
+
+        // Den første personen har en hel personside (som Plex): kjente titler utenfor demoen, opptredener og videoer.
+        var knownFor: [[String: Any]] = []
+        var extras: [[String: Any]] = []
+        if id == "demo-p1" {
+            for (index, ext) in Self.externalTitles.enumerated() {
+                filmography.append(["mediaType": ext.type, "title": ext.title, "year": ext.year, "kind": "acting",
+                                    "role": ["Kari Lien", "Ingrid", "Marte"][index], "itemId": NSNull(), "tmdbId": 9000 + index,
+                                    "department": NSNull()])
+            }
+            let appearances: [(String, Int, String)] = [
+                ("Filmfestivalen i Haugesund 2025", 2025, "Self"), ("Kveldsshowet", 2025, "Self - Guest"),
+                ("Bak kamera: Fjellbyen", 2024, "Self"), ("Nordiske stemmer", 2024, "Self"),
+                ("Morgensofaen", 2023, "Self - Guest"), ("Animasjonsprisen 2022", 2022, "Self"),
+                ("Lørdagsquiz", 2019, "Self - Guest"), ("Kulturnytt", 2012, "Self"),
+            ]
+            for (index, a) in appearances.enumerated() {
+                filmography.append(["mediaType": "show", "title": a.0, "year": a.1, "kind": "self", "role": a.2,
+                                    "itemId": NSNull(), "tmdbId": 9100 + index, "department": NSNull()])
+            }
+            let local = credits.prefix(2).compactMap { entry -> [String: Any]? in
+                guard let itemId = entry["id"] as? String, let item = items[itemId] else { return nil }
+                return ["tmdbId": 8000 + (entry["year"] as? Int ?? 0), "mediaType": item.type, "title": item.title,
+                        "year": item.year, "posterUrl": imagePath(.poster, item.artworkId),
+                        "seasonCount": item.type == "show" ? (children[item.id]?.count ?? 1) as Any : NSNull() as Any,
+                        "itemId": item.id, "item": summary(item)]
+            }
+            knownFor = Array(local) + Self.externalTitles.enumerated().map { index, ext -> [String: Any] in
+                ["tmdbId": 9000 + index, "mediaType": ext.type, "title": ext.title, "year": ext.year,
+                 "posterUrl": imagePath(.poster, ext.id), "seasonCount": ext.seasons.map { $0 as Any } ?? NSNull(),
+                 "itemId": NSNull(), "item": NSNull()]
+            }
+            if let trailer = items["demo-smakebiter-s1e1"], let film = items["demo-sintel"] {
+                extras.append(["id": trailer.id, "title": "Trailer", "kind": "trailer", "runtime": trailer.runtime ?? 0,
+                               "thumbUrl": imagePath(.backdrop, film.id), "premiereDate": film.premiereDate,
+                               "parentId": film.id, "parentTitle": film.title])
+            }
+            if let clip = items["demo-open-movies-s1e3"], let show = items["demo-open-movies"] {
+                extras.append(["id": clip.id, "title": "Sintel", "kind": "short", "runtime": clip.runtime ?? 0,
+                               "thumbUrl": imagePath(.thumb, "demo-sintel"), "premiereDate": "2010-09-30",
+                               "parentId": show.id, "parentTitle": show.title])
+            }
+        }
+        filmography.sort { ($0["year"] as? Int ?? 0) > ($1["year"] as? Int ?? 0) }
         return [
             "id": person.id,
             "name": person.name,
             "profileUrl": imagePath(.person, person.id),
             "knownFor": "Stemmeskuespiller (oppdiktet)",
-            "biography": "\(person.name) er en oppdiktet person i Skjold-demoen. Navnet og rollene viser hvordan rollelisten ser ut, og hører ikke til de ekte filmene fra Blender Foundation.",
-            "birthday": NSNull(),
+            "jobs": ["Skuespiller"],
+            "biography": "\(person.name) er en oppdiktet skuespiller i Skjold-demoen. Navnet, rollene og titlene utenfor demoen er laget for å vise hvordan personsiden ser ut, og hører ikke til de ekte filmene fra Blender Foundation." + (id == "demo-p1" ? " På skjermen har hun gitt stemme til eventyrere, sjamaner og drager, og hun dukker stadig opp i talkshow og på festivaler." : ""),
+            "birthday": id == "demo-p1" ? "1994-03-12" as Any : NSNull() as Any,
             "deathday": NSNull(),
             "placeOfBirth": "Demoland",
+            "links": id == "demo-p1"
+                ? [["kind": "instagram", "url": "https://www.eksempel.no/ingrid"], ["kind": "x", "url": "https://www.eksempel.no/ingrid-x"]]
+                : [[String: String]](),
+            "serverName": "Skjold-demo",
             "items": credits,
+            "libraries": libraries,
+            "knownForTitles": knownFor,
+            "watched": watched,
+            "extras": extras,
+            "filmography": filmography,
         ]
     }
 
@@ -1094,6 +1238,9 @@ final class DemoServer: @unchecked Sendable {
     private func artworkSpec(kind: DemoArtwork.Kind, id: String) -> DemoArtwork.Spec? {
         if let person = people[id] {
             return DemoArtwork.Spec(kind: .person, title: person.name, caption: nil, hue: person.hue)
+        }
+        if let ext = Self.externalTitles.first(where: { $0.id == id }) {
+            return DemoArtwork.Spec(kind: kind, title: ext.title, caption: "\(ext.year)", hue: ext.hue)
         }
         guard let item = items[id] else { return nil }
         let genre = item.genres.first ?? ""
