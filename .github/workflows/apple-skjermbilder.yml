@@ -12,7 +12,7 @@ on:
         type: string
         default: ''
       runner:
-        description: 'Runner (macos-26 er arm64; macos-15-intel når arm64-køen er full)'
+        description: 'Runner (standard macos-26; Xcode 26 trengs)'
         type: string
         default: 'macos-26'
   push:
@@ -86,6 +86,13 @@ jobs:
           perl -e 'alarm 600; exec @ARGV' xcrun simctl bootstatus "$UDID" -b
           xcrun simctl status_bar "$UDID" override --time "17:59" --batteryState discharging --batteryLevel 70 \
             --wifiBars 3 --cellularMode notSupported || true
+          # Liggende format: simctl kan ikke dreie enheten, og iPadOS lar ikke appen be om det selv. Simulator-appen
+          # dreier med ⌘← (Rotate Left).
+          open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
+          sleep 12
+          osascript -e 'tell application "Simulator" to activate' -e 'delay 2' \
+            -e 'tell application "System Events" to key code 123 using command down' || echo "Kunne ikke dreie simulatoren"
+          sleep 4
 
       - name: Installer appen
         run: |
@@ -104,7 +111,8 @@ jobs:
             # perl alarm: ingen kommando får henge (macOS har ikke «timeout»)
             perl -e 'alarm 30; exec @ARGV' xcrun simctl terminate "$UDID" "$BID" 2>/dev/null || true
             sleep 1
-            perl -e 'alarm 60; exec @ARGV' xcrun simctl launch "$UDID" "$BID" -SkjoldDemo YES -SkjoldLandscape YES -SkjoldOpen "$rute" || true
+            perl -e 'alarm 60; exec @ARGV' xcrun simctl launch --terminate-running-process "$UDID" "$BID" \
+              -SkjoldDemo YES -SkjoldLandscape YES -SkjoldOpen "$rute" || true
             sleep "$vent"
             perl -e 'alarm 60; exec @ARGV' xcrun simctl io "$UDID" screenshot --type=png "$OUT/$navn.png" || true
             echo "$(date +%T) tok $navn ($rute)"
@@ -119,12 +127,7 @@ jobs:
           skudd 06-se-alle-serier seeAll:shows
           skudd 07-se-alle-filmer seeAll:movies
           skudd 08-sok search
-          # Liggende: simctl lagrer bildet i enhetens egen retning (stående). Drei det om nødvendig.
-          for f in "$OUT"/*.png; do
-            W=$(sips -g pixelWidth "$f" | awk '/pixelWidth/{print $2}')
-            H=$(sips -g pixelHeight "$f" | awk '/pixelHeight/{print $2}')
-            if [ "$H" -gt "$W" ]; then sips -r 90 "$f" >/dev/null; fi
-          done
+          # simctl lagrer bildet i enhetens egen retning (stående); bildet dreies når det sammenlignes.
           ls -la "$OUT"
 
       - name: Bildene i loggen (base64)
