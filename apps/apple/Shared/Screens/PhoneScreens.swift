@@ -607,7 +607,7 @@ struct PhoneHeaderActions: View {
     private var phoneBody: some View {
         HStack(alignment: .center, spacing: 0) {
             if model.isDemo {
-                DemoPill().padding(.trailing, 8)
+                DemoPill().padding(.trailing, 4)
             }
             #if os(iOS)
             // Aktivitetsringen (administratorer): fremdrift for skanning og andre oppgaver (Shared/Activity)
@@ -903,10 +903,13 @@ struct PhoneHomeView: View {
             LazyVStack(alignment: .leading, spacing: PhoneMetrics.regular ? 37 : PhonePlex.section) {
                 if !PhoneMetrics.regular {
                     PhoneHeader(sheet: $sheet) {
-                        // Plex-logoen er 65 × 30 pt med venstrekant 16 og midten 19 under den sikre sonen
-                        BrandWordmark(height: 22)
+                        // Plex-logoen er 65 × 30 pt med venstrekant 16 og midten 19 under den sikre sonen. I demoen er
+                        // DEMO-pillen med, og merket litt mindre så profilbildet får plass
+                        BrandWordmark(height: model.isDemo ? 18 : 22)
                     }
-                    .padding(.bottom, 27 - PhonePlex.section)
+                    // Simulatorbildene mot Plex (1.12.2026): raden 3 pt høyere, «Fortsett å se» 6 pt høyere
+                    .padding(.top, -3)
+                    .padding(.bottom, 24 - PhonePlex.section)
                 }
                 if let home {
                     sections(home)

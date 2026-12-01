@@ -299,6 +299,82 @@ struct PhoneExtrasRow: View {
     }
 }
 
+/// Episoderaden på iPhone (Plex, målt i episodelisten): bildet 119 × 67 (hjørner 6) med «✓ E1» i en mørk boks oppe til
+/// høyre, teksten 11 til høyre: tittelen 15 pt hvit, datoen 13 pt halvfet og omtalen 13 pt (to linjer), begge grå.
+/// Trykk spiller av.
+struct PhoneEpisodeRow: View {
+    @Environment(AppModel.self) private var model
+    let item: ItemSummary
+
+    var body: some View {
+        Button { model.play(item.id) } label: {
+            HStack(alignment: .top, spacing: 11) {
+                ArtworkView(url: model.api.imageURL(item.thumbUrl ?? item.backdropUrl, width: ImageWidth.thumb),
+                            aspectRatio: 16.0 / 9.0, cornerRadius: PhonePlex.posterRadius, placeholderSymbol: "play.rectangle")
+                    .frame(width: 119, height: 67)
+                    .overlay(alignment: .topTrailing) { code }
+                    .overlay(alignment: .bottom) {
+                        if item.userData.isResumable {
+                            PhoneProgress(value: item.userData.progress)
+                                .padding(.horizontal, 4.5)
+                                .padding(.bottom, 4.5)
+                        }
+                    }
+                    .clipShape(RoundedRectangle(cornerRadius: PhonePlex.posterRadius, style: .continuous))
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.title)
+                        .font(.system(size: 15, weight: .regular))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    HStack(spacing: 8) {
+                        if let date = Format.shortDate(item.premiereDate) { Text(date) }
+                        if item.userData.isResumable, let left = Format.remaining(position: item.userData.position, runtime: item.runtime) {
+                            Text(left).foregroundStyle(PhonePlex.yellow)
+                        }
+                    }
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+                    if let overview = item.overview, !overview.isEmpty {
+                        Text(overview)
+                            .font(.system(size: 13, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .lineLimit(2)
+                            .padding(.top, 1)
+                    }
+                }
+                .multilineTextAlignment(.leading)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .contentShape(Rectangle())
+        }
+        .skjoldCardPress()
+        .itemContextMenu(item)
+        .accessibilityLabel([episodeCode, item.title].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private var episodeCode: String? { item.episodeNumber.map { "E\($0)" } }
+
+    @ViewBuilder
+    private var code: some View {
+        if let episodeCode {
+            HStack(spacing: 6) {
+                if item.userData.played {
+                    Image(systemName: "checkmark").font(.system(size: 12, weight: .bold))
+                }
+                Text(episodeCode).font(.system(size: 14, weight: .semibold))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 8)
+            .frame(height: 26)
+            .background(
+                UnevenRoundedRectangle(cornerRadii: .init(bottomLeading: PhonePlex.posterRadius), style: .continuous)
+                    .fill(Color.black.opacity(0.72))
+            )
+        }
+    }
+}
+
 // MARK: - Detaljsiden: toppen
 
 /// Den runde knappen oppe i kortet (✕ / ‹ og Cast): 44 pt Liquid Glass, 16 fra kanten og 16 under kortets topp.
@@ -322,9 +398,11 @@ struct PhoneDetailCircleButton: View {
 }
 
 /// Hvor langt innholdet på iPhone-detaljsiden er rullet: toppen av siden og toppen av avspillingsknappen.
+/// Min-verdien: seksjonene under toppen setter ikke nøkkelen, og med `value = nextValue()` overskrev standardverdien
+/// toppens verdi (tittelen dukket aldri opp, simulatorbildene 1.12.2026).
 struct PhoneDetailScrollKey: PreferenceKey {
-    static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+    static let defaultValue: CGFloat = .infinity
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = min(value, nextValue()) }
 }
 
 struct PhonePlayButtonOffsetKey: PreferenceKey {

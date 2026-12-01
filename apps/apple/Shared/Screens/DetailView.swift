@@ -659,11 +659,12 @@ struct DetailView: View {
     }
 
     /// Et usynlig merke `offset` over en del av siden, som testkroken ruller til (toppen av merket øverst i kortet).
+    /// Merket er `offset` høyt og står over delen (negativ marg), så når merket rulles til toppen, står delen `offset` ned.
     private func phoneScrollMarker(_ name: String, offset: CGFloat) -> some View {
         Color.clear
-            .frame(width: 1, height: 1)
-            .alignmentGuide(.top) { $0[.top] + offset }
+            .frame(width: 1, height: offset)
             .id("phone-\(name)")
+            .padding(.top, -offset)
             .accessibilityHidden(true)
     }
 
@@ -1063,8 +1064,21 @@ struct DetailView: View {
                              cardSubtitle: { season in season.childCount.map { $0 == 1 ? "1 episode" : "\($0) episoder" } })
                     .background(alignment: .top) { phoneScrollMarker("seasons", offset: PhoneDetailMetrics.seasonsScrollOffset) }
             }
-            if d.type == .season {
-                episodesSection(d)
+            if d.type == .season, !episodes.isEmpty {
+                // Plex-radene (119 × 67, 79,5 fra rad til rad, tynn strek mellom)
+                VStack(alignment: .leading, spacing: PhonePlex.headerToContent) {
+                    PhonePlexHeader(title: episodes.count == 1 ? "1 episode" : "\(episodes.count) episoder")
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(episodes) { episode in
+                            PhoneEpisodeRow(item: episode)
+                                .padding(.vertical, 6.25)
+                            if episode.id != episodes.last?.id {
+                                Rectangle().fill(Color.white.opacity(0.1)).frame(height: 0.5)
+                            }
+                        }
+                    }
+                    .padding(.horizontal, PhonePlex.gutter)
+                }
             }
             let credits = d.creditGroups
             if !credits.cast.isEmpty || !credits.crew.isEmpty {
