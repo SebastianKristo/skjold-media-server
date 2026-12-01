@@ -97,7 +97,7 @@ enum RecentlyAdded {
                 batches.append(Batch(episodes: [episode], oldest: added))
             }
         }
-        return batches.compactMap { batch in
+        return batches.compactMap { (batch: Batch) -> RecentEntry? in
             guard let first = batch.episodes.first else { return nil }
             if batch.episodes.count == 1 || first.seasonId == nil {
                 let code: String? = {
