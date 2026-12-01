@@ -231,7 +231,7 @@ private extension View {
 }
 
 @MainActor
-private func preference<T>(_ model: AppModel, _ keyPath: WritableKeyPath<Preferences, T>) -> Binding<T> {
+private func macPreference<T>(_ model: AppModel, _ keyPath: WritableKeyPath<Preferences, T>) -> Binding<T> {
     Binding(get: { model.preferences[keyPath: keyPath] }, set: { value in model.updatePreferences { $0[keyPath: keyPath] = value } })
 }
 
@@ -403,13 +403,13 @@ private struct MacPlaybackSettings: View {
         VStack(alignment: .leading, spacing: 24) {
             MacSettingsGroup(title: "Kvalitet", footer: "Kvaliteten utenfra brukes når du er koblet til serveren via internett.") {
                 MacSettingsRow(title: "Kvalitet hjemme") {
-                    Picker("Kvalitet hjemme", selection: preference(model, \.qualityWifi)) {
+                    Picker("Kvalitet hjemme", selection: macPreference(model, \.qualityWifi)) {
                         ForEach(model.qualities) { Text($0.label).tag($0.id) }
                     }
                     .macMenuPicker()
                 }
                 MacSettingsRow(title: "Kvalitet utenfra") {
-                    Picker("Kvalitet utenfra", selection: preference(model, \.qualityCellular)) {
+                    Picker("Kvalitet utenfra", selection: macPreference(model, \.qualityCellular)) {
                         ForEach(model.qualities) { Text($0.label).tag($0.id) }
                     }
                     .macMenuPicker()
@@ -417,14 +417,14 @@ private struct MacPlaybackSettings: View {
             }
             MacSettingsGroup(title: "Avspilling") {
                 MacSettingsRow(title: "Lydspråk") {
-                    Picker("Lydspråk", selection: preference(model, \.audioLanguage)) {
+                    Picker("Lydspråk", selection: macPreference(model, \.audioLanguage)) {
                         Text("Standard for filen").tag(String?.none)
                         ForEach(Lang.common) { Text($0.name).tag(Optional($0.code)) }
                     }
                     .macMenuPicker()
                 }
-                MacSettingsRow(title: "Hopp over intro automatisk") { MacSwitch(isOn: preference(model, \.autoSkipIntro)) }
-                MacSettingsRow(title: "Spill av neste episode automatisk") { MacSwitch(isOn: preference(model, \.autoPlayNext)) }
+                MacSettingsRow(title: "Hopp over intro automatisk") { MacSwitch(isOn: macPreference(model, \.autoSkipIntro)) }
+                MacSettingsRow(title: "Spill av neste episode automatisk") { MacSwitch(isOn: macPreference(model, \.autoPlayNext)) }
             }
             MacSettingsGroup(title: "Temamusikk", footer: "Seriens eller filmens temasang lavt i bakgrunnen på detaljsiden.") {
                 MacSettingsRow(title: "Spill temamusikk") { MacSwitch(isOn: $themeMusic) }
@@ -450,13 +450,13 @@ private struct MacSubtitleSettings: View {
     var body: some View {
         MacSettingsGroup {
             MacSettingsRow(title: "Vis undertekster") {
-                Picker("Vis undertekster", selection: preference(model, \.subtitleMode)) {
+                Picker("Vis undertekster", selection: macPreference(model, \.subtitleMode)) {
                     ForEach(SubtitleMode.allCases) { Text($0.label).tag($0) }
                 }
                 .macMenuPicker()
             }
             MacSettingsRow(title: "Undertekstspråk") {
-                Picker("Undertekstspråk", selection: preference(model, \.subtitleLanguage)) {
+                Picker("Undertekstspråk", selection: macPreference(model, \.subtitleLanguage)) {
                     Text("Ingen").tag(String?.none)
                     ForEach(Lang.common) { Text($0.name).tag(Optional($0.code)) }
                 }
