@@ -30,9 +30,9 @@ final class PlayerPresenter {
         // Apple TV: the system player (Siri Remote, transport bar menus, contextual actions).
         let viewController = SkjoldPlayerViewController(controller: controller)
         #endif
-        presenter.present(viewController, animated: true) {
-            controller.start()
-        }
+        // Bestill avspillingen med en gang – serveren og strømmen laster mens spilleren glir inn.
+        controller.start()
+        presenter.present(viewController, animated: true)
     }
 
     static func topViewController() -> UIViewController? {
