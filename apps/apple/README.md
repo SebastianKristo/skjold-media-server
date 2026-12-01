@@ -84,7 +84,10 @@ open Skjold.xcodeproj
 
 Arbeidsflyten `.github/workflows/apple-skjermbilder.yml` ligger i repoet `skjold-media-server` (der Apple-byggene kjører på
 `macos-26`). Den bygger `SkjoldiOS` for simulatoren, starter en iPad Pro/Air i liggende format og tar skjermbilder av
-Hjem, en serie, en sesong, en film, en episode, «Se alle» og søk. Bildene lastes opp som artifact `ipad-skjermbilder`.
+Hjem, en serie, en sesong, en film, en episode, «Se alle» og søk. Bildene lastes opp som artifact `ipad-skjermbilder`,
+og skrives også i jobbloggen som JPEG i base64 (linjer `BILDE:<navn>:<data>`) for den som ikke når artifact-lagringen
+(for eksempel en sky-økt bak en proxy). Pakk dem ut med `gh api repos/<eier>/skjold-media-server/actions/jobs/<jobb>/logs`
+og en liten base64-dekoder.
 Kjør den med «Run workflow» (valgfritt: navnet på en simulator), eller push til grenen `claude/ipad-skjermbilder`.
 
 Appen åpnes med en testkrok (`Shared/Demo/LaunchHook.swift`) som ikke gjør noe uten startargumentene:

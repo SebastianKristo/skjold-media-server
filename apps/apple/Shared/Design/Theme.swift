@@ -356,6 +356,13 @@ enum PadPlexColor {
     static let highlight = Color(red: 236 / 255, green: 170 / 255, blue: 32 / 255)
 }
 
+extension Font {
+    /// iPad-overskriftene som Plex («Fortsett å se», «3 sesonger», «Sesong 1 ⌄»): systemskriften, ikke Sora. Målt i
+    /// eierens skjermbilder: versalhøyde 15 og «Fortsett å se» 118,6 pt bred; Sora 20 ble 126 bred (eieren tillater
+    /// systemskriften på iPad der den ligger nærmere Plex, 1.12.2026).
+    static var padHeading: Font { .system(size: 20.5, weight: .bold) }
+}
+
 #if os(iOS)
 /// iPhone/iPad canvas (owner's choice 30.11.2026): a soft charcoal light in the top-left corner fading to near-black
 /// towards the right and the bottom. In light mode it is the plain light background.
