@@ -142,12 +142,12 @@ struct MacPageHost: View {
         case .collection(let id): MacCollectionPage(collectionId: id)
         case .discover: MacForYouPage()
         case .favorites: MacFavoritesPage()
-        case .downloads: MacDownloadsPage()
+        case .downloads: DemoGate(title: "Nedlastinger", systemImage: "arrow.down.circle") { MacDownloadsPage() }
         case .calendar: MacCalendarPage()
-        case .request: MacRequestPage()
-        case .party: MacPartyPage()
-        case .liveTV: MacLiveTVPage()
-        case .freeFilms: MacFreeFilmsPage()
+        case .request: DemoGate(title: "Søk og last ned", systemImage: "magnifyingglass.circle") { MacRequestPage() }
+        case .party: DemoGate(title: "Se sammen", systemImage: "person.2") { MacPartyPage() }
+        case .liveTV: DemoGate(title: "Direkte-TV", systemImage: "dot.radiowaves.left.and.right") { MacLiveTVPage() }
+        case .freeFilms: DemoGate(title: "Gratis filmer", systemImage: "film.stack") { MacFreeFilmsPage() }
         case .settings(let page): MacSettingsScreen(page: page)
         }
     }
@@ -181,6 +181,11 @@ struct MacTopBar: View {
                 .buttonStyle(.plain)
                 .help("Skjold Media – hjem")
                 .accessibilityLabel("Skjold Media – hjem")
+                if model.isDemo {
+                    DemoPill(size: 10)
+                        .padding(.trailing, 10)
+                        .help("Demo med eksempelinnhold – avslutt i Innstillinger")
+                }
                 WebIconButton(systemImage: "arrow.left", label: "Tilbake", iconSize: 18) {
                     if router.canGoBack { router.goBack() } else { router.go(.start) }
                 }
