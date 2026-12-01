@@ -46,7 +46,7 @@ private struct MacHomeHubs: View {
     @Environment(MacRouter.self) private var router
     @Environment(MacShellData.self) private var data
     let wrap: Bool
-    private var size = MacPosterSize()
+    var size = MacPosterSize()
 
     @State private var home: MacHomeResponse?
     @State private var libraryRows: [MacHub]?

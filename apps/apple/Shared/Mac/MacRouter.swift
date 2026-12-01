@@ -259,6 +259,7 @@ final class MacShellData {
 
 extension MacRoute {
     /// Ruter fra de felles skjermene (`\.navigate`) til Mac-sidene.
+    @MainActor
     init(_ route: Route, data: MacShellData) {
         switch route {
         case .item(let id): self = .item(id)
