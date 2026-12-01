@@ -74,6 +74,11 @@ final class AppModel {
     /// aldri, så neste oppstart begynner på oppsettet igjen.
     private(set) var isDemo = false
 
+    /// Testkrok for skjermbilder fra simulatoren (.github/workflows/apple-skjermbilder.yml i skjold-media-server):
+    /// `-SkjoldOpen item:<id> | seeAll:shows | seeAll:movies | search | home`. Hentes én gang av Hjem
+    /// (`takeLaunchRoute()`). Uten startargumentet er den tom og gjør ingenting – også i utgivelsesbygg.
+    @ObservationIgnored private var launchRoute = UserDefaults.standard.string(forKey: "SkjoldOpen")
+
     let network = NetworkMonitor()
     let progressQueue = ProgressQueue()
     /// «Neste episode»: episoder på rad som har startet av seg selv (lever mellom spillerne, lagres ikke).
@@ -160,6 +165,12 @@ final class AppModel {
 
     func bootstrap() async {
         guard phase == .launching else { return }
+        // Testkrok: `-SkjoldDemo YES` starter demoen med en gang (skjermbilder fra simulatoren i CI).
+        if UserDefaults.standard.bool(forKey: "SkjoldDemo") {
+            LaunchHook.applyOrientation()
+            startDemo()
+            return
+        }
         guard let serverURL else {
             phase = .needsServer
             return
@@ -465,6 +476,12 @@ final class AppModel {
     func createProfile(_ body: NewProfileBody) async throws {
         try await api.createProfile(body)
         await loadProfiles()
+    }
+
+    /// Ruten fra `-SkjoldOpen` (bare første gang); nil uten startargumentet.
+    func takeLaunchRoute() -> LaunchHook.Route? {
+        defer { launchRoute = nil }
+        return launchRoute.flatMap(LaunchHook.Route.init)
     }
 
     // MARK: Demo («Prøv uten server»)

@@ -798,6 +798,7 @@ struct PadTabChrome: ViewModifier {
 
 struct PhoneHomeView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.navigate) private var navigate
     @State private var home: HomeResponse?
     @State private var errorMessage: String?
     @State private var sheet: PhoneSheet?
@@ -835,7 +836,25 @@ struct PhoneHomeView: View {
         }
         #endif
         .task(id: model.libraryVersion) { await load() }
+        .task { await openLaunchRoute() }
         .skjoldRefreshable { await load() }
+    }
+
+    /// Testkrok (`-SkjoldOpen`, LaunchHook.swift): åpner siden skjermbildet i CI skal vise.
+    private func openLaunchRoute() async {
+        guard let route = model.takeLaunchRoute() else { return }
+        try? await Task.sleep(for: .milliseconds(800))
+        switch route {
+        case .home: break
+        case .item(let id): navigate(.item(id))
+        case .search: sheet = .search
+        case .seeAll(let shows):
+            #if os(iOS)
+            seeAll = shows ? .shows : .movies
+            #else
+            navigate(.library(shows ? .shows : .movies, genre: nil))
+            #endif
+        }
     }
 
     @ViewBuilder

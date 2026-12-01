@@ -1,0 +1,134 @@
+name: Apple-skjermbilder (iPad)
+
+# Bygger SkjoldiOS for simulatoren, starter appen i demomodus på en iPad i liggende format og tar skjermbilder av
+# Hjem, en serie, en sesong, en film, en episode, «Se alle» og søk. Bildene lastes opp som artifact («ipad-skjermbilder»).
+# Appen åpnes med testkroken i Shared/Demo/LaunchHook.swift: -SkjoldDemo YES -SkjoldOpen <rute> -SkjoldLandscape YES.
+
+on:
+  workflow_dispatch:
+    inputs:
+      enhet:
+        description: 'Simulator (del av navnet, f.eks. «iPad Pro 11-inch»). Tom = beste iPad Pro/Air.'
+        type: string
+        default: ''
+  push:
+    branches: ['claude/ipad-skjermbilder']
+    paths: ['apps/apple/**', '.github/workflows/apple-skjermbilder.yml']
+
+concurrency:
+  group: apple-skjermbilder-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  skjermbilder:
+    name: iPad-skjermbilder
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/apple
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Velg nyeste Xcode 26
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
+          xcodebuild -version
+
+      - name: Lag Xcode-prosjektet
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Bygg for simulatoren
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Skjold.xcodeproj -scheme SkjoldiOS -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Velg og start iPad-simulatoren
+        env:
+          ENHET: ${{ inputs.enhet }}
+        run: |
+          xcrun simctl list devices available
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, re, sys
+          data = json.load(sys.stdin)["devices"]
+          wanted = os.environ.get("ENHET", "").strip()
+          prefs = ([wanted] if wanted else []) + ["iPad Pro 11-inch", "iPad Air 11-inch", "iPad Pro 13-inch", "iPad Air 13-inch", "iPad Pro", "iPad Air", "iPad"]
+          def version(runtime):
+              return [int(x) for x in re.findall(r"\d+", runtime.split("iOS")[-1])]
+          ipads = []
+          for runtime, devices in data.items():
+              if "iOS" not in runtime: continue
+              for d in devices:
+                  if d["name"].startswith("iPad"): ipads.append((version(runtime), d))
+          ipads.sort(key=lambda x: x[0], reverse=True)
+          for p in prefs:
+              for _, d in ipads:
+                  if p in d["name"]:
+                      print(d["udid"]); sys.stderr.write("Valgt: " + d["name"] + "\n"); sys.exit(0)
+          sys.exit("Fant ingen iPad-simulator")
+          ')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+          xcrun simctl bootstatus "$UDID" -b
+          xcrun simctl status_bar "$UDID" override --time "17:59" --batteryState discharging --batteryLevel 70 \
+            --wifiBars 3 --cellularMode notSupported || true
+
+      - name: Installer appen
+        run: |
+          APP=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/Debug-iphonesimulator/*.app | head -1)
+          BID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          echo "BID=$BID" >> "$GITHUB_ENV"
+          xcrun simctl install "$UDID" "$APP"
+          echo "Installert $BID"
+
+      - name: Ta skjermbilder
+        run: |
+          OUT="$RUNNER_TEMP/skjermbilder"
+          mkdir -p "$OUT"
+          skudd() {
+            navn="$1"; rute="$2"; vent="${3:-9}"
+            xcrun simctl terminate "$UDID" "$BID" 2>/dev/null || true
+            sleep 1
+            xcrun simctl launch "$UDID" "$BID" -SkjoldDemo YES -SkjoldLandscape YES -SkjoldOpen "$rute"
+            sleep "$vent"
+            xcrun simctl io "$UDID" screenshot --type=png "$OUT/$navn.png"
+            echo "Tok $navn ($rute)"
+          }
+          # Første start tar lengre tid (bildene tegnes og bufres).
+          skudd 01-hjem home 15
+          skudd 01-hjem home 9
+          skudd 02-serie item:demo-open-movies
+          skudd 03-sesong item:demo-open-movies-s1
+          skudd 04-film item:demo-sintel
+          skudd 05-episode item:demo-open-movies-s1e1
+          skudd 06-se-alle-serier seeAll:shows
+          skudd 07-se-alle-filmer seeAll:movies
+          skudd 08-sok search
+          # Liggende: simctl lagrer bildet i enhetens egen retning (stående). Drei det om nødvendig.
+          for f in "$OUT"/*.png; do
+            W=$(sips -g pixelWidth "$f" | awk '/pixelWidth/{print $2}')
+            H=$(sips -g pixelHeight "$f" | awk '/pixelHeight/{print $2}')
+            if [ "$H" -gt "$W" ]; then sips -r 90 "$f" >/dev/null; fi
+          done
+          ls -la "$OUT"
+
+      - name: Logg fra appen ved feil
+        if: failure()
+        run: xcrun simctl spawn "$UDID" log show --last 5m --predicate 'process == "SkjoldiOS"' | tail -200 || true
+
+      - name: Last opp skjermbildene
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ipad-skjermbilder
+          path: ${{ runner.temp }}/skjermbilder
+          if-no-files-found: warn
