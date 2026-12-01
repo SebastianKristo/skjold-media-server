@@ -40,7 +40,9 @@ struct PadTintBackground: View {
 /// Hvor langt toppen av detaljsiden er rullet (negativ når den er rullet opp).
 struct PadScrollOffsetKey: PreferenceKey {
     static let defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+    /// Det minste tallet vinner. Søsken uten verdi bidrar med standardverdien 0. Med «siste vinner» overskrev
+    /// seksjonene under hodet verdien fra hodet med 0, og navnet øverst kom aldri fram (personsiden, 1.12.2026).
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = min(value, nextValue()) }
 }
 
 // MARK: - Nylig lagt til (Plex-gruppering)

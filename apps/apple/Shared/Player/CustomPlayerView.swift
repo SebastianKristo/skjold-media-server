@@ -215,7 +215,7 @@ struct CustomPlayerView: View {
                     .transition(.opacity)
             }
 
-            if controlsVisible {
+            if controlsVisible && !queueOpen {
                 controls
                     .transition(.opacity)
             }
@@ -225,10 +225,19 @@ struct CustomPlayerView: View {
             nextEpisodeCard
 
             if queueOpen {
+                // Som Plex: bildet forsvinner bak svart, kontrollene skjules og køen står nederst. Trykk i det svarte lukker.
+                Color.black.opacity(0.96)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { closeQueue() }
+                    .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded(handleSwipe))
+                    .transition(.opacity)
+                    .zIndex(4)
+                    .accessibilityHidden(true)
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    PlayQueuePanel(controller: controller, cardWidth: sizeClass == .regular ? 280 : 200,
-                                   gutter: sizeClass == .regular ? 40 : 20) { item in
+                    PlayQueuePanel(controller: controller, cardWidth: sizeClass == .regular ? 157 : 150,
+                                   gutter: sizeClass == .regular ? 24 : 20, plexStyle: true) { item in
                         if item.id != controller.itemId { controller.playFromQueue(item) }
                         closeQueue()
                     } onClose: {

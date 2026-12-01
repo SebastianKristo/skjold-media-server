@@ -3,8 +3,8 @@ import SwiftUI
 
 // iPad som Plex (eierens ønske 1.12.2026: «Sidepanelet skal ikke være der, Plex har det ikke»).
 // Ingen sidepanel og ingen systemfanelinje: hver fane har sin egen navigasjonsstakk, og fanene velges i en flytende
-// kapsel nederst på skjermen, som hos Plex på iPad. Kapselen er borte på detaljsidene (en side er lagt på stakken),
-// så sveip tilbake fra venstre kant går rett tilbake.
+// kapsel i Liquid Glass øverst, midt i raden med logoen og ikonene (eierens valg 1.12.2026, etter utkast). Kapselen er
+// borte på detaljsidene (en side er lagt på stakken), så sveip tilbake fra venstre kant går rett tilbake.
 //
 // Målene er tatt med PIL fra eierens skjermbilde av Plex på samme iPad (85.webp, 1,653 px per pt).
 
@@ -29,16 +29,19 @@ struct PadTabsView: View {
                     .zIndex(selected ? 1 : 0)
             }
         }
-        .overlay {
-            // Bunnen 20 over skjermkanten (Plex): rammen fyller hele skjermen, også den nederste sikre sonen
-            PadTabBar()
-                .padding(.bottom, PadTabBar.bottom)
-                .offset(y: barVisible ? 0 : 24)
-                .opacity(barVisible ? 1 : 0)
-                .allowsHitTesting(barVisible)
-                .animation(.easeInOut(duration: 0.22), value: barVisible)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                .ignoresSafeArea(.container, edges: .bottom)
+        .overlay(alignment: .top) {
+            // Midt i navigasjonsraden (logoen til venstre, ikonene til høyre). Smal skjerm (iPad på høykant): bare ikoner
+            // på fanene som ikke er valgt, så kapselen får plass mellom logoen og ikonene.
+            GeometryReader { geo in
+                PadTabBar(compact: geo.size.width < PadTabBar.fullWidth)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, PadTabBar.top)
+            }
+            .frame(height: PadTabBar.top + PadTabBar.height + 16)
+            .offset(y: barVisible ? 0 : -16)
+            .opacity(barVisible ? 1 : 0)
+            .allowsHitTesting(barVisible)
+            .animation(.easeInOut(duration: 0.22), value: barVisible)
         }
         .onAppear { open(current) }
         .onChange(of: model.selectedTab) { _, tab in open(PadTabsView.resolve(tab)) }
@@ -62,13 +65,13 @@ struct PadTabsView: View {
     }
 }
 
-/// Innholdet i én fane, med egen navigasjonsstakk. Plass nederst til kapselen (innholdet ruller inn under den).
+/// Innholdet i én fane, med egen navigasjonsstakk. Kapselen ligger i navigasjonsraden, så innholdet trenger ingen ekstra plass.
 private struct PadTabContent: View {
     let tab: AppTab
 
     var body: some View {
         TabRoot(tab: tab) {
-            page.safeAreaPadding(.bottom, PadTabBar.reserved)
+            page
         }
     }
 
@@ -89,71 +92,73 @@ private struct PadTabContent: View {
     }
 }
 
-/// Den flytende kapselen nederst. Plex (85.webp): 639 × 43 pt, midtstilt, bunnen 20 over skjermkanten, Liquid Glass.
-/// Hver fane: ikon 24 pt, 10,5 til teksten (14 pt halvfet), 15 på hver side (30 mellom fanene). Valgt fane står i en
-/// mørk pille (36 høy, fyll (16, 16, 16)) med 32 på hver side, ikon og tekst i gult; de andre er hvite.
+/// Den flytende kapselen øverst, i Liquid Glass (utkastet eieren godkjente 1.12.2026): 44 høy, midt i raden med logoen og
+/// ikonene. Hver fane: ikon 20 pt og tekst 14 pt halvfet, 15 på hver side. Valgt fane står i en lys glasspille med
+/// Skjold-gull ikon og tekst; de andre er hvite. Under iOS 26 brukes materiale i stedet for glass.
 struct PadTabBar: View {
     @Environment(AppModel.self) private var model
+    var compact = false
 
-    static let height: CGFloat = 43
-    static let bottom: CGFloat = 20
-    /// Plassen innholdet holder fri nederst på fanene.
-    static let reserved: CGFloat = height + bottom + 8
+    static let height: CGFloat = 44
+    /// Fra toppen av den sikre sonen (under statuslinjen) til kapselen, så den står midt i navigasjonsraden.
+    static let top: CGFloat = 3
+    /// Bredden der alle fanene får tekst (under: bare ikoner på fanene som ikke er valgt).
+    static let fullWidth: CGFloat = 1000
 
     var body: some View {
-        HStack(spacing: 0) {
+        HStack(spacing: 2) {
             ForEach(PadTabItems.bar) { tab in
-                PadTabButton(tab: tab, selected: PadTabsView.resolve(model.selectedTab) == tab) {
+                let selected = PadTabsView.resolve(model.selectedTab) == tab
+                PadTabButton(tab: tab, selected: selected, showsTitle: selected || !compact) {
                     model.selectedTab = tab
                 }
             }
         }
-        .padding(.horizontal, 3.5)
+        .padding(4)
         .frame(height: PadTabBar.height)
-        .background { PadTabBarBackground() }
-    }
-}
-
-/// Som hos Plex (målt i 85.webp): grå (44, 44, 44) som så vidt slipper innholdet gjennom, og en lys kant øverst og
-/// nederst (≈ 105). Systemglasset ble for mørkt over de mørke flatene (16), så fargen settes direkte.
-private struct PadTabBarBackground: View {
-    var body: some View {
-        Capsule()
-            .fill(Color(white: 44 / 255).opacity(0.93))
-            .overlay {
-                Capsule().strokeBorder(
-                    LinearGradient(colors: [Color.white.opacity(0.36), Color.white.opacity(0.08), Color.white.opacity(0.32)],
-                                   startPoint: .top, endPoint: .bottom),
-                    lineWidth: 1)
-            }
-            .shadow(color: .black.opacity(0.3), radius: 12, y: 3)
+        .skjoldGlass(.regular, in: Capsule(), interactive: true)
+        .shadow(color: .black.opacity(0.3), radius: 12, y: 4)
     }
 }
 
 private struct PadTabButton: View {
     let tab: AppTab
     let selected: Bool
+    var showsTitle = true
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 10.5) {
+            HStack(spacing: 8) {
                 Image(systemName: tab.padSymbol)
                     .symbolRenderingMode(.monochrome)
-                    .font(.system(size: 20, weight: .light))
-                    .frame(width: 24, height: 24)
-                Text(tab.title)
-                    .font(.system(size: 14, weight: .bold))
-                    .lineLimit(1)
-                    .fixedSize()
+                    .font(.system(size: 18, weight: .regular))
+                    .frame(width: 22, height: 22)
+                if showsTitle {
+                    Text(tab.title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                }
             }
-            .foregroundStyle(selected ? PadPlexColor.highlight : Color.white)
-            .padding(.horizontal, selected ? 32 : 15)
+            .foregroundStyle(selected ? Brand.goldLight : Color.white)
+            .padding(.horizontal, showsTitle ? 15 : 12)
             .frame(height: 36)
             .background {
-                if selected { Capsule().fill(Color(red: 16 / 255, green: 16 / 255, blue: 16 / 255)) }
+                if selected {
+                    Capsule()
+                        .fill(LinearGradient(colors: [.white.opacity(0.20), .white.opacity(0.09)],
+                                             startPoint: .top, endPoint: .bottom))
+                        .overlay {
+                            Capsule().strokeBorder(
+                                LinearGradient(colors: [.white.opacity(0.35), .white.opacity(0.06)],
+                                               startPoint: .top, endPoint: .bottom),
+                                lineWidth: 0.75)
+                        }
+                }
             }
             .contentShape(Capsule())
+            .animation(.snappy(duration: 0.25), value: selected)
         }
         .buttonStyle(.plain)
         .accessibilityLabel(tab.title)
