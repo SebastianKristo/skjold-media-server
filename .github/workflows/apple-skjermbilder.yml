@@ -78,7 +78,8 @@ jobs:
           ')
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
+          # Høyst 10 minutter på oppstarten (macOS har ikke «timeout»)
+          perl -e 'alarm 600; exec @ARGV' xcrun simctl bootstatus "$UDID" -b
           xcrun simctl status_bar "$UDID" override --time "17:59" --batteryState discharging --batteryLevel 70 \
             --wifiBars 3 --cellularMode notSupported || true
 
@@ -96,12 +97,13 @@ jobs:
           mkdir -p "$OUT"
           skudd() {
             navn="$1"; rute="$2"; vent="${3:-9}"
-            xcrun simctl terminate "$UDID" "$BID" 2>/dev/null || true
+            # perl alarm: ingen kommando får henge (macOS har ikke «timeout»)
+            perl -e 'alarm 30; exec @ARGV' xcrun simctl terminate "$UDID" "$BID" 2>/dev/null || true
             sleep 1
-            xcrun simctl launch "$UDID" "$BID" -SkjoldDemo YES -SkjoldLandscape YES -SkjoldOpen "$rute"
+            perl -e 'alarm 60; exec @ARGV' xcrun simctl launch "$UDID" "$BID" -SkjoldDemo YES -SkjoldLandscape YES -SkjoldOpen "$rute" || true
             sleep "$vent"
-            xcrun simctl io "$UDID" screenshot --type=png "$OUT/$navn.png"
-            echo "Tok $navn ($rute)"
+            perl -e 'alarm 60; exec @ARGV' xcrun simctl io "$UDID" screenshot --type=png "$OUT/$navn.png" || true
+            echo "$(date +%T) tok $navn ($rute)"
           }
           # Første start tar lengre tid (bildene tegnes og bufres).
           skudd 01-hjem home 15
@@ -120,6 +122,21 @@ jobs:
             if [ "$H" -gt "$W" ]; then sips -r 90 "$f" >/dev/null; fi
           done
           ls -la "$OUT"
+
+      - name: Bildene i loggen (base64)
+        if: always()
+        # Artifact-lagringen kan være stengt for den som skal se bildene (for eksempel en sky-økt bak en proxy);
+        # loggen kan alltid hentes. Hvert bilde skrives som JPEG (kvalitet 92) i linjer «BILDE:<navn>:<base64>».
+        # Pakk ut: grep -o 'BILDE:.*' logg | python3 -c '…' (se apps/apple/README.md).
+        run: |
+          OUT="$RUNNER_TEMP/skjermbilder"
+          for f in "$OUT"/*.png; do
+            [ -f "$f" ] || continue
+            n=$(basename "$f" .png)
+            sips -s format jpeg -s formatOptions 92 "$f" --out "$RUNNER_TEMP/$n.jpg" >/dev/null
+            base64 -i "$RUNNER_TEMP/$n.jpg" | tr -d '\n' | fold -w 8000 | sed "s/^/BILDE:$n:/"
+            echo
+          done
 
       - name: Logg fra appen ved feil
         if: failure()
