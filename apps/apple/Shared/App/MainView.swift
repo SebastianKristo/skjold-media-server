@@ -36,6 +36,16 @@ struct RouteDestination: View {
     let route: Route
 
     var body: some View {
+        #if os(iOS)
+        // iPad: kantsveip går tilbake, ikke til sidepanelet (EdgeSwipeBack.swift)
+        destination.skjoldEdgeSwipeBack(enabled: PhoneMetrics.regular)
+        #else
+        destination
+        #endif
+    }
+
+    @ViewBuilder
+    private var destination: some View {
         switch route {
         case .item(let id):
             #if os(tvOS)
@@ -204,10 +214,13 @@ private struct RegularTabs: View {
                 }
                 // «Se sammen» (watch party): start or join a room, then watch together.
                 Tab(AppTab.party.title, systemImage: AppTab.party.symbol, value: AppTab.party) {
-                    TabRoot { PartyScreen() }
+                    TabRoot { DemoGate(title: "Se sammen", systemImage: "person.2") { PartyScreen() } }
                 }
                 Tab(AppTab.downloads.title, systemImage: AppTab.downloads.symbol, value: AppTab.downloads) {
-                    TabRoot { DownloadsView().modifier(PadTabChrome()) }
+                    TabRoot {
+                        DemoGate(title: "Nedlastinger", systemImage: "arrow.down.circle") { DownloadsView() }
+                            .modifier(PadTabChrome())
+                    }
                 }
                 Tab(AppTab.settings.title, systemImage: AppTab.settings.symbol, value: AppTab.settings) {
                     TabRoot { SettingsView().modifier(PadTabChrome()) }
@@ -236,7 +249,7 @@ private struct RegularTabs: View {
                 TabRoot { LibraryView(kind: .shows) }
                     .tabItem { Label(AppTab.shows.title, systemImage: AppTab.shows.symbol) }
                     .tag(AppTab.shows)
-                TabRoot { DownloadsView() }
+                TabRoot { DemoGate(title: "Nedlastinger", systemImage: "arrow.down.circle") { DownloadsView() } }
                     .tabItem { Label(AppTab.downloads.title, systemImage: AppTab.downloads.symbol) }
                     .tag(AppTab.downloads)
                 TabRoot { SearchView() }

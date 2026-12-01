@@ -8,9 +8,10 @@ enum PhoneMetrics {
     /// iPad (regular width) uses the same screens with larger artwork and margins (Plex-like iPad layout).
     /// Set by PhoneMainView before the screens are built; a size-class change rebuilds them.
     static var regular = false
-    static var gutter: CGFloat { regular ? 44 : 20 }
+    // iPad-målene er tatt fra eierens skjermbilder av Plex på samme iPad (1.12.2026): marg 48, plakat 156 × 234, mellomrom 17
+    static var gutter: CGFloat { regular ? 48 : 20 }
     static var spacing: CGFloat { regular ? 22 : 14 }
-    static var posterWidth: CGFloat { regular ? 186 : 150 }
+    static var posterWidth: CGFloat { regular ? 156 : 150 }
     static var continueWidth: CGFloat { regular ? 400 : 290 }
     static var posterRadius: CGFloat { regular ? 16 : 14 }
 }
@@ -130,33 +131,37 @@ struct SiloPosterCard: View {
 struct PadPosterCard: View {
     @Environment(AppModel.self) private var model
     let item: ItemSummary
-    var width: CGFloat = PhoneMetrics.posterWidth
+    var width: CGFloat? = PhoneMetrics.posterWidth
     var subtitle: String?
+
+    /// Mål (pt) fra eierens skjermbilder av Plex på samme iPad: hjørner 7, fremdrift 6 høy med 5 inn fra kantene,
+    /// 10 ned til tittelen (14 pt), 1 mellom tittel og undertekst (11,5 pt).
+    static let radius: CGFloat = 7
 
     var body: some View {
         NavigationLink(value: Route.item(item.id)) {
             VStack(alignment: .leading, spacing: 10) {
                 ArtworkView(url: model.api.imageURL(item.posterUrl, width: ImageWidth.poster), aspectRatio: 2.0 / 3.0,
-                            cornerRadius: 7, placeholderSymbol: item.type == .movie ? "film" : "tv")
-                    .overlay(alignment: .topTrailing) { PlayedBadge(item: item) }
+                            cornerRadius: Self.radius, placeholderSymbol: item.type == .movie ? "film" : "tv")
+                    .frame(width: width, height: width.map { $0 * 1.5 })
+                    .overlay(alignment: .topTrailing) { badge }
                     .overlay(alignment: .bottom) {
                         if item.userData.isResumable {
-                            ProgressBar(value: item.userData.progress, height: 5)
-                                .padding(3)
-                                .background(Capsule().fill(Color.black.opacity(0.55)))
-                                .padding(.horizontal, 7)
-                                .padding(.bottom, 7)
+                            PadProgress(value: item.userData.progress)
+                                .padding(.horizontal, 5)
+                                .padding(.bottom, 5)
                         }
                     }
-                    .skjoldZoomSource(item.id, cornerRadius: 7)
-                VStack(alignment: .leading, spacing: 3) {
+                    .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+                    .skjoldZoomSource(item.id, cornerRadius: Self.radius)
+                VStack(alignment: .leading, spacing: 1) {
                     Text(item.cardTitle)
-                        .font(.system(size: 17, weight: .regular))
+                        .font(.system(size: 14, weight: .regular))
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     if let line = subtitle ?? defaultSubtitle {
                         Text(line)
-                            .font(.system(size: 15, weight: .medium))
+                            .font(.system(size: 11.5, weight: .medium))
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
@@ -170,6 +175,26 @@ struct PadPosterCard: View {
         .accessibilityLabel([item.cardTitle, subtitle ?? defaultSubtitle].compactMap { $0 }.joined(separator: ", "))
     }
 
+    /// Usette episoder: mørk firkant i hjørnet (30 pt, avrundet nede til venstre); sett: haken som før.
+    @ViewBuilder
+    private var badge: some View {
+        if !item.userData.played, let count = item.unplayedCount, count > 0, item.type == .show || item.type == .season {
+            Text("\(count)")
+                .font(.system(size: 14, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(.white)
+                .padding(.horizontal, 7)
+                .frame(minWidth: 30, minHeight: 30)
+                .background(
+                    UnevenRoundedRectangle(cornerRadii: .init(bottomLeading: Self.radius), style: .continuous)
+                        .fill(Color.black.opacity(0.72))
+                )
+                .accessibilityLabel("\(count) usette")
+        } else {
+            PlayedBadge(item: item).padding(6)
+        }
+    }
+
     /// «S1 • E10» for episodes, «Sesong 1» for seasons, the year otherwise.
     private var defaultSubtitle: String? {
         if let season = item.seasonNumber, let episode = item.episodeNumber { return "S\(season) • E\(episode)" }
@@ -178,16 +203,40 @@ struct PadPosterCard: View {
     }
 }
 
+/// iPad: fremdriften inne i plakaten – én 6 pt høy kapsel, mørkt spor og Skjold-gull.
+struct PadProgress: View {
+    let value: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Capsule().fill(Color.black.opacity(0.75))
+                Capsule()
+                    .fill(Theme.accent)
+                    .frame(width: max(6, geo.size.width * min(max(value, 0), 1)))
+            }
+        }
+        .frame(height: 6)
+        .accessibilityElement()
+        .accessibilityLabel("Fremdrift")
+        .accessibilityValue("\(Int(value * 100)) prosent")
+    }
+}
+
 /// iPad section header: bold title with › and an optional muted line below (newest title in the row).
 struct PadSectionHeader: View {
     let title: String
     var subtitle: String?
     var route: Route?
+    /// Trykk på overskriften gjør noe annet enn å åpne en side (for eksempel hele rollelisten i et ark).
+    var action: (() -> Void)?
 
     var body: some View {
         Group {
             if let route {
                 NavigationLink(value: route) { label }.buttonStyle(.plain)
+            } else if let action {
+                Button(action: action) { label }.buttonStyle(.plain)
             } else {
                 label
             }
@@ -200,17 +249,17 @@ struct PadSectionHeader: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 Text(title)
-                    .font(.sora(25, .semibold, relativeTo: .title2))
+                    .font(.sora(19, .semibold, relativeTo: .title2))
                     .lineLimit(1)
-                if route != nil {
+                if route != nil || action != nil {
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 18, weight: .semibold))
+                        .font(.system(size: 14, weight: .semibold))
                 }
             }
             .foregroundStyle(.primary)
             if let subtitle {
                 Text(subtitle)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
@@ -225,18 +274,59 @@ struct PadRow: View {
     var subtitle: String?
     var route: Route?
     let items: [ItemSummary]
+    /// Egen undertekst per kort (sesongene: «22 episoder»). nil bruker kortets egen.
+    var cardSubtitle: ((ItemSummary) -> String?)?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             PadSectionHeader(title: title, subtitle: subtitle, route: route)
             ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 14) {
-                    StaggeredForEach(items) { PadPosterCard(item: $0) }
+                LazyHStack(alignment: .top, spacing: 17) {
+                    StaggeredForEach(items) { PadPosterCard(item: $0, subtitle: cardSubtitle?($0)) }
                 }
                 .padding(.horizontal, PhoneMetrics.gutter)
             }
             .scrollClipDisabled()
         }
+    }
+}
+
+/// iPad: rundt portrett i «Rolleliste og stab» (mål fra eierens skjermbilder av Plex på samme iPad): 135 pt i
+/// diameter, navnet 14 pt hvitt og rollen 12 pt grått, begge sentrert under.
+struct PadPersonCircle: View {
+    @Environment(AppModel.self) private var model
+    let personId: String
+    let name: String
+    let role: String?
+    let profileUrl: String?
+    var size: CGFloat = 135
+
+    var body: some View {
+        NavigationLink(value: Route.person(personId)) {
+            VStack(spacing: 10) {
+                RemoteImage(url: model.api.imageURL(profileUrl, width: ImageWidth.profile), placeholderSymbol: "person.fill")
+                    .frame(width: size, height: size)
+                    .background(Color.white.opacity(0.06))
+                    .clipShape(Circle())
+                VStack(spacing: 2) {
+                    Text(name)
+                        .font(.system(size: 14, weight: .regular))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                    if let role, !role.isEmpty {
+                        Text(role)
+                            .font(.system(size: 12, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .lineLimit(1)
+                    }
+                }
+                .multilineTextAlignment(.center)
+                .frame(width: size)
+            }
+            .contentShape(Rectangle())
+        }
+        .skjoldCardPress()
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -478,6 +568,9 @@ struct PhoneHeaderActions: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: 10) {
+            if model.isDemo {
+                DemoPill()
+            }
             Button { sheet = .search } label: {
                 Image(systemName: "magnifyingglass")
                     .font(.system(size: PhoneMetrics.regular ? 21 : 21, weight: .semibold))
@@ -566,7 +659,7 @@ private struct PhoneSheetHost: ViewModifier {
                 Group {
                     switch which {
                     case .search: SearchView()
-                    case .downloads: DownloadsView()
+                    case .downloads: DemoGate(title: "Nedlastinger", systemImage: "arrow.down.circle") { DownloadsView() }
                     case .settings: SettingsView()
                     }
                 }
@@ -662,7 +755,8 @@ struct PhoneHomeView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: 30) {
+            // iPad: 37 mellom radene og 12 ekstra øverst, som Plex på samme iPad
+            LazyVStack(alignment: .leading, spacing: PhoneMetrics.regular ? 37 : 30) {
                 if !PhoneMetrics.regular {
                     PhoneHeader(sheet: $sheet) {
                         BrandWordmark(height: 18)
@@ -676,6 +770,7 @@ struct PhoneHomeView: View {
                     LoadingView().frame(height: 320)
                 }
             }
+            .padding(.top, PhoneMetrics.regular ? 12 : 0)
             .padding(.bottom, 24)
         }
         .phoneRoot(sheet: $sheet, showsNavigationBar: PhoneMetrics.regular)

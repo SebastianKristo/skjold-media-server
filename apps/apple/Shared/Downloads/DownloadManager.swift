@@ -87,6 +87,8 @@ final class DownloadManager {
 
     /// Starts a download for a movie / episode, or every episode of a season / show.
     func download(_ item: ItemSummary, quality: String, audioIndex: Int? = nil) async throws {
+        // Demoen («Prøv uten server») har ingen server å laste ned fra.
+        if DemoMode.isActive { throw DemoMode.unavailableError }
         guard let api = model?.api else { return }
         let jobs = try await api.createDownload(itemId: item.id, quality: quality, audioIndex: audioIndex)
         for job in jobs where !entries.contains(where: { $0.id == job.id }) {
