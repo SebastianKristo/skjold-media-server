@@ -241,6 +241,64 @@ struct DownloadStatusButton: View {
 }
 #endif
 
+#if os(iOS)
+/// iPad: hele rollelisten («Rolleliste og stab ›») – regi, skapt av og manus først, så skuespillerne.
+/// Trykk på en person lukker arket og åpner personsiden.
+struct CreditsListSheet: View {
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let crew: [Credit]
+    let cast: [Credit]
+    let onSelect: (String) -> Void
+
+    var body: some View {
+        NavigationStack {
+            List {
+                if !crew.isEmpty {
+                    Section("Bak kamera") { ForEach(crew) { row($0) } }
+                }
+                if !cast.isEmpty {
+                    Section("Skuespillere") { ForEach(cast) { row($0) } }
+                }
+            }
+            .navigationTitle("Rolleliste og stab")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Ferdig") { dismiss() }
+                }
+            }
+        }
+        .tint(Theme.accent)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private func row(_ credit: Credit) -> some View {
+        Button { onSelect(credit.personId) } label: {
+            HStack(spacing: 14) {
+                RemoteImage(url: model.api.imageURL(credit.profileUrl, width: ImageWidth.profile), placeholderSymbol: "person.fill")
+                    .frame(width: 44, height: 44)
+                    .background(Color.white.opacity(0.06))
+                    .clipShape(Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(credit.name).font(.body).foregroundStyle(.primary)
+                    if !credit.displayRole.isEmpty {
+                        Text(credit.displayRole).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+                Image(systemName: "chevron.right")
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+#endif
+
 struct InfoRow: View {
     let title: String
     let value: String
