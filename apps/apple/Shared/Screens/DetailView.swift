@@ -30,6 +30,8 @@ struct DetailView: View {
     @State private var notice: String?
     @State private var tint: Color?
     @State private var showSeasonPicker = false
+    /// Episodesider: episodelisten (EpisodePickerSheet) i stedet for sesonglisten, som hos Plex.
+    @State private var showEpisodePicker = false
     @State private var pickerSeasons: [ItemSummary] = []
     @State private var overviewExpanded = false
     /// iPad: «Rolleliste og stab ›» åpner hele listen i et ark.
@@ -123,6 +125,20 @@ struct DetailView: View {
                     }
                 }
                 .tint(Theme.accent)
+            }
+        }
+        .sheet(isPresented: $showEpisodePicker) {
+            if let d = detail {
+                EpisodePickerSheet(
+                    showTitle: d.showTitle ?? d.title,
+                    showId: d.showId,
+                    currentEpisodeId: d.id,
+                    initialSeasonId: d.seasonId,
+                    onSelectEpisode: { navigate(.item($0.id)) },
+                    onGoToSeason: { navigate(.item($0)) },
+                    onGoToShow: { if let showId = d.showId { navigate(.item(showId)) } }
+                )
+                .environment(model)
             }
         }
         .sheet(isPresented: $showSeasonPicker) {
@@ -339,7 +355,7 @@ struct DetailView: View {
         // Før satte bildet høyden, så det ble et stort tomrom mellom knappene og omtalen på iPad og Mac.
         // Title, meta and buttons rise in once, a few tens of milliseconds apart (Motion.swift).
         VStack(alignment: .leading, spacing: 16) {
-            titleView(d)
+            goToShowLink(d, AnyView(titleView(d)))
                 .skjoldAppear()
             switcher(d)
                 .skjoldAppear(delay: 0.04)
@@ -490,11 +506,21 @@ struct DetailView: View {
     /// Logoen og (sesong- og episodesider) tittelen med ⌄ under, 12,5 mellom.
     private func padTitleBlock(_ d: ItemDetail) -> some View {
         VStack(alignment: .leading, spacing: PadMetrics.logoToTitle) {
-            padTitle(d)
+            goToShowLink(d, AnyView(padTitle(d)))
             if d.type == .season || d.type == .episode {
                 switcher(d)
             }
         }
+    }
+
+    /// Sesong- og episodesider: logoen eller serienavnet tar deg til serien (som Plex). Ellers vises den som før.
+    private func goToShowLink(_ d: ItemDetail, _ title: AnyView) -> AnyView {
+        guard d.type == .season || d.type == .episode, let showId = d.showId else { return title }
+        return AnyView(
+            Button { navigate(.item(showId)) } label: { title.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityHint("Gå til serien")
+        )
     }
 
     /// Logoen i en ramme (høyst 294 × 127) med bunnen mot venstre, så bunnen alltid står på samme høyde.
@@ -1483,6 +1509,10 @@ struct DetailView: View {
     #endif
 
     private func openSeasonPicker(_ d: ItemDetail) async {
+        if d.type == .episode {
+            showEpisodePicker = true
+            return
+        }
         if d.type != .show, pickerSeasons.isEmpty, let showId = d.showId {
             pickerSeasons = (try? await model.api.children(showId)) ?? []
         }

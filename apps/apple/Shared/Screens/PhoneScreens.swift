@@ -900,6 +900,7 @@ struct PhoneHomeView: View {
         switch route {
         case .home: break
         case .item(let id): navigate(.item(id))
+        case .person(let id): navigate(.person(id))
         case .search: sheet = .search
         case .seeAll(let shows):
             #if os(iOS)
