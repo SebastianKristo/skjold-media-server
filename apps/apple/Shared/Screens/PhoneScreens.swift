@@ -17,13 +17,6 @@ enum PhoneMetrics {
     static var posterRadius: CGFloat { regular ? 16 : 14 }
 }
 
-extension Font {
-    /// iPad-overskriftene som Plex («Fortsett å se», «3 sesonger», «Sesong 1 ⌄»): systemskriften, ikke Sora. Målt i
-    /// eierens skjermbilder: versalhøyde 15 og «Fortsett å se» 118,6 pt bred; Sora 20 ble 126 bred (eieren tillater
-    /// systemskriften på iPad der den ligger nærmere Plex, 1.12.2026).
-    static var padHeading: Font { .system(size: 20.5, weight: .bold) }
-}
-
 enum PhoneFormat {
     /// «S2 · E7»
     static func code(_ item: ItemSummary) -> String? {
