@@ -19,7 +19,7 @@ Bygg med **Xcode 26** for å få Liquid Glass på iOS/iPadOS/macOS/tvOS 26 (eldr
 | Område | Hva som skjer |
 |---|---|
 | **Tab bar (iPhone)** | Flytende glass-tabbar med egen glass-søkeknapp (`role: .search`), krymper når du scroller (`tabBarMinimizeBehavior`) |
-| **Sidepanel (iPad)** | `sidebarAdaptable` med seksjonen «Bibliotek», Innstillinger kun i sidepanelet, logo og servernavn i toppen |
+| **Fanekapsel (iPad)** | Som Plex på iPad: ingen sidepanel og ingen fanelinje øverst. Hjem, Filmer, Serier, For deg og Kalender i en flytende kapsel nederst (`Shared/App/PadTabs.swift`); Se sammen, Nedlastinger og Innstillinger under profilbildet. Kapselen er borte på detaljsidene |
 | **Mac (kopi av web)** | Fanekapselen og «Bland» på biblioteksidene, sorteringsvalgene, de runde knappene på detaljsiden, verktøyene på kortene, søkelisten og menyene er glass |
 | **Plakatbilder** | Hero og bakgrunnsbilder fortsetter speilet og uskarpt under sidepanel og verktøylinjer (`backgroundExtensionEffect`) |
 | **Scrolling** | Mykt glass-fall under navigasjonslinjen (`scrollEdgeEffectStyle(.soft)`) |
@@ -79,6 +79,23 @@ open Skjold.xcodeproj
   Første gang ber iOS om tilgang til lokalt nettverk (`NSLocalNetworkUsageDescription`).
   Bonjour-søk etter `_skjold._tcp` er valgfritt – adressen kan alltid skrives inn manuelt
   (`192.168.1.10` → `http://192.168.1.10:7979`; et vertsnavn uten skjema → `https://`).
+
+### Skjermbilder fra iPad-simulatoren (CI)
+
+Arbeidsflyten `.github/workflows/apple-skjermbilder.yml` ligger i repoet `skjold-media-server` (der Apple-byggene kjører på
+`macos-26`). Den bygger `SkjoldiOS` for simulatoren, starter en iPad Pro/Air i liggende format og tar skjermbilder av
+Hjem, en serie, en sesong, en film, en episode, «Se alle» og søk. Bildene lastes opp som artifact `ipad-skjermbilder`.
+Kjør den med «Run workflow» (valgfritt: navnet på en simulator), eller push til grenen `claude/ipad-skjermbilder`.
+
+Appen åpnes med en testkrok (`Shared/Demo/LaunchHook.swift`) som ikke gjør noe uten startargumentene:
+
+| Argument | Hva |
+|---|---|
+| `-SkjoldDemo YES` | Starter demomodus med en gang (eksempelinnholdet i `Shared/Demo/`) |
+| `-SkjoldOpen <rute>` | Åpner en side etter oppstart: `home`, `search`, `seeAll:shows`, `seeAll:movies` eller `item:<id>` (id-ene i `DemoServer.swift`, f.eks. `demo-open-movies`, `demo-open-movies-s1`, `demo-sintel`, `demo-open-movies-s1e1`) |
+| `-SkjoldLandscape YES` | Dreier iPad-en til liggende format |
+
+Lokalt: `xcrun simctl launch <udid> no.kristo.skjold.media.app -SkjoldDemo YES -SkjoldOpen item:demo-sintel`.
 
 ## Struktur
 
