@@ -1,4 +1,3 @@
-#if os(iOS)
 import SwiftUI
 
 // iPhone som Plex (eierens ønske 1.12.2026: «iPhone-appen skal være en pikselnøyaktig kopi av Plex-appen på iPhone»).
@@ -6,7 +5,7 @@ import SwiftUI
 // 402 × 874 pt @3x). Ingen logoer, navn eller grafikk fra Plex: vår logo er BrandWordmark, ikonene er SF Symbols.
 // iPad (PhoneMetrics.regular) bruker egne komponenter (PadRow, PadPosterCard …) og er uendret.
 
-/// Målene fra skjermbildene (pt).
+/// Målene fra skjermbildene (pt). Utenfor `#if os(iOS)`: PhoneScreens.swift bygges også for Mac.
 enum PhonePlex {
     /// Marg 16 til venstre og høyre overalt.
     static let gutter: CGFloat = 16
@@ -29,6 +28,8 @@ enum PhonePlex {
     /// Feltet over kortet på detaljsiden (statuslinjen), som hos Plex.
     static let statusZone = Color(red: 25 / 255, green: 28 / 255, blue: 31 / 255)
 }
+
+#if os(iOS)
 
 // MARK: - Overskrift og rader
 
