@@ -30,6 +30,8 @@ struct DetailView: View {
     @State private var notice: String?
     @State private var tint: Color?
     @State private var showSeasonPicker = false
+    /// Episodesider: episodelisten (EpisodePickerSheet) i stedet for sesonglisten, som hos Plex.
+    @State private var showEpisodePicker = false
     @State private var pickerSeasons: [ItemSummary] = []
     @State private var overviewExpanded = false
     /// iPad: «Rolleliste og stab ›» åpner hele listen i et ark.
@@ -123,6 +125,20 @@ struct DetailView: View {
                     }
                 }
                 .tint(Theme.accent)
+            }
+        }
+        .sheet(isPresented: $showEpisodePicker) {
+            if let d = detail {
+                EpisodePickerSheet(
+                    showTitle: d.showTitle ?? d.title,
+                    showId: d.showId,
+                    currentEpisodeId: d.id,
+                    initialSeasonId: d.seasonId,
+                    onSelectEpisode: { navigate(.item($0.id)) },
+                    onGoToSeason: { navigate(.item($0)) },
+                    onGoToShow: { if let showId = d.showId { navigate(.item(showId)) } }
+                )
+                .environment(model)
             }
         }
         .sheet(isPresented: $showSeasonPicker) {
@@ -1493,6 +1509,10 @@ struct DetailView: View {
     #endif
 
     private func openSeasonPicker(_ d: ItemDetail) async {
+        if d.type == .episode {
+            showEpisodePicker = true
+            return
+        }
         if d.type != .show, pickerSeasons.isEmpty, let showId = d.showId {
             pickerSeasons = (try? await model.api.children(showId)) ?? []
         }
