@@ -835,6 +835,16 @@ struct TVConnectView: View {
                 .buttonStyle(TVOnboardingButtonStyle())
                 .accessibilityValue(showAdvanced ? "Vist" : "Skjult")
             }
+
+            // «Prøv uten server»: hele appen med åpne filmer fra Blender Foundation, uten egen server (Shared/Demo).
+            Button {
+                model.startDemo()
+            } label: {
+                Label("Prøv uten server", systemImage: "play.rectangle.on.rectangle")
+            }
+            .buttonStyle(TVOnboardingButtonStyle())
+            .disabled(isConnecting)
+            .accessibilityHint("Åpner appen med eksempelinnhold. Ingenting lagres.")
         }
     }
 

@@ -36,6 +36,16 @@ struct RouteDestination: View {
     let route: Route
 
     var body: some View {
+        #if os(iOS)
+        // iPad: kantsveip går tilbake også når systemets tilbakeknapp er skjult (EdgeSwipeBack.swift)
+        destination.skjoldEdgeSwipeBack(enabled: PhoneMetrics.regular)
+        #else
+        destination
+        #endif
+    }
+
+    @ViewBuilder
+    private var destination: some View {
         switch route {
         case .item(let id):
             #if os(tvOS)
@@ -63,12 +73,16 @@ struct RouteDestination: View {
 
 /// One NavigationStack per tab, with its own path and route destinations.
 struct TabRoot<Content: View>: View {
+    @Environment(AppModel.self) private var model
     private let content: Content
+    /// iPad: fanen stakken hører til, så kapselen nederst kan skjules når en side er lagt på (PadTabs.swift).
+    private let tab: AppTab?
     @State private var path = NavigationPath()
     /// Poster → detail zoom transition (iOS 18+) within this stack.
     @Namespace private var zoomNamespace
 
-    init(@ViewBuilder content: () -> Content) {
+    init(tab: AppTab? = nil, @ViewBuilder content: () -> Content) {
+        self.tab = tab
         self.content = content()
     }
 
@@ -78,6 +92,9 @@ struct TabRoot<Content: View>: View {
                 .navigationDestination(for: Route.self) { route in
                     RouteDestination(route: route)
                 }
+        }
+        .onChange(of: path.count) { _, depth in
+            if let tab { model.setPadPushed(tab, depth > 0) }
         }
         #if os(iOS)
         // Chromecast mini-controller / «Fortsett på telefonen» above the tab bar. A safe-area inset (rather than
@@ -174,76 +191,11 @@ private struct CompactTabs: View {
     }
 }
 
-/// iPad: the same tabs become a floating glass sidebar with sections; artwork extends underneath it.
+/// iPad (eierens ønske 1.12.2026): som Plex – ingen sidepanel og ingen fanelinje øverst, bare den flytende kapselen
+/// nederst (PadTabs.swift).
 private struct RegularTabs: View {
-    @Environment(AppModel.self) private var model
-
     var body: some View {
-        @Bindable var model = model
-        if #available(iOS 18, *) {
-            TabView(selection: $model.selectedTab) {
-                // Plex-like home (large posters, «Fortsett å se», «Nylig lagt til i …») under the floating glass tab bar
-                Tab(AppTab.home.title, systemImage: AppTab.home.symbol, value: AppTab.home) {
-                    TabRoot { PhoneHomeView() }
-                }
-                TabSection("Bibliotek") {
-                    Tab(AppTab.movies.title, systemImage: AppTab.movies.symbol, value: AppTab.movies) {
-                        TabRoot { LibraryView(kind: .movies).modifier(PadTabChrome()) }
-                    }
-                    Tab(AppTab.shows.title, systemImage: AppTab.shows.symbol, value: AppTab.shows) {
-                        TabRoot { LibraryView(kind: .shows).modifier(PadTabChrome()) }
-                    }
-                }
-                TabSection("Oppdag") {
-                    Tab(AppTab.discover.title, systemImage: AppTab.discover.symbol, value: AppTab.discover) {
-                        TabRoot { DiscoverView() }
-                    }
-                    Tab(AppTab.calendar.title, systemImage: AppTab.calendar.symbol, value: AppTab.calendar) {
-                        TabRoot { CalendarView() }
-                    }
-                }
-                // «Se sammen» (watch party): start or join a room, then watch together.
-                Tab(AppTab.party.title, systemImage: AppTab.party.symbol, value: AppTab.party) {
-                    TabRoot { PartyScreen() }
-                }
-                Tab(AppTab.downloads.title, systemImage: AppTab.downloads.symbol, value: AppTab.downloads) {
-                    TabRoot { DownloadsView().modifier(PadTabChrome()) }
-                }
-                Tab(AppTab.settings.title, systemImage: AppTab.settings.symbol, value: AppTab.settings) {
-                    TabRoot { SettingsView().modifier(PadTabChrome()) }
-                }
-                .defaultVisibility(.hidden, for: .tabBar)
-                Tab(value: AppTab.search, role: .search) {
-                    TabRoot { SearchView() }
-                }
-            }
-            .tabViewStyle(.sidebarAdaptable)
-            .tabViewSidebarHeader {
-                // The sidebar header is hosted on its own by UIKit (and rebuilt on rotation) – it does not inherit the
-                // environment, so pass the model explicitly (TestFlight crash 30.11.2026: rotating the iPad)
-                SidebarHeader(liftsIntoBar: true)
-                    .environment(model)
-            }
-            .skjoldTabBarMinimizesOnScroll()
-        } else {
-            TabView(selection: $model.selectedTab) {
-                TabRoot { PhoneHomeView() }
-                    .tabItem { Label(AppTab.home.title, systemImage: AppTab.home.symbol) }
-                    .tag(AppTab.home)
-                TabRoot { LibraryView(kind: .movies) }
-                    .tabItem { Label(AppTab.movies.title, systemImage: AppTab.movies.symbol) }
-                    .tag(AppTab.movies)
-                TabRoot { LibraryView(kind: .shows) }
-                    .tabItem { Label(AppTab.shows.title, systemImage: AppTab.shows.symbol) }
-                    .tag(AppTab.shows)
-                TabRoot { DownloadsView() }
-                    .tabItem { Label(AppTab.downloads.title, systemImage: AppTab.downloads.symbol) }
-                    .tag(AppTab.downloads)
-                TabRoot { SearchView() }
-                    .tabItem { Label(AppTab.search.title, systemImage: AppTab.search.symbol) }
-                    .tag(AppTab.search)
-            }
-        }
+        PadTabsView()
     }
 }
 #endif
@@ -265,33 +217,3 @@ private struct MacMainView: View {
     }
 }
 #endif
-
-// MARK: - Sidebar header (iPad + Mac)
-
-/// Logo + server name at the top of the glass sidebar.
-struct SidebarHeader: View {
-    @Environment(AppModel.self) private var model
-
-    /// iPad (eierens ønske 30.11.2026): det skrevne merket (Vifte + SKJOLD) står på samme linje som knappen som
-    /// skjuler sidepanelet. Overskriften ligger under navigasjonslinjen, så den løftes opp dit og tar ikke plass.
-    var liftsIntoBar = false
-    private var lift: CGFloat { liftsIntoBar ? 58 : 0 }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            BrandWordmark(height: 19)
-                .accessibilityLabel("Skjold Media – \(model.serverInfo?.name ?? "medieserver")")
-            Spacer(minLength: 0)
-            if !model.network.isConnected {
-                Image(systemName: "wifi.slash")
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Frakoblet")
-            }
-        }
-        .padding(.horizontal, 8)
-        .frame(height: 44)
-        .offset(y: -lift)
-        .padding(.bottom, liftsIntoBar ? -lift + 8 : 0)
-        .accessibilityElement(children: .combine)
-    }
-}
