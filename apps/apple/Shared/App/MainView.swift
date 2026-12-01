@@ -171,8 +171,15 @@ private struct CompactTabs: View {
             if #available(iOS 18, *) {
                 TabView(selection: $model.selectedTab) {
                     ForEach(Self.tabs) { tab in
-                        Tab(tab.title, systemImage: tab.padSymbol, value: tab) {
+                        Tab(value: tab) {
                             TabRoot { page(tab) }
+                        } label: {
+                            // Tynne ikoner som Plex, ikke de fylte systemet ellers bruker i fanelinjen
+                            Label {
+                                Text(tab.title)
+                            } icon: {
+                                Image(systemName: tab.padSymbol).environment(\.symbolVariants, .none)
+                            }
                         }
                     }
                 }
