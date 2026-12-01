@@ -97,12 +97,13 @@ jobs:
           mkdir -p "$OUT"
           skudd() {
             navn="$1"; rute="$2"; vent="${3:-9}"
-            xcrun simctl terminate "$UDID" "$BID" 2>/dev/null || true
+            # perl alarm: ingen kommando får henge (macOS har ikke «timeout»)
+            perl -e 'alarm 30; exec @ARGV' xcrun simctl terminate "$UDID" "$BID" 2>/dev/null || true
             sleep 1
-            xcrun simctl launch "$UDID" "$BID" -SkjoldDemo YES -SkjoldLandscape YES -SkjoldOpen "$rute"
+            perl -e 'alarm 60; exec @ARGV' xcrun simctl launch "$UDID" "$BID" -SkjoldDemo YES -SkjoldLandscape YES -SkjoldOpen "$rute" || true
             sleep "$vent"
-            xcrun simctl io "$UDID" screenshot --type=png "$OUT/$navn.png"
-            echo "Tok $navn ($rute)"
+            perl -e 'alarm 60; exec @ARGV' xcrun simctl io "$UDID" screenshot --type=png "$OUT/$navn.png" || true
+            echo "$(date +%T) tok $navn ($rute)"
           }
           # Første start tar lengre tid (bildene tegnes og bufres).
           skudd 01-hjem home 15
