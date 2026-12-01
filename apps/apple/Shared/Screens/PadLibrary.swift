@@ -159,14 +159,16 @@ enum PadLibraryMetrics {
     /// «Anbefalt / Bla gjennom / Kategorier»: 8,5 under Plex-hodet (åpnet fra en annen side); på fanen selv står
     /// kapselen 98 fra skjermkanten, under appens navigasjonsrad.
     static let tabsTop: CGFloat = 8.5
-    static let rootTabsTop: CGFloat = 24
+    static let rootTabsTop: CGFloat = 12.5
     static let tabHeight: CGFloat = 37.5
-    /// Fra fanene til første radoverskrift (versalene 191,5 ned) og til filterpillene / flisene (184 ned).
-    static let firstHeader: CGFloat = 50.5
-    static let gridTop: CGFloat = 48
+    /// Fra fanene til første radoverskrift (versalene 191,5 ned), til filterpillene og til flisene (184 ned). Justert mot
+    /// simulatorbildene 1.12.2026.
+    static let firstHeader: CGFloat = 53
+    static let gridTop: CGFloat = 48.5
+    static let categoriesTop: CGFloat = 48.5
     /// Mellom radene i «Anbefalt» og fra overskriften til plakatene.
-    static let rowSpacing: CGFloat = 38.5
-    static let headerToPosters: CGFloat = 18
+    static let rowSpacing: CGFloat = 36
+    static let headerToPosters: CGFloat = 16
     /// Filterpillene: 28 høye, 8 mellom, 16 ned til plakatene.
     static let pillHeight: CGFloat = 28
     static let pillsToGrid: CGFloat = 16
@@ -247,7 +249,7 @@ struct PadLibraryView: View {
         case .browse:
             return AnyView(PadLibraryBrowse(kind: kind, genre: nil).id("\(kind.rawValue)-bla").padding(.top, PadLibraryMetrics.gridTop))
         case .categories:
-            return AnyView(PadLibraryCategories(kind: kind).id("\(kind.rawValue)-kategorier").padding(.top, PadLibraryMetrics.gridTop))
+            return AnyView(PadLibraryCategories(kind: kind).id("\(kind.rawValue)-kategorier").padding(.top, PadLibraryMetrics.categoriesTop))
         }
     }
 }
@@ -724,24 +726,26 @@ private struct PadLibraryBrowse: View {
     }
 }
 
-/// En filterpille: 28 høy, tekst 15 pt halvfet, valgfritt ikon foran, i lyst glass (Plex: grå 60 over 38).
+/// En filterpille: 28 høy, tekst 13,5 pt halvfet, valgfritt ikon foran, i lyst glass (Plex: grå 60 over 38).
 private struct PadPill: View {
     let title: String
     let systemImage: String?
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 5) {
             if let systemImage {
                 Image(systemName: systemImage)
-                    .font(.system(size: 13, weight: .semibold))
+                    .font(.system(size: 12, weight: .semibold))
             }
             Text(title)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 13.5, weight: .semibold))
                 .lineLimit(1)
                 .fixedSize()
         }
         .foregroundStyle(.white)
-        .padding(.horizontal, 16.5)
+        // Plex: 16,5 inn til teksten, 13 inn til ikonet (og 12,5 etter teksten i pillene med ikon)
+        .padding(.leading, systemImage == nil ? 16.5 : 13)
+        .padding(.trailing, systemImage == nil ? 16.5 : 12.5)
         .frame(height: PadLibraryMetrics.pillHeight)
         .contentShape(Capsule())
         .skjoldGlass(.clear, in: Capsule(), tint: Color.white.opacity(0.10), interactive: true)
