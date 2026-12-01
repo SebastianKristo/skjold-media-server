@@ -1305,7 +1305,7 @@ struct DetailView: View {
                             Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
                         }
                     }
-                    .foregroundStyle(Theme.accent)
+                    .foregroundStyle(pad ? PadPlexColor.yellow : Theme.accent)
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)

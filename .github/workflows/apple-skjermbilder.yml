@@ -78,7 +78,8 @@ jobs:
           ')
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID" || true
-          xcrun simctl bootstatus "$UDID" -b
+          # Høyst 10 minutter på oppstarten (macOS har ikke «timeout»)
+          perl -e 'alarm 600; exec @ARGV' xcrun simctl bootstatus "$UDID" -b
           xcrun simctl status_bar "$UDID" override --time "17:59" --batteryState discharging --batteryLevel 70 \
             --wifiBars 3 --cellularMode notSupported || true
 

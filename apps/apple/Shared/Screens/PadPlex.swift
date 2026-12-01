@@ -189,6 +189,8 @@ struct PadSeeAllSheet: View {
             PadSeeAllGrid(kind: kind)
                 .navigationTitle(kind.title)
                 .navigationBarTitleDisplayMode(.inline)
+                // Plex: tittelen 16 pt halvfet midt i toppen (systemets er 17)
+                .padScrolledTitle(kind.title, visible: true)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { PadCloseButton { dismiss() } }
                 }
@@ -298,6 +300,7 @@ struct PadSearchSheet: View {
             PadSearchContent()
                 .navigationTitle("Søk")
                 .navigationBarTitleDisplayMode(.inline)
+                .padScrolledTitle("Søk", visible: true)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) { PadCloseButton { dismiss() } }
                 }
@@ -373,7 +376,7 @@ private struct PadSearchContent: View {
                     Spacer(minLength: 12)
                     Button("Slett historikk") { recentRaw = "" }
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.accent)
+                        .foregroundStyle(PadPlexColor.yellow)
                         .buttonStyle(.plain)
                 }
                 .padding(.leading, 40)

@@ -230,7 +230,7 @@ struct PadPosterCard: View {
     }
 }
 
-/// iPad: fremdriften inne i plakaten – én 6 pt høy kapsel, mørkt spor og Skjold-gull.
+/// iPad: fremdriften inne i plakaten – én 6 pt høy kapsel, mørkt spor og Plex-gult (229, 160, 13).
 struct PadProgress: View {
     let value: Double
 
@@ -239,7 +239,7 @@ struct PadProgress: View {
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.black.opacity(0.75))
                 Capsule()
-                    .fill(Theme.accent)
+                    .fill(PadPlexColor.yellow)
                     .frame(width: max(6, geo.size.width * min(max(value, 0), 1)))
             }
         }

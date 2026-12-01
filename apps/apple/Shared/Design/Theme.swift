@@ -348,6 +348,14 @@ struct GlassGroup<Content: View>: View {
     }
 }
 
+/// iPad som Plex: fargene målt i eierens Plex-skjermbilder (eieren tillater Plex-fargen på uthevinger, 1.12.2026).
+enum PadPlexColor {
+    /// Fremdriften i plakatene, «Av» i tabellen og «Slett historikk»: (229, 160, 13).
+    static let yellow = Color(red: 229 / 255, green: 160 / 255, blue: 13 / 255)
+    /// Valgt fane i kapselen nederst: (236, 170, 32) midt i bokstavene.
+    static let highlight = Color(red: 236 / 255, green: 170 / 255, blue: 32 / 255)
+}
+
 #if os(iOS)
 /// iPhone/iPad canvas (owner's choice 30.11.2026): a soft charcoal light in the top-left corner fading to near-black
 /// towards the right and the bottom. In light mode it is the plain light background.

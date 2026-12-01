@@ -151,12 +151,6 @@ private struct PadTabButton: View {
     }
 }
 
-/// Fargene målt i Plex-skjermbildene (eieren tillater å bruke dem på iPad, 1.12.2026).
-enum PadPlexColor {
-    /// Valgt fane, «Av» i tabellen og «Slett historikk»: (236, 170, 32) midt i bokstavene.
-    static let highlight = Color(red: 236 / 255, green: 170 / 255, blue: 32 / 255)
-}
-
 extension AppTab {
     /// Ikonene i kapselen (SF Symbols, egne – ikke Plex' ikoner).
     var padSymbol: String {
