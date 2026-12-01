@@ -65,7 +65,7 @@ struct RouteDestination: View {
             #if os(tvOS)
             LibraryView(kind: kind, initialGenre: genre).safeAreaPadding(.leading, TVChrome.rail - TVChrome.gutter)
             #else
-            LibraryView(kind: kind, initialGenre: genre)
+            LibraryView(kind: kind, initialGenre: genre, pushed: true)
             #endif
         }
     }

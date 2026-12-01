@@ -216,7 +216,8 @@ final class DemoServer: @unchecked Sendable {
         // Serie 1: Blender Open Movies – de samme filmene, to sesonger.
         let showId = "demo-open-movies"
         let showTitle = "Blender Open Movies"
-        items[showId] = Item(id: showId, type: "show", title: showTitle, year: 2006, genres: ["Animasjon", "Kortfilm"],
+        items[showId] = Item(id: showId, type: "show", title: showTitle, year: 2006,
+                             genres: ["Animasjon", "Kortfilm", "Eventyr", "Fantasy", "Komedie", "Familie"],
                              overview: "Blender Foundations åpne filmer samlet som en serie. Hver episode er en hel kortfilm, laget med fri programvare og delt slik at alle kan se, lære av og bruke den. Sesong 1 er de første filmene, sesong 2 de nyere." + Self.credit,
                              tagline: "Laget i det åpne.", runtime: nil, rating: 7.3, officialRating: "12", hue: 7, videos: [],
                              premiereDate: "2006-03-24", addedAt: Self.iso(daysAgo: 8), cast: [],
@@ -231,7 +232,8 @@ final class DemoServer: @unchecked Sendable {
         // Serie 2: Smakebiter – korte klipp med «nye» episoder rundt dagens dato (Kalender og «Nylig utgitte»).
         let tasteId = "demo-smakebiter"
         let tasteTitle = "Smakebiter"
-        items[tasteId] = Item(id: tasteId, type: "show", title: tasteTitle, year: 2010, genres: ["Animasjon", "Kortfilm"],
+        items[tasteId] = Item(id: tasteId, type: "show", title: tasteTitle, year: 2010,
+                              genres: ["Animasjon", "Kortfilm", "Action", "Science fiction", "Dokumentar", "Komedie"],
                               overview: "Korte klipp fra Blender-filmene: en trailer og to filmer i lommeformat. Fint når du bare har noen minutter." + Self.credit,
                               tagline: nil, runtime: nil, rating: 6.8, officialRating: "A", hue: 8, videos: [],
                               premiereDate: Self.day(offset: -5), addedAt: Self.iso(daysAgo: 2), cast: [],
@@ -383,7 +385,9 @@ final class DemoServer: @unchecked Sendable {
         case ("GET", 2, "items") where route[1] == "letters":
             return .json(letters(query))
         case ("GET", 1, "recommended"):
-            return .json(["rows": recommended(type: query["type"] ?? "movie")])
+            return .json(["rows": query["layout"] == "extended"
+                ? recommendedExtended(type: query["type"] ?? "movie")
+                : recommended(type: query["type"] ?? "movie")])
         case ("GET", 1, "genres"):
             return .json(genres(type: query["type"]))
         case ("GET", 1, "search"):
@@ -936,7 +940,71 @@ final class DemoServer: @unchecked Sendable {
                 counts[genre, default: 0] += 1
             }
         }
-        return order.sorted().map { name -> [String: Any] in ["name": name, "count": counts[name] ?? 0, "backdropUrl": backdrops[name] ?? ""] }
+        // Som på en ekte server har noen sjangre ikke noe bakgrunnsbilde (flisen blir svart med bare navnet)
+        let withoutImage: Set<String> = ["Kortfilm", "Dokumentar"]
+        return order.sorted().map { name -> [String: Any] in
+            ["name": name, "count": counts[name] ?? 0,
+             "backdropUrl": withoutImage.contains(name) ? NSNull() as Any : (backdrops[name].map { $0 as Any } ?? NSNull()),
+             "color": Self.genreColors[name] ?? "#4A4560"]
+        }
+    }
+
+    // MARK: Anbefalt i det utvidede oppsettet (iPad og iPhone)
+
+    /// Samme farger som serveren (libraryRows.ts `genreColor`) for sjangrene i demoen.
+    private static let genreColors: [String: String] = [
+        "Action": "#386270", "Animasjon": "#446835", "Dokumentar": "#764530", "Eventyr": "#723E6C", "Familie": "#75463E",
+        "Fantasy": "#795629", "Komedie": "#472A44", "Kortfilm": "#3B3F6E", "Science fiction": "#2F4A66",
+    ]
+
+    /// GET /api/recommended?layout=extended – radene i samme rekkefølge som serveren (docs/API.md).
+    private func recommendedExtended(type: String) -> [[String: Any]] {
+        let isShows = type == "show"
+        let list = allOf(isShows ? "show" : "movie")
+        let noun = isShows ? "serier" : "filmer"
+        var rows: [[String: Any]] = []
+        func add(_ key: String, _ title: String, _ list: [Item], seeAll: String? = nil) {
+            guard !list.isEmpty else { return }
+            var row: [String: Any] = ["key": key, "title": title, "items": list.prefix(20).map(summary)]
+            if let seeAll { row["seeAll"] = seeAll }
+            rows.append(row)
+        }
+        let resume = (continueWatching() + nextUpList()).filter { isShows ? $0.type == "episode" : $0.type == "movie" }
+        add("continue", "Fortsett å se", resume)
+        if isShows {
+            // Serveren viser én episode per serie; demoen har bare to serier og viser derfor alle de nyeste
+            add("episodes", "Nylig utgitte episoder", allOf("episode").sorted { $0.premiereDate > $1.premiereDate })
+        } else {
+            add("released", "Nylig utgitte filmer", list.sorted { $0.premiereDate > $1.premiereDate }, seeAll: "?tab=library&sort=premiere&order=desc")
+        }
+        add("added", "Nylig lagt til i \(isShows ? "Serier" : "Filmer")", list.sorted { $0.addedAt > $1.addedAt },
+            seeAll: "?tab=library&sort=added&order=desc")
+        if isShows {
+            // Demoen har bare to serier: «Begynn å se» er seriene uten noe påbegynt
+            let start = list.filter { show in !episodes(under: show.id).contains { isResumable($0) } }
+            add("start", "Begynn å se", start, seeAll: "?tab=library&sort=added&order=desc&unplayed=1")
+        }
+        // Gjenoppdag: det som er sett, eldst først (demoen har ikke noe som er over 30 dager gammelt)
+        let watched = list.filter { item in
+            isShows ? episodes(under: item.id).contains { state[$0.id]?.lastPlayedAt != nil } : state[item.id]?.lastPlayedAt != nil
+        }
+        add("rediscover", "Gjenoppdag", Array(watched.reversed()))
+        let genreNames = isShows ? ["Animasjon", "Eventyr", "Komedie"] : ["Animasjon", "Komedie", "Fantasy"]
+        for genre in genreNames {
+            add("genre-\(genre)", "Mer i \(genre)", list.filter { $0.genres.contains(genre) }.sorted { ($0.rating ?? 0) > ($1.rating ?? 0) },
+                seeAll: "?tab=library&sort=rating&order=desc&genre=\(genre)")
+        }
+        add("top-rated", "Topprangerte \(noun)", list.sorted { ($0.rating ?? 0) > ($1.rating ?? 0) }, seeAll: "?tab=library&sort=rating&order=desc")
+        if isShows {
+            let played = allOf("episode").filter { state[$0.id]?.played == true }
+                .sorted { (state[$0.id]?.lastPlayedAt ?? "") > (state[$1.id]?.lastPlayedAt ?? "") }
+            add("watched-episodes", "Nylig sette episoder", played)
+        } else {
+            let seen = list.filter { state[$0.id]?.lastPlayedAt != nil }
+                .sorted { (state[$0.id]?.lastPlayedAt ?? "") > (state[$1.id]?.lastPlayedAt ?? "") }
+            add("watched", "Nylig sett", seen, seeAll: "?tab=library&sort=played&order=desc")
+        }
+        return rows
     }
 
     private func search(_ text: String) -> [String: Any] {

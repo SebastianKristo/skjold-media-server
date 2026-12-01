@@ -16,7 +16,7 @@ on:
         type: string
         default: 'macos-26'
   push:
-    branches: ['claude/ipad-skjermbilder']
+    branches: ['claude/ipad-skjermbilder', 'claude/ipad-skjermbilder-bibl']
     paths: ['apps/apple/**', '.github/workflows/apple-skjermbilder.yml']
 
 concurrency:
@@ -121,13 +121,14 @@ jobs:
           skudd 01-hjem home 15
           sleep 20
           skudd 01-hjem home 9
-          skudd 02-serie item:demo-open-movies
-          skudd 03-sesong item:demo-open-movies-s1
-          skudd 04-film item:demo-sintel
-          skudd 05-episode item:demo-open-movies-s1e1
-          skudd 06-se-alle-serier seeAll:shows
-          skudd 07-se-alle-filmer seeAll:movies
-          skudd 08-sok search
+          skudd 10-serier-anbefalt library:shows:anbefalt 11
+          skudd 11-serier-bla library:shows:bla 11
+          skudd 12-serier-kategorier library:shows:kategorier 11
+          skudd 13-serier-rullet library:shows:anbefalt:episodes 12
+          skudd 14-serier-rullet2 library:shows:anbefalt:start 12
+          skudd 15-filmer-anbefalt library:movies:anbefalt 11
+          skudd 16-filmer-bla library:movies:bla 11
+          skudd 17-filmer-kategorier library:movies:kategorier 11
           # simctl lagrer bildet i enhetens egen retning (stående); bildet dreies når det sammenlignes.
           ls -la "$OUT"
 

@@ -301,9 +301,11 @@ struct PadRow: View {
     let items: [ItemSummary]
     /// Egen undertekst per kort (sesongene: «22 episoder»). nil bruker kortets egen.
     var cardSubtitle: ((ItemSummary) -> String?)?
+    /// Fra overskriften til plakatene når den ikke har undertekstlinje (biblioteksidene: 18).
+    var headerSpacing: CGFloat = 15
 
     var body: some View {
-        VStack(alignment: .leading, spacing: subtitle == nil ? 15 : 13) {
+        VStack(alignment: .leading, spacing: subtitle == nil ? headerSpacing : 13) {
             PadSectionHeader(title: title, subtitle: subtitle, route: route, action: action)
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(alignment: .top, spacing: 16) {
@@ -613,6 +615,8 @@ struct PhoneHeaderActions: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Søk")
             #if os(iOS)
+            // Aktivitetsringen (administratorer): fremdrift for skanning og andre oppgaver (Shared/Activity)
+            ActivityRingButton()
             AirPlayButton()
                 .frame(width: 30, height: 30)
                 .accessibilityLabel("AirPlay")
@@ -714,7 +718,8 @@ struct PhoneTitle: View {
     }
 }
 
-private struct PhoneSheetHost: ViewModifier {
+/// Arkene bak knappene i toppfeltet (søk, nedlastinger, innstillinger). Også brukt av iPad-bibliotekssiden (PadLibrary.swift).
+struct PhoneSheetHost: ViewModifier {
     @Environment(AppModel.self) private var model
     @Binding var sheet: PhoneSheet?
 
@@ -905,6 +910,16 @@ struct PhoneHomeView: View {
             #else
             navigate(.library(shows ? .shows : .movies, genre: nil))
             #endif
+        case .library(let shows, let tab, let row):
+            #if os(iOS)
+            PadLibraryLaunch.pending = (shows, tab, row)
+            #endif
+            if PhoneMetrics.regular {
+                model.selectedTab = shows ? .shows : .movies
+            } else {
+                UserDefaults.standard.set(shows ? LibraryKind.shows.rawValue : LibraryKind.movies.rawValue, forKey: "phone.libraryKind")
+                model.selectedTab = .libraries
+            }
         }
     }
 
@@ -1062,6 +1077,9 @@ struct LibrariesView: View {
                 Label("Filmer", systemImage: "film").tag(LibraryKind.movies.rawValue)
                 Label("Serier", systemImage: "tv").tag(LibraryKind.shows.rawValue)
             }
+            #if os(iOS)
+            LibraryScanMenuItems(kind: kind)
+            #endif
         } label: {
             Image(systemName: kind == .movies ? "film" : "tv")
                 .font(.system(size: 20, weight: .semibold))
@@ -1072,12 +1090,6 @@ struct LibrariesView: View {
         .buttonStyle(.plain)
         .accessibilityLabel("Bytt bibliotek, nå \(kind.title)")
     }
-}
-
-private struct GenreRow: Identifiable {
-    let name: String
-    let items: [ItemSummary]
-    var id: String { name }
 }
 
 private func itemQuery(_ kind: LibraryKind, sort: ItemSort, ascending: Bool = false, unplayed: Bool = false,
@@ -1100,90 +1112,45 @@ private func isoDay(_ date: Date) -> String {
     return String(format: "%04d-%02d-%02d", c.year ?? 2000, c.month ?? 1, c.day ?? 1)
 }
 
-/// «Anbefalt»: fortsett å se, nylig lagt til, nylig sendte episoder, høyest vurdert, usett og sjangerrader.
+/// «Anbefalt»: de samme radene som på iPad (GET /api/recommended?layout=extended) – «Fortsett å se» som brede kort,
+/// resten som plakater. En sjangerrad («Mer i Komedie ›») åpner biblioteket filtrert på sjangeren.
 private struct LibraryRecommendedSection: View {
     let kind: LibraryKind
     @Environment(AppModel.self) private var model
-    @State private var resume: [ItemSummary] = []
-    @State private var recent: [ItemSummary] = []
-    @State private var episodes: [ItemSummary] = []
-    @State private var topRated: [ItemSummary] = []
-    @State private var unwatched: [ItemSummary] = []
-    @State private var genreRows: [GenreRow] = []
+    @State private var rows: [LibraryRow] = []
     @State private var loaded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 30) {
-            if !resume.isEmpty {
-                PhoneRow("Fortsett å se", symbol: "play.circle.fill") {
-                    StaggeredForEach(resume) { SiloContinueCard(item: $0) }
-                }
-            }
-            if !recent.isEmpty {
-                PhoneRow("Nylig lagt til", route: .library(kind, genre: nil)) {
-                    StaggeredForEach(recent) { SiloPosterCard(item: $0) }
-                }
-            }
-            if !episodes.isEmpty {
-                PhoneRow("Nylig sendte episoder") {
-                    StaggeredForEach(episodes) { SiloPosterCard(item: $0) }
-                }
-            }
-            if !topRated.isEmpty {
-                PhoneRow("Høyest vurdert") {
-                    StaggeredForEach(topRated) { SiloPosterCard(item: $0) }
-                }
-            }
-            if !unwatched.isEmpty {
-                PhoneRow("Ikke sett ennå") {
-                    StaggeredForEach(unwatched) { SiloPosterCard(item: $0) }
-                }
-            }
-            ForEach(genreRows) { row in
-                PhoneRow(row.name, route: .library(kind, genre: row.name)) {
-                    StaggeredForEach(row.items) { SiloPosterCard(item: $0) }
+            ForEach(rows) { row in
+                if row.key == "continue" {
+                    PhoneRow(row.title, symbol: "play.circle.fill") {
+                        StaggeredForEach(row.items) { SiloContinueCard(item: $0) }
+                    }
+                } else {
+                    PhoneRow(row.title, route: route(for: row)) {
+                        StaggeredForEach(row.items) { SiloPosterCard(item: $0, subtitle: LibraryCardText.subtitle($0)) }
+                    }
                 }
             }
             if !loaded {
                 LoadingView().frame(height: 300)
+            } else if rows.isEmpty {
+                ContentUnavailableView(kind == .movies ? "Ingen filmer ennå" : "Ingen serier ennå",
+                                       systemImage: kind == .movies ? "film" : "tv")
+                    .frame(maxWidth: .infinity)
             }
         }
-        .task(id: model.libraryVersion) { await load() }
-    }
-
-    private static func recentlyAired(api: APIClient, enabled: Bool, today: Date) async -> CalendarResponse? {
-        guard enabled else { return nil }
-        return try? await api.calendar(from: isoDay(today.addingTimeInterval(-45 * 86_400)), to: isoDay(today), mine: false)
-    }
-
-    private func load() async {
-        let api = model.api
-        let kind = kind
-        let today = Date()
-        async let homeResponse = try? api.home()
-        async let recentPage = try? api.items(itemQuery(kind, sort: .added))
-        async let ratedPage = try? api.items(itemQuery(kind, sort: .rating))
-        async let unwatchedPage = try? api.items(itemQuery(kind, sort: .random, unplayed: true))
-        async let genreList = try? api.genres(type: kind.itemType)
-        async let calendar = Self.recentlyAired(api: api, enabled: kind == .shows, today: today)
-
-        let home = await homeResponse
-        let resumeType: ItemType = kind == .movies ? .movie : .episode
-        resume = PhoneFormat.dedupe((home?.continueWatching ?? []) + (home?.nextUp ?? [])).filter { $0.type == resumeType }
-        recent = await recentPage?.items ?? []
-        topRated = await ratedPage?.items ?? []
-        unwatched = await unwatchedPage?.items ?? []
-        episodes = Array(((await calendar)?.days ?? []).reversed().flatMap(\.libraryItems).prefix(30))
-        loaded = true
-
-        let genres = ((await genreList) ?? []).sorted { ($0.count ?? 0) > ($1.count ?? 0) }.prefix(4)
-        var rows: [GenreRow] = []
-        for genre in genres {
-            if let page = try? await api.items(itemQuery(kind, sort: .rating, genre: genre.name)), !page.items.isEmpty {
-                rows.append(GenreRow(name: genre.name, items: page.items))
-            }
+        .task(id: model.libraryVersion) {
+            rows = (try? await model.api.libraryRows(type: kind.itemType)) ?? []
+            loaded = true
         }
-        genreRows = rows
+    }
+
+    private func route(for row: LibraryRow) -> Route? {
+        if row.key == "added" { return .library(kind, genre: nil) }
+        if row.key.hasPrefix("genre-") { return .library(kind, genre: String(row.key.dropFirst("genre-".count))) }
+        return nil
     }
 }
 
@@ -1279,46 +1246,26 @@ private struct LibraryBrowseSection: View {
     }
 }
 
-/// «Kategorier»: genre tiles with artwork.
+/// «Kategorier»: de samme fargede sjangerflisene som på iPad (GenreTile), to kolonner.
 private struct LibraryCategoriesSection: View {
     let kind: LibraryKind
     @Environment(AppModel.self) private var model
     @State private var genres: [Genre] = []
 
-    private let columns = [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)]
+    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 12) {
+        LazyVGrid(columns: columns, spacing: 10) {
             StaggeredForEach(genres) { genre in
                 NavigationLink(value: Route.library(kind, genre: genre.name)) {
-                    ArtworkView(url: model.api.imageURL(genre.backdropUrl, width: ImageWidth.thumb), aspectRatio: 16.0 / 10.0,
-                                cornerRadius: 16, placeholderSymbol: "square.grid.2x2")
-                        .overlay {
-                            LinearGradient(colors: [.clear, .black.opacity(0.75)], startPoint: .top, endPoint: .bottom)
-                                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        }
-                        .overlay(alignment: .bottomLeading) {
-                            VStack(alignment: .leading, spacing: 0) {
-                                Text(genre.name)
-                                    .font(.sora(17, .semibold, relativeTo: .headline))
-                                    .foregroundStyle(.white)
-                                    .lineLimit(1)
-                                if let count = genre.count {
-                                    Text("\(count)")
-                                        .font(.plexMono(11))
-                                        .foregroundStyle(.white.opacity(0.7))
-                                }
-                            }
-                            .padding(12)
-                        }
+                    GenreTile(genre: genre, height: 84, radius: 10, fontSize: 15)
                 }
                 .skjoldCardPress()
             }
         }
         .padding(.horizontal, PhoneMetrics.gutter)
         .task(id: model.libraryVersion) {
-            genres = ((try? await model.api.genres(type: kind.itemType)) ?? [])
-                .sorted { $0.name.localizedCompare($1.name) == .orderedAscending }
+            genres = GenreTile.sorted((try? await model.api.genres(type: kind.itemType)) ?? [])
         }
     }
 }

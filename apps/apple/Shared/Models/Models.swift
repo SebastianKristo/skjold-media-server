@@ -686,7 +686,47 @@ struct Genre: Codable, Hashable, Sendable, Identifiable {
     var name: String
     var count: Int?
     var backdropUrl: String?
+    /// Dempet farge til flisen i «Kategorier» («#386270»). Mangler hos eldre servere.
+    var color: String?
     var id: String { name }
+}
+
+/// En rad i «Anbefalt» på biblioteksidene (`GET /api/recommended?layout=extended`).
+struct LibraryRow: Decodable, Identifiable, Sendable {
+    var key: String
+    var title: String
+    /// Spørrestreng til «Se alle» («?tab=library&sort=added&order=desc»).
+    var seeAll: String?
+    var items: [ItemSummary]
+    var id: String { key }
+
+    enum CodingKeys: String, CodingKey { case key, title, seeAll, items }
+
+    init(key: String, title: String, seeAll: String? = nil, items: [ItemSummary]) {
+        self.key = key
+        self.title = title
+        self.seeAll = seeAll
+        self.items = items
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = c.value(.title, "")
+        key = c.value(.key, title)
+        seeAll = c.optional(.seeAll)
+        items = c.value(.items, [])
+    }
+}
+
+struct LibraryRowsResponse: Decodable, Sendable {
+    var rows: [LibraryRow]
+
+    enum CodingKeys: String, CodingKey { case rows }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rows = c.value(.rows, [])
+    }
 }
 
 struct Person: Codable, Hashable, Sendable, Identifiable {
