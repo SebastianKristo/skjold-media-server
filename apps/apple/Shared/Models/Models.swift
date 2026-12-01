@@ -266,7 +266,9 @@ struct ItemSummary: Codable, Hashable, Sendable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         type = c.value(.type, .unknown)
-        title = c.value(.title, "")
+        // «Season 1» → «Sesong 1» overalt (kort, rader, sesongvelgeren og sesongsiden)
+        let rawTitle: String = c.value(.title, "")
+        title = type == .season ? Format.seasonTitle(rawTitle) : rawTitle
         year = c.optional(.year)
         posterUrl = c.optional(.posterUrl)
         backdropUrl = c.optional(.backdropUrl)
