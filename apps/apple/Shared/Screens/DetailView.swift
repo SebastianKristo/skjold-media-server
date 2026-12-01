@@ -31,12 +31,23 @@ struct DetailView: View {
     @State private var showSeasonPicker = false
     @State private var pickerSeasons: [ItemSummary] = []
     @State private var overviewExpanded = false
+    /// iPad: «Rolleliste og stab ›» åpner hele listen i et ark.
+    @State private var showCredits = false
     /// nil = automatic (preferences), "" = off, otherwise a subtitle track id.
     @State private var subtitleChoice: String?
 
     private var compact: Bool { layout.gutter <= 16 }
-    /// iPad (regular width): Plex-like detail layout – big logo, ratings as chips, progress ring in the play button,
-    /// «Start på nytt», seasons as a poster row and a cast button in the top-right corner.
+    /// iPad: marg 48 som Hjem (PhoneMetrics.gutter), ellers plattformens.
+    private var gutter: CGFloat {
+        #if os(iOS)
+        pad ? PhoneMetrics.gutter : layout.gutter
+        #else
+        layout.gutter
+        #endif
+    }
+    /// iPad (regular width): oppsettet og målene fra eierens skjermbilder av Plex på samme iPad (1.12.2026) –
+    /// logo, metalinje, vurderinger, avspilling og runde knapper på samme rad, sesongene som plakatrad, «Rolleliste og
+    /// stab ›» og «Mer som dette» med de samme kortene som Hjem. Cast-knappen står oppe til høyre.
     private var pad: Bool {
         #if os(iOS)
         !compact
@@ -61,6 +72,8 @@ struct DetailView: View {
         .inlineNavigationTitle()
         #if os(iOS)
         .toolbar(pad ? .hidden : .automatic, for: .tabBar)
+        // iPad: bare tilbakeknappen og Cast øverst, som i Plex (sidepanelknappen skjules der systemet lar oss)
+        .toolbar(removing: .sidebarToggle)
         .toolbar {
             if pad, CastManager.shared.isSupported {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -107,6 +120,17 @@ struct DetailView: View {
                 .environment(model)
             }
         }
+        #if os(iOS)
+        .sheet(isPresented: $showCredits) {
+            if let d = detail {
+                CreditsListSheet(title: d.title, crew: d.creditGroups.crew, cast: d.creditGroups.cast) { personId in
+                    showCredits = false
+                    navigate(.person(personId))
+                }
+                .environment(model)
+            }
+        }
+        #endif
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK", role: .cancel) {}
         }
@@ -147,26 +171,27 @@ struct DetailView: View {
         #if os(tvOS)
         layout.heroHeight * 0.8
         #else
-        compact ? 330 : layout.heroHeight * 0.92
+        compact ? 330 : (pad ? 560 : layout.heroHeight * 0.92)
         #endif
     }
 
     @ViewBuilder
     private func content(_ d: ItemDetail) -> some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 34) {
+            // iPad: 37 mellom seksjonene, som på Hjem
+            VStack(alignment: .leading, spacing: pad ? 37 : 34) {
                 header(d)
 
                 // Bare når det finnes omtale eller regi/manus: en tom blokk ga to mellomrom og et stort tomrom
-                // mellom knappene og «Video» (episoder uten omtale)
-                if !(d.overview ?? "").isEmpty || !d.crewLines.isEmpty {
+                // mellom knappene og «Video» (episoder uten omtale). På iPad står omtalen i toppen (padHeader).
+                if !pad, !(d.overview ?? "").isEmpty || !d.crewLines.isEmpty {
                     overviewBlock(d)
-                        .padding(.horizontal, layout.gutter)
+                        .padding(.horizontal, gutter)
                 }
 
                 if d.type == .movie || d.type == .episode, let source = d.mediaSources.first {
                     techTable(d, source: source)
-                        .padding(.horizontal, layout.gutter)
+                        .padding(.horizontal, gutter)
                 }
 
                 // Episodes: the show's regulars first, then the episode's guest stars («Tuco (gjest)»)
@@ -176,9 +201,13 @@ struct DetailView: View {
 
                 // Regi, skapt av og manus først, så skuespillerne (CreditShelf)
                 let credits = d.creditGroups
-                CreditShelf("Skuespillere og team", crew: credits.crew, cast: credits.cast, portrait: layout.castSize) { credit in
-                    PersonCircle(personId: credit.personId, name: credit.name, detail: credit.displayRole,
-                                 profileUrl: credit.profileUrl, size: layout.castSize)
+                if pad {
+                    padCreditsRow(crew: credits.crew, cast: credits.cast)
+                } else {
+                    CreditShelf("Skuespillere og team", crew: credits.crew, cast: credits.cast, portrait: layout.castSize) { credit in
+                        PersonCircle(personId: credit.personId, name: credit.name, detail: credit.displayRole,
+                                     profileUrl: credit.profileUrl, size: layout.castSize)
+                    }
                 }
 
                 if d.type == .season || (d.type == .show && !pad) {
@@ -193,24 +222,49 @@ struct DetailView: View {
                 }
                 #endif
 
-                Shelf("Mer som dette", items: similar) { item in
-                    PosterCard(item: item, width: layout.posterWidth)
+                if pad {
+                    #if os(iOS)
+                    if !similar.isEmpty { PadRow(title: "Mer som dette", items: similar) }
+                    #endif
+                } else {
+                    Shelf("Mer som dette", items: similar) { item in
+                        PosterCard(item: item, width: layout.posterWidth)
+                    }
                 }
 
                 infoSection(d)
-                    .padding(.horizontal, layout.gutter)
+                    .padding(.horizontal, gutter)
             }
             .padding(.bottom, 60)
         }
         .skjoldSoftScrollEdge()
         #if os(iOS)
         .ignoresSafeArea(edges: .top)
+        // iPad: samme marg (48) som Hjem og plakatradene, også i seksjonene som leser layout.gutter
+        .environment(\.layout, pad ? padLayout : layout)
         #endif
     }
 
+    #if os(iOS)
+    private var padLayout: LayoutMetrics {
+        var metrics = layout
+        metrics.gutter = gutter
+        return metrics
+    }
+    #endif
+
     // MARK: Header
 
-    private func header(_ d: ItemDetail) -> some View {
+    /// AnyView: holder typen til detaljsiden grunn (se `actions`).
+    private func header(_ d: ItemDetail) -> AnyView {
+        if pad {
+            AnyView(padHeader(d))
+        } else {
+            AnyView(standardHeader(d))
+        }
+    }
+
+    private func standardHeader(_ d: ItemDetail) -> some View {
         // Høyden følger innholdet (tittel, knapper), ikke bildet: bildet ligger bak og toner ut under teksten.
         // Før satte bildet høyden, så det ble et stort tomrom mellom knappene og omtalen på iPad og Mac.
         // Title, meta and buttons rise in once, a few tens of milliseconds apart (Motion.swift).
@@ -227,13 +281,86 @@ struct DetailView: View {
                 .padding(.top, 8)
                 .skjoldAppear(delay: 0.13)
         }
-        .padding(.horizontal, layout.gutter)
+        .padding(.horizontal, gutter)
         .padding(.top, compact ? artHeight * 0.52 : artHeight * 0.24)
         .frame(maxWidth: compact ? .infinity : 900, alignment: .leading)
         .frame(maxWidth: .infinity, minHeight: compact ? artHeight : 0, alignment: .topLeading)
         .background(alignment: .top) {
+            AnyView(artwork(d))
+                .allowsHitTesting(false)
+        }
+    }
+
+    // MARK: iPad header (Plex-målene)
+
+    /// Mål (pt) fra eierens skjermbilder av Plex på samme iPad (2000 px ≈ 1180 pt): logoen venstrestilt ved margen,
+    /// høyst 242 × 128 med bunnen ca. 300 fra toppen av skjermen; metalinjen 12 under; vurderingene ca. 31 under
+    /// metalinjen (senter til senter); avspilling og runde knapper på samme rad; omtalen 28 under etikettene.
+    private enum PadMetrics {
+        static let logoWidth: CGFloat = 242
+        static let logoHeight: CGFloat = 128
+        static let logoBottom: CGFloat = 300
+        static let playWidth: CGFloat = 231
+        static let playHeight: CGFloat = 38
+        static let circle: CGFloat = 40
+        /// Senter til senter mellom de runde knappene (hver knapp er så bred, med sirkelen i midten).
+        static let slot: CGFloat = 72
+        /// 32 fra avspillingsknappen til den første sirkelen.
+        static let playToCircle: CGFloat = 32
+        static let overviewWidth: CGFloat = 667
+    }
+
+    private func padHeader(_ d: ItemDetail) -> some View {
+        // Hver del er AnyView, så typen til hele toppen holdes grunn (se `actions`)
+        VStack(alignment: .leading, spacing: 0) {
+            AnyView(padTitle(d))
+                .skjoldAppear()
+            // Sesong- og episodesider beholder velgeren («Sesong 2 ⌄»); seriesiden viser sesongene som en rad
+            if d.type == .season || d.type == .episode {
+                AnyView(switcher(d))
+                    .padding(.top, 12)
+                    .skjoldAppear(delay: 0.04)
+            }
+            AnyView(metaLine(d))
+                .padding(.top, 12)
+                .skjoldAppear(delay: 0.07)
+            AnyView(padRatings(d))
+                .padding(.top, 10)
+                .skjoldAppear(delay: 0.1)
+            actions(d)
+                .padding(.top, 28)
+                .skjoldAppear(delay: 0.13)
+            if !(d.overview ?? "").isEmpty || !d.crewLines.isEmpty {
+                AnyView(overviewBlock(d))
+                    .padding(.top, 28)
+                    .skjoldAppear(delay: 0.16)
+            }
+        }
+        .padding(.horizontal, gutter)
+        .padding(.top, PadMetrics.logoBottom - PadMetrics.logoHeight)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(alignment: .top) {
             artwork(d)
                 .allowsHitTesting(false)
+        }
+    }
+
+    /// Logoen i en fast ramme (242 × 128) med bunnen mot venstre, så bunnen alltid står på samme høyde.
+    @ViewBuilder
+    private func padTitle(_ d: ItemDetail) -> some View {
+        if let logo = d.logoUrl {
+            RemoteImage(url: model.api.imageURL(logo, width: ImageWidth.logo), contentMode: .fit, placeholderSymbol: nil)
+                .frame(maxWidth: PadMetrics.logoWidth, maxHeight: PadMetrics.logoHeight, alignment: .bottomLeading)
+                .frame(width: PadMetrics.logoWidth, height: PadMetrics.logoHeight, alignment: .bottomLeading)
+                .accessibilityLabel(d.showTitle ?? d.title)
+        } else {
+            Text(d.type == .episode || d.type == .season ? (d.showTitle ?? d.title) : d.title)
+                .font(.sora(44, .semibold, relativeTo: .largeTitle))
+                .tracking(-0.6)
+                .lineLimit(2)
+                .minimumScaleFactor(0.7)
+                .shadow(color: .black.opacity(0.35), radius: 10)
+                .frame(maxWidth: 560, minHeight: PadMetrics.logoHeight, alignment: .bottomLeading)
         }
     }
 
@@ -248,10 +375,11 @@ struct DetailView: View {
             // Fades in when loaded and cross-fades if the artwork changes (e.g. after «Rett treff»).
             .overlay { RemoteImage(url: model.api.imageURL(path, width: ImageWidth.backdrop), placeholderSymbol: nil, fadeDuration: 0.45) }
             .clipped()
+            // iPad: bildet fyller toppen bak logoen (som Plex) og dempes bare litt mot venstre
             .mask {
                 LinearGradient(stops: [
-                    .init(color: .black.opacity(compact ? 1 : 0), location: 0),
-                    .init(color: .black, location: compact ? 0.0 : 0.45),
+                    .init(color: .black.opacity(compact ? 1 : (pad ? 0.45 : 0)), location: 0),
+                    .init(color: .black, location: compact ? 0.0 : (pad ? 0.55 : 0.45)),
                 ], startPoint: .leading, endPoint: .trailing)
             }
             .mask {
@@ -337,7 +465,12 @@ struct DetailView: View {
                 if let runtime = Format.compactRuntime(d.runtime) { Text(runtime) }
             case .show:
                 if let year = d.year { Text(String(year)) }
-                if let count = d.childCount ?? d.seasons?.count, count > 0 { Text(count == 1 ? "1 sesong" : "\(count) sesonger") }
+                // iPad: «2018  60m  Drama, Crime  TV-14» – antallet sesonger står over sesongraden
+                if pad {
+                    if let runtime = Format.compactRuntime(d.runtime) { Text(runtime) }
+                } else if let count = d.childCount ?? d.seasons?.count, count > 0 {
+                    Text(count == 1 ? "1 sesong" : "\(count) sesonger")
+                }
             case .season:
                 if let year = d.year { Text(String(year)) }
                 if let count = d.childCount, count > 0 { Text("\(count) episoder") }
@@ -348,18 +481,30 @@ struct DetailView: View {
                 Text(d.genres.prefix(2).joined(separator: ", ")).lineLimit(1)
             }
             if let age = d.officialRating, !age.isEmpty {
-                Text(age)
-                    .font(.subheadline.weight(.semibold))
-                    .padding(.horizontal, 8)
-                    .padding(.vertical, 3)
-                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Color.white.opacity(0.55), lineWidth: 1))
+                if pad {
+                    // Kapsel med tynn ramme, ca. 24 pt høy, tekst 14 semibold
+                    Text(age)
+                        .font(.system(size: 14, weight: .semibold))
+                        .padding(.horizontal, 9)
+                        .frame(height: 24)
+                        .overlay(Capsule().strokeBorder(Color.white.opacity(0.55), lineWidth: 1))
+                } else {
+                    Text(age)
+                        .font(.subheadline.weight(.semibold))
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 3)
+                        .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).stroke(Color.white.opacity(0.55), lineWidth: 1))
+                }
             }
-            ForEach((d.mediaSources.first?.badges ?? []).prefix(2), id: \.self) { badge in
-                MetaPill(text: badge)
+            // iPad viser kvaliteten i tabellen under (filmer og episoder), ikke i metalinjen
+            if !pad {
+                ForEach((d.mediaSources.first?.badges ?? []).prefix(2), id: \.self) { badge in
+                    MetaPill(text: badge)
+                }
             }
         }
-        .font(pad ? .callout.weight(.medium) : .body.weight(.medium))
-        .foregroundStyle(.white.opacity(0.9))
+        .font(pad ? .system(size: 14, weight: .regular) : .body.weight(.medium))
+        .foregroundStyle(.white.opacity(pad ? 1 : 0.9))
     }
 
     /// «★ 7,3» glass chip (movies, shows, seasons and episodes) + genres.
@@ -372,40 +517,38 @@ struct DetailView: View {
         }
     }
 
-    /// iPad: «TMDB ★ 7,6» and «Kritikere 75 %» as glass chips (own labels – no third-party logos).
+    /// iPad: «★ TMDB 7,9» og «Kritikere 75 %» på egen linje, ikon + verdi uten pille, 14 pt (egne ikoner –
+    /// ingen logoer fra andre).
     @ViewBuilder
     private func padRatings(_ d: ItemDetail) -> some View {
         let rating = Format.rating(d.rating)
         let critics = d.summary.criticRating.map { "\(Int($0.rounded())) %" }
         if rating != nil || critics != nil {
-            HStack(spacing: 10) {
+            HStack(spacing: 22) {
                 if let rating {
-                    ratingChip(label: "TMDB", value: rating, symbol: "star.fill")
+                    ratingItem(label: "TMDB", value: rating, symbol: "star.fill")
                         .accessibilityLabel("Vurdering \(rating) av 10")
                 }
                 if let critics {
-                    ratingChip(label: "Kritikere", value: critics, symbol: "person.2.fill")
+                    ratingItem(label: "Kritikere", value: critics, symbol: "person.2.fill")
                         .accessibilityLabel("Kritikere \(critics)")
                 }
             }
         }
     }
 
-    private func ratingChip(label: String, value: String, symbol: String) -> some View {
+    private func ratingItem(label: String, value: String, symbol: String) -> some View {
         HStack(spacing: 6) {
             Image(systemName: symbol)
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(Theme.accent)
             Text(label)
-                .font(.plexMono(12, medium: true))
                 .foregroundStyle(.white.opacity(0.7))
             Text(value)
-                .font(.body.weight(.semibold))
+                .foregroundStyle(.white)
                 .monospacedDigit()
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 6)
-        .skjoldGlass(.clear, in: Capsule(), tint: Color.white.opacity(0.08))
+        .font(.system(size: 14, weight: .regular))
         .accessibilityElement(children: .combine)
     }
 
@@ -439,33 +582,63 @@ struct DetailView: View {
 
     // MARK: Actions row
 
+    /// Typen slettes (AnyView): med tre oppsett i ViewThatFits, der hvert har alle knappene, ble den generiske typen så dyp
+    /// at iPad-en gikk tom for stakk da den skulle bygges (TestFlight-krasj 1.12.2026, EXC_BAD_ACCESS i Swift-demangleren).
+    private func actions(_ d: ItemDetail) -> AnyView {
+        AnyView(actionsContent(d))
+    }
+
     @ViewBuilder
-    private func actions(_ d: ItemDetail) -> some View {
+    private func actionsContent(_ d: ItemDetail) -> some View {
         if compact {
-            VStack(alignment: .leading, spacing: 18) {
+            AnyView(VStack(alignment: .leading, spacing: 18) {
                 playColumn(d)
                 HStack(alignment: .top, spacing: 0) { actionIcons(d) }
                     .frame(maxWidth: .infinity)
+            })
+        } else if pad {
+            // iPad (Plex): avspillingsknappen og de runde knappene på samme rad, 32 fra knappen til første sirkel.
+            // Er det ikke plass (portrett, sidepanelet åpent), står knappen over de runde knappene.
+            let firstCircleInset = (PadMetrics.slot - PadMetrics.circle) / 2
+            ViewThatFits(in: .horizontal) {
+                AnyView(HStack(alignment: .top, spacing: PadMetrics.playToCircle - firstCircleInset) {
+                    playButton(d)
+                        .frame(height: PadMetrics.circle)
+                    HStack(alignment: .top, spacing: 0) { actionIcons(d) }
+                })
+                AnyView(VStack(alignment: .leading, spacing: 20) {
+                    playButton(d)
+                    HStack(alignment: .top, spacing: 0) { actionIcons(d) }
+                        .padding(.leading, -firstCircleInset)
+                })
+                AnyView(VStack(alignment: .leading, spacing: 20) {
+                    playButton(d)
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(alignment: .top, spacing: 0) { actionIcons(d) }
+                    }
+                    .scrollClipDisabled()
+                    .padding(.leading, -firstCircleInset)
+                })
             }
         } else {
             // Med sidepanelet åpent på iPad (eller et smalt vindu) er det ikke plass til alt på én linje: da står
             // knappen alene over de runde knappene, og blir det fortsatt for trangt, kan de rulles sidelengs.
             ViewThatFits(in: .horizontal) {
-                HStack(alignment: .top, spacing: pad ? 18 : 26) {
+                AnyView(HStack(alignment: .top, spacing: pad ? 18 : 26) {
                     playColumn(d).frame(width: pad ? 340 : 300)
                     actionIcons(d)
-                }
-                VStack(alignment: .leading, spacing: 18) {
+                })
+                AnyView(VStack(alignment: .leading, spacing: 18) {
                     playColumn(d).frame(width: pad ? 340 : 300)
                     HStack(alignment: .top, spacing: pad ? 14 : 22) { actionIcons(d) }
-                }
-                VStack(alignment: .leading, spacing: 18) {
+                })
+                AnyView(VStack(alignment: .leading, spacing: 18) {
                     playColumn(d).frame(maxWidth: pad ? 340 : 300)
                     ScrollView(.horizontal, showsIndicators: false) {
                         HStack(alignment: .top, spacing: pad ? 14 : 22) { actionIcons(d) }
                     }
                     .scrollClipDisabled()
-                }
+                })
             }
         }
     }
@@ -490,27 +663,73 @@ struct DetailView: View {
         }
         .skjoldPrimaryButton()
         #else
-        Button { play(d, fromStart: false) } label: {
-            HStack(spacing: 10) {
-                if pad, let resume = resumeInfo(d) {
-                    ResumeRing(progress: resume.progress)
-                } else {
+        if pad {
+            padPlayButton(d)
+        } else {
+            Button { play(d, fromStart: false) } label: {
+                HStack(spacing: 10) {
                     Image(systemName: "play.fill")
+                    Text(playTitle(d))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                 }
-                Text(playTitle(d) + (pad ? resumeInfo(d).map { $0.text.isEmpty ? "" : " · \($0.text)" } ?? "" : ""))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                .padding(.horizontal, 18)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(.black)
+                .frame(maxWidth: .infinity, minHeight: 54)
+                .background(Capsule().fill(Color.white))
+                .contentShape(Capsule())
             }
-            .padding(.horizontal, 18)
-            .font(pad ? .headline : .title3.weight(.semibold))
+            .buttonStyle(PressScaleStyle())
+        }
+        #endif
+    }
+
+    #if !os(tvOS)
+    /// iPad: hvit kapsel, 231 × 38, tekst 17 semibold svart. «Gjenoppta S9 E2 • 38 min igjen» med fremdriftsring,
+    /// ellers ▶ «Spill av S1:E1». Lengre tekst gjør knappen bredere i stedet for å kutte den.
+    private func padPlayButton(_ d: ItemDetail) -> some View {
+        let resume = resumeInfo(d)
+        return Button { play(d, fromStart: false) } label: {
+            HStack(spacing: 9) {
+                if let resume {
+                    ResumeRing(progress: resume.progress, size: 18)
+                } else {
+                    Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold))
+                }
+                Text(padPlayTitle(d, remaining: resume?.text))
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(.black)
-            .frame(maxWidth: .infinity, minHeight: pad ? 44 : 54)
+            .padding(.horizontal, 18)
+            .frame(minWidth: PadMetrics.playWidth)
+            .frame(height: PadMetrics.playHeight)
             .background(Capsule().fill(Color.white))
             .contentShape(Capsule())
         }
         .buttonStyle(PressScaleStyle())
-        #endif
+        .fixedSize()
     }
+
+    /// «Gjenoppta S9 E2 • 38 min igjen», «Gjenoppta • 38 min igjen», «Spill av S1:E1» eller «Spill av».
+    private func padPlayTitle(_ d: ItemDetail, remaining: String?) -> String {
+        let next: ItemSummary? = d.type == .show ? d.nextUp : nil
+        if let remaining {
+            var title = "Gjenoppta"
+            if let next, let s = next.seasonNumber, let e = next.episodeNumber { title += " S\(s) E\(e)" }
+            return remaining.isEmpty ? title : title + " • " + remaining
+        }
+        if d.type == .show {
+            let target = next ?? episodes.first
+            if let code = Format.episodeCode(season: target?.seasonNumber, episode: target?.episodeNumber) {
+                return "Spill av " + code
+            }
+        }
+        return "Spill av"
+    }
+    #endif
 
     @ViewBuilder
     private func actionIcons(_ d: ItemDetail) -> some View {
@@ -525,14 +744,20 @@ struct DetailView: View {
                       label: d.userData.played ? "Merk som usett" : "Merk som sett") {
             Task { await togglePlayed(d) }
         }
+        // iPad: Trailer, Cast, Last ned (rekkefølgen i Plex); ellers Cast, Last ned, Trailer som før
+        #if !os(tvOS)
+        if pad, let trailer = d.trailerUrl, let url = URL(string: trailer) {
+            labeledButton("play.rectangle", label: "Trailer") { openURL(url) }
+        }
+        #endif
         #if os(iOS)
         if CastManager.shared.isSupported, d.type == .movie || d.type == .episode || d.type == .show || d.type == .season {
-            CastActionButton(compact: compact, circle: actionCircleSize, labelWidth: pad ? 82 : 92)
+            CastActionButton(compact: compact, circle: actionCircleSize, labelWidth: captionWidth, pad: pad)
         }
         #endif
         #if !os(tvOS)
         downloadAction(d)
-        if let trailer = d.trailerUrl, let url = URL(string: trailer) {
+        if !pad, let trailer = d.trailerUrl, let url = URL(string: trailer) {
             labeledButton("play.rectangle", label: "Trailer") { openURL(url) }
         }
         #endif
@@ -548,7 +773,7 @@ struct DetailView: View {
         #else
         // Bare sirkelen er menyen, teksten står under den (som de andre knappene). Med hele etiketten i menyen
         // ble glasset på iPad 26 løftet og forstørret over teksten («Mer» havnet inni en stor boble).
-        VStack(spacing: 8) {
+        VStack(spacing: captionSpacing) {
             Menu {
                 moreMenuItems(d)
             } label: {
@@ -575,7 +800,7 @@ struct DetailView: View {
     }
 
     private func labeledIcon(_ symbol: String, label: String) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: captionSpacing) {
             actionCircle(symbol)
             actionCaption(label)
         }
@@ -584,28 +809,32 @@ struct DetailView: View {
     }
 
     /// Størrelsen på de runde knappene (også Cast-knappen, så alle står på samme linje).
-    private var actionCircleSize: CGFloat { pad ? 46 : 52 }
+    /// iPad: 40 pt, 72 fra senter til senter (knappen er like bred som avstanden), 10 ned til teksten.
+    private var actionCircleSize: CGFloat { pad ? PadMetrics.circle : 52 }
+    private var captionWidth: CGFloat { compact ? 70 : (pad ? PadMetrics.slot : 92) }
+    private var captionSpacing: CGFloat { pad ? 10 : 8 }
 
     private func actionCircle(_ symbol: String, interactive: Bool = true) -> some View {
         Image(systemName: symbol)
-            .font(.system(size: pad ? 19 : 21, weight: .medium))
+            .font(.system(size: pad ? 18 : 21, weight: .medium))
             .contentTransition(.symbolEffect(.replace))
             // Favoritt / sett / lastet ned: a small bounce when the state flips (not with Reduce Motion).
             .symbolEffect(.bounce, value: reduceMotion ? "" : symbol)
             .foregroundStyle(.white)
             .frame(width: actionCircleSize, height: actionCircleSize)
-            .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.10), interactive: interactive)
+            // iPad: mørk gjennomsiktig fyll (Plex), ellers lyst glass
+            .skjoldGlass(.clear, in: Circle(), tint: pad ? Color.black.opacity(0.35) : Color.white.opacity(0.10), interactive: interactive)
     }
 
     private func actionCaption(_ label: String) -> some View {
         Text(label)
-            .font(.caption.weight(.medium))
-            .foregroundStyle(.white.opacity(0.7))
+            .font(pad ? .system(size: 13, weight: .regular) : .caption.weight(.medium))
+            .foregroundStyle(.white.opacity(pad ? 0.6 : 0.7))
             .multilineTextAlignment(.center)
             .lineLimit(2)
             // Two lines when needed («Merk som sett» was cut to «Merk so…» on iPhone)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(width: compact ? 70 : (pad ? 82 : 92))
+            .frame(width: captionWidth)
     }
 
     #if !os(tvOS)
@@ -617,13 +846,12 @@ struct DetailView: View {
                 if entry == nil { downloadTarget = d.summary } else { model.selectedTab = .downloads }
             } label: {
                 if let entry, entry.state == .downloading || entry.state == .preparing {
-                    VStack(spacing: 8) {
+                    VStack(spacing: captionSpacing) {
                         ProgressRing(value: entry.overallProgress)
-                            .frame(width: 24, height: 24)
-                            .frame(width: pad ? 46 : 52, height: pad ? 46 : 52)
-                            .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.10))
-                        Text("Laster ned").font(.caption.weight(.medium)).foregroundStyle(.white.opacity(0.7))
-                            .frame(width: compact ? 70 : (pad ? 82 : 92))
+                            .frame(width: pad ? 20 : 24, height: pad ? 20 : 24)
+                            .frame(width: actionCircleSize, height: actionCircleSize)
+                            .skjoldGlass(.clear, in: Circle(), tint: pad ? Color.black.opacity(0.35) : Color.white.opacity(0.10))
+                        actionCaption("Laster ned")
                     }
                     .frame(maxWidth: compact ? .infinity : nil)
                 } else {
@@ -695,10 +923,11 @@ struct DetailView: View {
         VStack(alignment: .leading, spacing: 10) {
             if let overview = d.overview, !overview.isEmpty {
                 Text(overview)
-                    .font(compact || pad ? .body : .title3)
+                    // iPad: 15,5 pt, linjehøyde ca. 18, høyst 667 bred (Plex-målene)
+                    .font(pad ? .system(size: 15.5, weight: .regular) : (compact ? .body : .title3))
                     .foregroundStyle(.white.opacity(0.92))
                     .lineLimit(overviewExpanded ? nil : 3)
-                    .frame(maxWidth: 900, alignment: .leading)
+                    .frame(maxWidth: pad ? PadMetrics.overviewWidth : 900, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
                     .onTapGesture { withAnimation(Motion.respecting(Motion.standard, reduceMotion: reduceMotion)) { overviewExpanded.toggle() } }
                     .accessibilityAddTraits(.isButton)
@@ -706,7 +935,7 @@ struct DetailView: View {
             // «Regi: …» / «Manus: …» / «Skapt av: …»
             ForEach(d.crewLines) { line in
                 Text("\(Text(line.label + ":").foregroundStyle(.white.opacity(0.5))) \(line.names)")
-                    .font(.subheadline.weight(.semibold))
+                    .font(pad ? .system(size: 14, weight: .medium) : .subheadline.weight(.semibold))
                     .foregroundStyle(.white.opacity(0.8))
                     .lineLimit(2)
             }
@@ -806,7 +1035,7 @@ struct DetailView: View {
                 }
                 #endif
             }
-            .padding(.horizontal, layout.gutter)
+            .padding(.horizontal, gutter)
             // Switching season cross-fades the list (keyed on the season the episodes belong to, so a reload of
             // the same season does not animate).
             episodeList
@@ -852,7 +1081,7 @@ struct DetailView: View {
                         .itemContextMenu(episode)
                     }
                 }
-                .padding(.horizontal, layout.gutter)
+                .padding(.horizontal, gutter)
                 .padding(.vertical, 24)
             }
             .scrollClipDisabled()
@@ -867,32 +1096,51 @@ struct DetailView: View {
                     }
                 }
             }
-            .padding(.horizontal, layout.gutter)
+            .padding(.horizontal, gutter)
             #endif
         }
     }
 
-    /// iPad show page: «4 sesonger» as large posters (watched seasons get the check badge), opening the season.
+    /// iPad show page: «9 sesonger» som plakatrad med de samme kortene som Hjem (156 bred, «Sesong 1» og
+    /// «22 episoder», 17 mellom). Trykk åpner sesongsiden med episodelisten.
     @ViewBuilder
     private func seasonsRow(_ d: ItemDetail) -> some View {
         #if os(iOS)
-        VStack(alignment: .leading, spacing: 14) {
-            Text(seasons.count == 1 ? "1 sesong" : "\(seasons.count) sesonger")
-                .font(.title2.weight(.bold))
-                .padding(.horizontal, layout.gutter)
-            ScrollView(.horizontal, showsIndicators: false) {
-                LazyHStack(alignment: .top, spacing: 22) {
-                    StaggeredForEach(seasons) { season in
-                        SiloPosterCard(item: season, width: 200,
-                                       subtitle: season.childCount.map { $0 == 1 ? "1 episode" : "\($0) episoder" })
+        PadRow(title: seasons.count == 1 ? "1 sesong" : "\(seasons.count) sesonger", items: seasons, cardSubtitle: { season in
+            season.childCount.map { $0 == 1 ? "1 episode" : "\($0) episoder" }
+        })
+        #endif
+    }
+
+    /// iPad: «Rolleliste og stab ›» – runde portretter 135 pt, 16 mellom, 28 fra overskriften. Regi, skapt av og
+    /// manus først, så skillelinjen og skuespillerne (som på de andre klientene). Overskriften åpner hele listen.
+    @ViewBuilder
+    private func padCreditsRow(crew: [Credit], cast: [Credit]) -> some View {
+        #if os(iOS)
+        if !crew.isEmpty || !cast.isEmpty {
+            VStack(alignment: .leading, spacing: 28) {
+                PadSectionHeader(title: "Rolleliste og stab", action: { showCredits = true })
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack(alignment: .top, spacing: 16) {
+                        ForEach(crew) { padPerson($0) }
+                        if !crew.isEmpty && !cast.isEmpty {
+                            CreditDivider(height: 135)
+                        }
+                        ForEach(cast) { padPerson($0) }
                     }
+                    .padding(.horizontal, gutter)
                 }
-                .padding(.horizontal, layout.gutter)
+                .scrollClipDisabled()
             }
-            .scrollClipDisabled()
         }
         #endif
     }
+
+    #if os(iOS)
+    private func padPerson(_ credit: Credit) -> some View {
+        PadPersonCircle(personId: credit.personId, name: credit.name, role: credit.displayRole, profileUrl: credit.profileUrl)
+    }
+    #endif
 
     private func openSeasonPicker(_ d: ItemDetail) async {
         if d.type != .show, pickerSeasons.isEmpty, let showId = d.showId {
