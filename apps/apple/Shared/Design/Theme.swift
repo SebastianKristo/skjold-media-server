@@ -348,6 +348,14 @@ struct GlassGroup<Content: View>: View {
     }
 }
 
+/// iPad som Plex: fargene målt i eierens Plex-skjermbilder (eieren tillater Plex-fargen på uthevinger, 1.12.2026).
+enum PadPlexColor {
+    /// Fremdriften i plakatene, «Av» i tabellen og «Slett historikk»: (229, 160, 13).
+    static let yellow = Color(red: 229 / 255, green: 160 / 255, blue: 13 / 255)
+    /// Valgt fane i kapselen nederst: (236, 170, 32) midt i bokstavene.
+    static let highlight = Color(red: 236 / 255, green: 170 / 255, blue: 32 / 255)
+}
+
 #if os(iOS)
 /// iPhone/iPad canvas (owner's choice 30.11.2026): a soft charcoal light in the top-left corner fading to near-black
 /// towards the right and the bottom. In light mode it is the plain light background.
@@ -355,7 +363,13 @@ struct PhoneCanvas: View {
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        if scheme == .dark {
+        if scheme == .dark, PhoneMetrics.regular, let image = PadCanvas.image {
+            // iPad: Plex-flaten (målt i 85/86.webp)
+            Image(decorative: image, scale: 1)
+                .resizable()
+                .interpolation(.medium)
+                .ignoresSafeArea()
+        } else if scheme == .dark {
             ZStack {
                 Color(red: 0x0A / 255, green: 0x0A / 255, blue: 0x0A / 255)
                 RadialGradient(
@@ -369,5 +383,34 @@ struct PhoneCanvas: View {
             Theme.background.ignoresSafeArea()
         }
     }
+}
+
+/// iPad-flaten som hos Plex (målt med PIL i 85.webp og 86.webp): grå 8 med to myke lysflekker – øverst til venstre
+/// (+42) og nederst til høyre (+29). grå = 8 + 42 · (1 − d₁)^1,2 + 29 · (1 − d₂)^1,2, der d er avstanden til hjørnet
+/// målt i skjermbredder/-høyder. Tegnes én gang som et lite bilde og strekkes over skjermen.
+enum PadCanvas {
+    static let image: CGImage? = {
+        let width = 96, height = 66
+        var pixels = [UInt8](repeating: 255, count: width * height * 4)
+        for y in 0..<height {
+            let v = Double(y) / Double(height - 1)
+            for x in 0..<width {
+                let u = Double(x) / Double(width - 1)
+                let d1 = (u * u + v * v).squareRoot()
+                let d2 = ((1 - u) * (1 - u) + (1 - v) * (1 - v)).squareRoot()
+                let gray = 8 + 42 * pow(max(0, 1 - d1), 1.2) + 29 * pow(max(0, 1 - d2), 1.2)
+                let value = UInt8(max(0, min(255, gray.rounded())))
+                let i = (y * width + x) * 4
+                pixels[i] = value
+                pixels[i + 1] = value
+                pixels[i + 2] = value
+            }
+        }
+        let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+        guard let provider = CGDataProvider(data: Data(pixels) as CFData) else { return nil }
+        return CGImage(width: width, height: height, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: width * 4,
+                       space: space, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+                       provider: provider, decode: nil, shouldInterpolate: true, intent: .defaultIntent)
+    }()
 }
 #endif

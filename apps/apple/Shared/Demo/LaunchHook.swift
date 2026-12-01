@@ -1,0 +1,43 @@
+import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
+
+// Testkrok for skjermbilder fra simulatoren (CI: .github/workflows/apple-skjermbilder.yml i skjold-media-server).
+//
+//   -SkjoldDemo YES          starter demoen med en gang (AppModel.bootstrap)
+//   -SkjoldOpen <rute>       åpner en side etter oppstart: item:<demo-id>, seeAll:shows, seeAll:movies, search, home
+//   -SkjoldLandscape YES     dreier iPad-en til liggende format
+//
+// Uten startargumentene gjør kroken ingenting, så den kan stå i utgivelsesbygg.
+
+enum LaunchHook {
+    enum Route: Equatable {
+        case home
+        case item(String)
+        case seeAll(shows: Bool)
+        case search
+
+        init?(_ raw: String) {
+            let parts = raw.split(separator: ":", maxSplits: 1).map(String.init)
+            switch (parts.first ?? "", parts.count > 1 ? parts[1] : "") {
+            case ("home", _): self = .home
+            case ("search", _): self = .search
+            case ("item", let id) where !id.isEmpty: self = .item(id)
+            case ("seeAll", let kind): self = .seeAll(shows: kind != "movies")
+            default: return nil
+            }
+        }
+    }
+
+    /// `-SkjoldLandscape YES`: liggende format (simctl kan ikke dreie simulatoren selv).
+    @MainActor
+    static func applyOrientation() {
+        #if os(iOS)
+        guard UserDefaults.standard.bool(forKey: "SkjoldLandscape") else { return }
+        for scene in UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }) {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight)) { _ in }
+        }
+        #endif
+    }
+}
