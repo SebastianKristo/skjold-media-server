@@ -123,6 +123,21 @@ jobs:
           done
           ls -la "$OUT"
 
+      - name: Bildene i loggen (base64)
+        if: always()
+        # Artifact-lagringen kan være stengt for den som skal se bildene (for eksempel en sky-økt bak en proxy);
+        # loggen kan alltid hentes. Hvert bilde skrives som JPEG (kvalitet 92) i linjer «BILDE:<navn>:<base64>».
+        # Pakk ut: grep -o 'BILDE:.*' logg | python3 -c '…' (se apps/apple/README.md).
+        run: |
+          OUT="$RUNNER_TEMP/skjermbilder"
+          for f in "$OUT"/*.png; do
+            [ -f "$f" ] || continue
+            n=$(basename "$f" .png)
+            sips -s format jpeg -s formatOptions 92 "$f" --out "$RUNNER_TEMP/$n.jpg" >/dev/null
+            base64 -i "$RUNNER_TEMP/$n.jpg" | tr -d '\n' | fold -w 8000 | sed "s/^/BILDE:$n:/"
+            echo
+          done
+
       - name: Logg fra appen ved feil
         if: failure()
         run: xcrun simctl spawn "$UDID" log show --last 5m --predicate 'process == "SkjoldiOS"' | tail -200 || true
