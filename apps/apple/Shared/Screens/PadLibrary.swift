@@ -164,7 +164,7 @@ enum PadLibraryMetrics {
     /// Fra fanene til første radoverskrift (versalene 191,5 ned), til filterpillene og til flisene (184 ned). Justert mot
     /// simulatorbildene 1.12.2026.
     static let firstHeader: CGFloat = 53
-    static let gridTop: CGFloat = 49.5
+    static let gridTop: CGFloat = 48.5
     static let categoriesTop: CGFloat = 48.5
     /// Mellom radene i «Anbefalt» og fra overskriften til plakatene.
     static let rowSpacing: CGFloat = 36
@@ -743,9 +743,9 @@ private struct PadPill: View {
                 .fixedSize()
         }
         .foregroundStyle(.white)
-        // Plex: 16,5 inn til teksten, 13 inn til ikonet
+        // Plex: 16,5 inn til teksten, 13 inn til ikonet (og 12,5 etter teksten i pillene med ikon)
         .padding(.leading, systemImage == nil ? 16.5 : 13)
-        .padding(.trailing, 16.5)
+        .padding(.trailing, systemImage == nil ? 16.5 : 12.5)
         .frame(height: PadLibraryMetrics.pillHeight)
         .contentShape(Capsule())
         .skjoldGlass(.clear, in: Capsule(), tint: Color.white.opacity(0.10), interactive: true)
