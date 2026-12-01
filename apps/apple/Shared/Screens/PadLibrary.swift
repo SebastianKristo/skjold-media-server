@@ -6,7 +6,7 @@ import SwiftUI
 // Målene er tatt med PIL fra eierens skjermbilder av Plex på samme iPad (2420 × 1668 px = 1210 × 834 pt).
 // Bare oppsett, mål og farger er tatt med – ingen logoer, navn eller grafikk.
 //
-// Siden følger safe area: den vet ikke hvor fanekapselen står (nederst i dag, kanskje øverst senere).
+// Siden følger safe area og vet ikke hvor fanekapselen står (øverst i navigasjonsraden fra 1.12.2026).
 
 // MARK: - Fanene
 
@@ -156,8 +156,10 @@ enum PadLibraryMetrics {
     static let leading: CGFloat = 67
     /// Plassen ikonene til høyre tar (søk, Cast, favoritter og profilbildet).
     static let trailing: CGFloat = 225
-    /// Fanekapselen: 8,5 under feltet, 37,5 høy.
+    /// «Anbefalt / Bla gjennom / Kategorier»: 8,5 under Plex-hodet (åpnet fra en annen side); på fanen selv står
+    /// kapselen 98 fra skjermkanten, under appens navigasjonsrad.
     static let tabsTop: CGFloat = 8.5
+    static let rootTabsTop: CGFloat = 24
     static let tabHeight: CGFloat = 37.5
     /// Fra fanene til første radoverskrift (versalene 191,5 ned) og til filterpillene / flisene (184 ned).
     static let firstHeader: CGFloat = 50.5
@@ -175,7 +177,8 @@ enum PadLibraryMetrics {
 
 // MARK: - Siden
 
-/// Filmer eller Serier på iPad. Som fane (rot) uten ‹; åpnet fra en sjangerflis (`genre`) med ‹ og bare rutenettet.
+/// Filmer eller Serier på iPad. Som fane (rot) under appens navigasjonsrad; åpnet fra en sjangerflis (`genre`) med Plex-hodet
+/// (‹, tittel og servernavn midtstilt) og bare rutenettet.
 struct PadLibraryView: View {
     @Environment(AppModel.self) private var model
     let kind: LibraryKind
@@ -187,13 +190,13 @@ struct PadLibraryView: View {
     @State private var scrollTarget: String?
 
     var body: some View {
-        ScrollViewReader { proxy in
+        let page = ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     if genre == nil {
                         PadLibraryTabs(selection: $tab)
                             .padding(.leading, PhoneMetrics.gutter)
-                            .padding(.top, PadLibraryMetrics.tabsTop)
+                            .padding(.top, pushed ? PadLibraryMetrics.tabsTop : PadLibraryMetrics.rootTabsTop)
                     }
                     content
                 }
@@ -205,11 +208,6 @@ struct PadLibraryView: View {
             }
         }
         .background { PhoneCanvas() }
-        .toolbar(.hidden, for: .navigationBar)
-        .modifier(PadLibraryBar {
-            PadLibraryHeader(title: genre ?? kind.title, showsBack: pushed, sheet: $sheet)
-        })
-        .modifier(PhoneSheetHost(sheet: $sheet))
         .onAppear {
             if let launch = PadLibraryLaunch.take(kind) {
                 tab = launch.tab
@@ -220,6 +218,21 @@ struct PadLibraryView: View {
                     }
                 }
             }
+        }
+        if pushed {
+            // Åpnet fra en annen side (sjangerflisene): Plex-hodet med ‹ og tittelen og servernavnet midtstilt
+            AnyView(
+                page
+                    .toolbar(.hidden, for: .navigationBar)
+                    .modifier(PadLibraryBar {
+                        PadLibraryHeader(title: genre ?? kind.title, showsBack: true, sheet: $sheet)
+                    })
+                    .modifier(PhoneSheetHost(sheet: $sheet))
+            )
+        } else {
+            // Fanen selv: appens felles navigasjonsrad (PadTabChrome – logoen, fanekapselen og ikonene), som på Hjem.
+            // Siden følger safe area og vet ikke hvor kapselen står.
+            AnyView(page.modifier(PadHardScrollEdge()))
         }
     }
 
@@ -235,6 +248,17 @@ struct PadLibraryView: View {
             return AnyView(PadLibraryBrowse(kind: kind, genre: nil).id("\(kind.rawValue)-bla").padding(.top, PadLibraryMetrics.gridTop))
         case .categories:
             return AnyView(PadLibraryCategories(kind: kind).id("\(kind.rawValue)-kategorier").padding(.top, PadLibraryMetrics.gridTop))
+        }
+    }
+}
+
+/// Hard rullekant under navigasjonsraden (iPadOS 26), som hos Plex: innholdet blir uskarpt under raden.
+private struct PadHardScrollEdge: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.scrollEdgeEffectStyle(.hard, for: .top)
+        } else {
+            content
         }
     }
 }

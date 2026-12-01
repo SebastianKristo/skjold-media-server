@@ -92,6 +92,11 @@ struct TabRoot<Content: View>: View {
                 .navigationDestination(for: Route.self) { route in
                     RouteDestination(route: route)
                 }
+                // iPad: når roten vises igjen, skal kapselen nederst alltid tilbake. onChange(path.count) alene
+                // bommet av og til (kapselen ble borte på Hjem, 1.12.2026), f.eks. når en side ble lukket med sveip
+                // eller zoom mens fanen byttet.
+                .onAppear { if let tab { model.setPadPushed(tab, !path.isEmpty) } }
+                .onDisappear { if let tab, !path.isEmpty { model.setPadPushed(tab, true) } }
         }
         .onChange(of: path.count) { _, depth in
             if let tab { model.setPadPushed(tab, depth > 0) }
