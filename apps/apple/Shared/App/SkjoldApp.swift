@@ -31,7 +31,9 @@ struct SkjoldApp: App {
                 // Dock-ikonet brukeren har valgt i Innstillinger → Appikon.
                 .onAppear { AppIconSwitcher.applySavedIcon() }
         }
-        .defaultSize(width: 1280, height: 820)
+        .defaultSize(width: 1440, height: 900)
+        // Toppfeltet er appens eget (som på web); trafikklysene sitter inne i det (Shared/Mac/MacShell.swift).
+        .windowStyle(.hiddenTitleBar)
         .commands {
             SidebarCommands()
         }

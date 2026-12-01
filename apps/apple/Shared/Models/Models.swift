@@ -259,12 +259,16 @@ struct ItemSummary: Codable, Hashable, Sendable, Identifiable {
     /// Quality pills from the server («4K», «1080P», «DOLBY VISION», «ATMOS», «EAC3» …).
     var badges: [String]
     var userData: UserData
+    /// Fant ingen treff i metadatakildene («UTEN TREFF» på kortene på Mac og web).
+    var unmatched: Bool = false
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         type = c.value(.type, .unknown)
-        title = c.value(.title, "")
+        // «Season 1» → «Sesong 1» overalt (kort, rader, sesongvelgeren og sesongsiden)
+        let rawTitle: String = c.value(.title, "")
+        title = type == .season ? Format.seasonTitle(rawTitle) : rawTitle
         year = c.optional(.year)
         posterUrl = c.optional(.posterUrl)
         backdropUrl = c.optional(.backdropUrl)
@@ -288,6 +292,7 @@ struct ItemSummary: Codable, Hashable, Sendable, Identifiable {
         overview = c.optional(.overview)
         badges = c.value(.badges, [])
         userData = c.value(.userData, UserData())
+        unmatched = c.value(.unmatched, false)
     }
 }
 

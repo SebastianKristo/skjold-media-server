@@ -222,6 +222,8 @@ struct CustomPlayerView: View {
 
             skipButton
 
+            nextEpisodeCard
+
             if queueOpen {
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
@@ -449,14 +451,32 @@ struct CustomPlayerView: View {
         .foregroundStyle(.white.opacity(0.9))
     }
 
-    /// White capsule: skip intro / recap, or skip the credits to the next episode.
+    /// «Neste episode» nederst til høyre (NextEpisodeCard): nedtelling, eller bare «Spill av neste» etter tre på rad.
+    @ViewBuilder
+    private var nextEpisodeCard: some View {
+        ZStack {
+            if controller.nextEpisode != nil, !queueOpen {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        NextEpisodeCard(controller: controller, compact: sizeClass != .regular)
+                    }
+                }
+                .padding(.horizontal, sizeClass == .regular ? 40 : 20)
+                .padding(.bottom, controlsVisible ? 150 : 40)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .trailing)))
+                .animation(Motion.respecting(Motion.standard, reduceMotion: reduceMotion), value: controlsVisible)
+            }
+        }
+        .animation(Motion.respecting(Motion.entrance, reduceMotion: reduceMotion), value: controller.nextEpisode?.id)
+    }
+
+    /// White capsule: skip intro / recap («Neste episode» has its own card).
     @ViewBuilder
     private var skipButton: some View {
         let title: String? = {
-            if controller.nextEpisode != nil {
-                if let n = controller.nextCountdown { return "Neste episode om \(n)" }
-                return "Hopp over rulleteksten"
-            }
+            if controller.nextEpisode != nil { return nil }
             if controller.activeSkipSegment != nil { return controller.skipTitle }
             return nil
         }()
@@ -469,7 +489,7 @@ struct CustomPlayerView: View {
                 HStack {
                     Spacer()
                     Button {
-                        if controller.nextEpisode != nil { controller.playNextEpisode() } else { controller.skipActiveSegment() }
+                        controller.skipActiveSegment()
                     } label: {
                         Text(title)
                             .contentTransition(.numericText(countsDown: true))
@@ -564,6 +584,8 @@ struct CustomPlayerView: View {
     // MARK: Double-tap to skip
 
     private func handleTap(at point: CGPoint, width: CGFloat) {
+        // Et trykk i spilleren betyr at noen ser på («Neste episode»-telleren starter på null).
+        controller.noteUserActivity()
         // Trykk utenfor «Spillekø» skjuler den (ingen spoling mens den er åpen).
         if queueOpen {
             closeQueue()

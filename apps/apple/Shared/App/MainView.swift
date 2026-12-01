@@ -36,6 +36,16 @@ struct RouteDestination: View {
     let route: Route
 
     var body: some View {
+        #if os(iOS)
+        // iPad: kantsveip går tilbake, ikke til sidepanelet (EdgeSwipeBack.swift)
+        destination.skjoldEdgeSwipeBack(enabled: PhoneMetrics.regular)
+        #else
+        destination
+        #endif
+    }
+
+    @ViewBuilder
+    private var destination: some View {
         switch route {
         case .item(let id):
             #if os(tvOS)
@@ -204,10 +214,13 @@ private struct RegularTabs: View {
                 }
                 // «Se sammen» (watch party): start or join a room, then watch together.
                 Tab(AppTab.party.title, systemImage: AppTab.party.symbol, value: AppTab.party) {
-                    TabRoot { PartyScreen() }
+                    TabRoot { DemoGate(title: "Se sammen", systemImage: "person.2") { PartyScreen() } }
                 }
                 Tab(AppTab.downloads.title, systemImage: AppTab.downloads.symbol, value: AppTab.downloads) {
-                    TabRoot { DownloadsView().modifier(PadTabChrome()) }
+                    TabRoot {
+                        DemoGate(title: "Nedlastinger", systemImage: "arrow.down.circle") { DownloadsView() }
+                            .modifier(PadTabChrome())
+                    }
                 }
                 Tab(AppTab.settings.title, systemImage: AppTab.settings.symbol, value: AppTab.settings) {
                     TabRoot { SettingsView().modifier(PadTabChrome()) }
@@ -236,7 +249,7 @@ private struct RegularTabs: View {
                 TabRoot { LibraryView(kind: .shows) }
                     .tabItem { Label(AppTab.shows.title, systemImage: AppTab.shows.symbol) }
                     .tag(AppTab.shows)
-                TabRoot { DownloadsView() }
+                TabRoot { DemoGate(title: "Nedlastinger", systemImage: "arrow.down.circle") { DownloadsView() } }
                     .tabItem { Label(AppTab.downloads.title, systemImage: AppTab.downloads.symbol) }
                     .tag(AppTab.downloads)
                 TabRoot { SearchView() }
@@ -258,63 +271,10 @@ private struct TVMainView: View {
 #endif
 
 #if os(macOS)
+/// Mac: en kopi av webklienten i appform (eierens ønske 01.12.2026) – toppfelt, sidepanel og sidene i Shared/Mac/.
 private struct MacMainView: View {
-    @Environment(AppModel.self) private var model
-
     var body: some View {
-        NavigationSplitView {
-            List(selection: selection) {
-                Section("Bibliotek") {
-                    row(.home)
-                    row(.movies)
-                    row(.shows)
-                }
-                Section("Oppdag") {
-                    row(.discover)
-                    row(.calendar)
-                }
-                Section("Mer") {
-                    row(.search)
-                    row(.party)
-                    row(.downloads)
-                    row(.settings)
-                }
-            }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 220, max: 280)
-            .navigationTitle(model.serverInfo?.name ?? "Skjold")
-            // macOS 26: the sidebar floats as Liquid Glass over the content; the header sits on top.
-            .safeAreaInset(edge: .top, spacing: 0) {
-                SidebarHeader().padding(.horizontal, 10).padding(.bottom, 6)
-            }
-        } detail: {
-            TabRoot { content(for: model.selectedTab) }
-                .id(model.selectedTab)
-                .modifier(TransparentWindowToolbar())
-        }
-    }
-
-    private var selection: Binding<AppTab?> {
-        Binding(get: { model.selectedTab }, set: { if let value = $0 { model.selectedTab = value } })
-    }
-
-    private func row(_ tab: AppTab) -> some View {
-        Label(tab.title, systemImage: tab.symbol).tag(tab)
-    }
-
-    @ViewBuilder
-    private func content(for tab: AppTab) -> some View {
-        switch tab {
-        case .home: HomeView()
-        case .movies: LibraryView(kind: .movies)
-        case .shows: LibraryView(kind: .shows)
-        case .search: SearchView()
-        case .downloads: DownloadsView()
-        case .settings: SettingsView()
-        case .libraries: LibrariesView()
-        case .discover: DiscoverView()
-        case .calendar: CalendarView()
-        case .party: PartyScreen()
-        }
+        MacWebShell()
     }
 }
 #endif
@@ -348,16 +308,3 @@ struct SidebarHeader: View {
         .accessibilityElement(children: .combine)
     }
 }
-
-#if os(macOS)
-/// Lets hero artwork run up behind the (glass) window toolbar on macOS 15+.
-private struct TransparentWindowToolbar: ViewModifier {
-    func body(content: Content) -> some View {
-        if #available(macOS 15, *) {
-            content.toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        } else {
-            content
-        }
-    }
-}
-#endif
