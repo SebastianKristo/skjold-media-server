@@ -1000,11 +1000,11 @@ struct PhoneHomeView: View {
     @ViewBuilder
     private func phoneSections(_ home: HomeResponse) -> some View {
         let resume = PhoneFormat.dedupe(home.continueWatching + home.nextUp)
+        #if os(iOS)
         let server = model.serverInfo?.name
         if !resume.isEmpty {
             PhonePlexRow(title: "Fortsett å se", items: resume)
         }
-        #if os(iOS)
         if !recentShowEntries.isEmpty {
             let lines = Dictionary(recentShowEntries.map { ($0.item.id, $0.line1) }, uniquingKeysWith: { first, _ in first })
             PhonePlexRow(title: "Nylig lagt til i Serier", subtitle: server, route: .library(.shows, genre: nil),
