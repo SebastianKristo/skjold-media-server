@@ -280,30 +280,48 @@ final class PlayerController {
         #endif
 
         do {
+            let requestedAudio = itemId == request.itemId ? request.audioIndex : nil
+            quality = model.preferredQuality
             // Detaljsiden (eller forhåndslastingen av neste episode) har som regel nettopp hentet elementet – da kan
             // avspillingen bestilles med en gang i stedet for etter en ny runde mot serveren.
-            let detail: ItemDetail
             if let recent = model.api.recentItem(itemId) {
-                detail = recent
-            } else {
-                detail = try await model.api.item(itemId)
+                useDetail(recent)
+                let source = chosenSource(in: recent)
+                selectedAudioIndex = Self.audioChoice(requested: requestedAudio, in: source, preferences: model.preferences)
+                let start = startPosition ?? (recent.userData.isResumable ? recent.userData.position : 0)
+                let playback = try await requestPlayback(start: start, burnSubtitleId: nil, mediaSourceId: source?.id)
+                guard !Task.isCancelled else { return }
+                apply(playback, startAt: start, initialSelection: true)
+                return
             }
-            guard !Task.isCancelled else { return }
-            self.detail = detail
-            self.summary = detail.summary
-            applyTitles(detail.summary)
-            loadEpisodeLists(for: detail.summary)
+            // Ingen fersk detalj: be om elementet og avspillingen samtidig. Serveren finner startposisjonen selv
+            // (`resume`, docs/API.md «Playback») og lydsporet etter innstillingene.
+            selectedAudioIndex = requestedAudio
+            let wantedSource = itemId == request.itemId ? request.mediaSourceId : nil
+            let api = model.api
+            async let detailCall = api.item(itemId)
+            async let playbackCall = requestPlayback(start: startPosition ?? 0, burnSubtitleId: nil, mediaSourceId: wantedSource,
+                                                     resumeOnServer: startPosition == nil)
+            let (detail, first) = try await (detailCall, playbackCall)
+            guard !Task.isCancelled else {
+                stopSession(of: first)
+                return
+            }
+            useDetail(detail)
             let source = chosenSource(in: detail)
-            let requestedAudio = itemId == request.itemId ? request.audioIndex : nil
-            if let requestedAudio, (source?.audioTracks ?? []).contains(where: { $0.index == requestedAudio }) {
-                selectedAudioIndex = requestedAudio
-            } else {
-                selectedAudioIndex = Self.chooseAudio(source?.audioTracks ?? [], preferences: model.preferences)
+            // Startposisjonen fra serveren; en eldre server (uten `resume`) eller en posisjon under 30 s gir 0 – da
+            // gjelder appens egen regel som før.
+            let start = startPosition ?? (first.startPosition > 0 ? first.startPosition
+                : (detail.userData.isResumable ? detail.userData.position : 0))
+            var playback = first
+            let wantedAudio = Self.audioChoice(requested: requestedAudio, in: source, preferences: model.preferences)
+            if let wantedAudio, wantedAudio != first.selectedAudioIndex {
+                // Serveren valgte et annet lydspor enn appen ville (språkkodene sammenlignes litt ulikt): be på nytt.
+                stopSession(of: first)
+                selectedAudioIndex = wantedAudio
+                playback = try await requestPlayback(start: start, burnSubtitleId: nil, mediaSourceId: first.mediaSourceId)
+                guard !Task.isCancelled else { return }
             }
-            quality = model.preferredQuality
-            let start = startPosition ?? (detail.userData.isResumable ? detail.userData.position : 0)
-            let playback = try await requestPlayback(start: start, burnSubtitleId: nil, mediaSourceId: source?.id)
-            guard !Task.isCancelled else { return }
             apply(playback, startAt: start, initialSelection: true)
         } catch is CancellationError {
         } catch {
@@ -311,6 +329,28 @@ final class PlayerController {
             errorMessage = error.localizedDescription
             notifyIfChanged()
         }
+    }
+
+    private func useDetail(_ detail: ItemDetail) {
+        self.detail = detail
+        self.summary = detail.summary
+        applyTitles(detail.summary)
+        loadEpisodeLists(for: detail.summary)
+    }
+
+    /// Lydsporet valgt på detaljsiden (hvis det finnes i kilden), ellers etter innstillingene.
+    nonisolated static func audioChoice(requested: Int?, in source: MediaSource?, preferences: Preferences) -> Int? {
+        let tracks = source?.audioTracks ?? []
+        if let requested, tracks.contains(where: { $0.index == requested }) { return requested }
+        return chooseAudio(tracks, preferences: preferences)
+    }
+
+    /// Avslutter en HLS-økt vi ikke bruker likevel (serveren rydder den ellers bort etter 60 s).
+    private func stopSession(of playback: PlaybackInfo) {
+        guard playback.isHls, !playback.sessionId.isEmpty else { return }
+        let api = model.api
+        let sessionId = playback.sessionId
+        Task { try? await api.stopHLS(sessionId) }
     }
 
     /// The version picked on the detail page (only for the item that was asked for), else the first one.
@@ -322,10 +362,14 @@ final class PlayerController {
         return detail.mediaSources.first
     }
 
-    private func requestPlayback(start: Double, burnSubtitleId: String?, mediaSourceId: String?) async throws -> PlaybackInfo {
+    /// `resumeOnServer`: serveren regner ut startposisjonen fra den lagrede posisjonen (`resume: true`, uten
+    /// `startPosition`) – brukes når appen ber om avspillingen før den har elementet.
+    private func requestPlayback(start: Double, burnSubtitleId: String?, mediaSourceId: String?,
+                                 resumeOnServer: Bool = false) async throws -> PlaybackInfo {
         var body = PlaybackRequest(mediaSourceId: mediaSourceId, quality: quality, startPosition: start,
                                    audioIndex: selectedAudioIndex, subtitleId: burnSubtitleId,
                                    burnSubtitles: burnSubtitleId != nil, device: DeviceProfile.current())
+        body.resume = resumeOnServer ? true : nil
         if fallbackLevel >= 1 { body.noDirectPlay = true }
         if fallbackLevel >= 2 { body.forceTranscode = true }
         if isExternalPlaybackActive {
