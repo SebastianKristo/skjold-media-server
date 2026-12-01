@@ -17,18 +17,23 @@ struct SettingsView: View {
 
     var body: some View {
         Form {
+            if model.isDemo {
+                demoSection
+            }
             playbackSection
             subtitleSection
-            #if !os(tvOS)
-            downloadsSection
-            #endif
-            accountSection
-            #if os(iOS) || os(macOS)
-            if model.serverInfo?.usesUniversalPasskey == true {
-                passkeySection
+            if !model.isDemo {
+                #if !os(tvOS)
+                downloadsSection
+                #endif
+                accountSection
+                #if os(iOS) || os(macOS)
+                if model.serverInfo?.usesUniversalPasskey == true {
+                    passkeySection
+                }
+                #endif
+                serverSection
             }
-            #endif
-            serverSection
             #if !os(tvOS)
             if AppIconSwitcher.isSupported {
                 appIconSection
@@ -210,6 +215,34 @@ struct SettingsView: View {
         }
     }
     #endif
+
+    /// «Prøv uten server»: hva demoen er, og veien tilbake til oppsettet.
+    private var demoSection: some View {
+        Section {
+            HStack(spacing: 12) {
+                DemoPill(size: demoPillSize)
+                Text("Du ser Skjold Media med eksempelinnhold.")
+                    .foregroundStyle(.secondary)
+            }
+            Button(role: .destructive) {
+                model.exitDemo()
+            } label: {
+                Label("Avslutt demo", systemImage: "rectangle.portrait.and.arrow.right")
+            }
+        } header: {
+            Text("Demo")
+        } footer: {
+            Text("Filmene er Blender Foundations åpne filmer (CC BY). Fremdrift, favoritter og innstillinger huskes bare mens appen er åpen. Nedlasting, «Se sammen», Chromecast og administrasjon krever din egen Skjold-server.")
+        }
+    }
+
+    private var demoPillSize: CGFloat {
+        #if os(tvOS)
+        22
+        #else
+        11
+        #endif
+    }
 
     private var serverSection: some View {
         Section {
