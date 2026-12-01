@@ -146,8 +146,25 @@ struct PadCloseButton: View {
         Button(action: action) {
             Image(systemName: "xmark")
                 .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(.white)
         }
+        .tint(.white)
         .accessibilityLabel("Lukk")
+    }
+}
+
+/// Tilbake på iPad-detaljsiden (Plex): hvit ‹ i den runde glassknappen i verktøylinjen (44 pt), ikke appens gullfarge.
+struct PadBackButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "chevron.left")
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+        }
+        .tint(.white)
+        .accessibilityLabel("Tilbake")
     }
 }
 
@@ -351,7 +368,7 @@ private struct PadSearchContent: View {
             if !history.isEmpty {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Nylige søk")
-                        .font(.sora(20, .semibold, relativeTo: .title2))
+                        .font(.padHeading)
                         .accessibilityAddTraits(.isHeader)
                     Spacer(minLength: 12)
                     Button("Slett historikk") { recentRaw = "" }
@@ -387,7 +404,7 @@ private struct PadSearchContent: View {
             }
             if !popular.isEmpty {
                 Text("Populære søk")
-                    .font(.sora(20, .semibold, relativeTo: .title2))
+                    .font(.padHeading)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.leading, 40)
                     .padding(.top, history.isEmpty ? 36 : 28)
@@ -476,7 +493,7 @@ private struct PadSearchContent: View {
     private func gridSection<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 15) {
             Text(title)
-                .font(.sora(20, .semibold, relativeTo: .title2))
+                .font(.padHeading)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.horizontal, PhoneMetrics.gutter)
             LazyVGrid(columns: PadGrid.columns, alignment: .leading, spacing: PadGrid.rowSpacing) {

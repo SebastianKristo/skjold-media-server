@@ -15,6 +15,7 @@ struct DetailView: View {
     @Environment(\.navigate) private var navigate
     @Environment(\.openURL) private var openURL
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.dismiss) private var dismiss
 
     let itemId: String
 
@@ -78,9 +79,15 @@ struct DetailView: View {
         .inlineNavigationTitle()
         #if os(iOS)
         .toolbar(pad ? .hidden : .automatic, for: .tabBar)
-        // iPad: bare tilbakeknappen og Cast øverst, som i Plex (sidepanelknappen skjules der systemet lar oss)
-        .toolbar(removing: .sidebarToggle)
+        // iPad: bare en rund tilbakeknapp med hvit ‹ og Cast øverst, som i Plex. Systemets tilbakeknapp fulgte
+        // appens gullfarge; den skjules, og sveip tilbake tas av skjoldEdgeSwipeBack (RouteDestination).
+        .navigationBarBackButtonHidden(pad)
         .toolbar {
+            if pad {
+                ToolbarItem(placement: .topBarLeading) {
+                    PadBackButton { dismiss() }
+                }
+            }
             if pad, CastManager.shared.isSupported {
                 ToolbarItem(placement: .topBarTrailing) {
                     CastButton(tint: .white).frame(width: 28, height: 28)
@@ -678,10 +685,10 @@ struct DetailView: View {
                 Button {
                     Task { await openSeasonPicker(d) }
                 } label: {
-                    // iPad (Plex): Sora 20,5 halvfet hvit (versalhøyde 15), ⌄ 5,5 til høyre
+                    // iPad (Plex): systemskriften 20,5 fet hvit (versalhøyde 15), ⌄ 5,5 til høyre
                     HStack(spacing: pad ? 5.5 : 8) {
                         Text(label)
-                            .font(pad ? .sora(20.5, .semibold, relativeTo: .title2)
+                            .font(pad ? .padHeading
                                       : .system(size: compact ? 24 : 30, weight: .bold))
                             .lineLimit(2)
                             .multilineTextAlignment(.leading)
@@ -1142,8 +1149,7 @@ struct DetailView: View {
             .symbolEffect(.bounce, value: reduceMotion ? "" : symbol)
             .foregroundStyle(.white)
             .frame(width: actionCircleSize, height: actionCircleSize)
-            // iPad (Plex): lyst, nesten gjennomsiktig glass (hvitt 10 % over fargen bak)
-            .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.10), interactive: interactive)
+            .modifier(ActionCircleBackground(flat: pad, interactive: interactive))
     }
 
     /// iPad (Plex): 10 pt grått, linjeavstand 14, høyst to linjer i 72 pt.
@@ -1176,7 +1182,7 @@ struct DetailView: View {
                         ProgressRing(value: entry.overallProgress)
                             .frame(width: pad ? 20 : 24, height: pad ? 20 : 24)
                             .frame(width: actionCircleSize, height: actionCircleSize)
-                            .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.10))
+                            .modifier(ActionCircleBackground(flat: pad, interactive: true))
                         actionCaption("Laster ned")
                     }
                     .frame(maxWidth: compact ? .infinity : nil)
@@ -1353,7 +1359,7 @@ struct DetailView: View {
         VStack(alignment: .leading, spacing: pad ? 8 : 16) {
             HStack {
                 Text(episodes.isEmpty ? "Episoder" : "\(episodes.count) episoder")
-                    .font(pad ? .sora(20, .semibold, relativeTo: .title2) : .title2.weight(.bold))
+                    .font(pad ? .padHeading : .title2.weight(.bold))
                     .contentTransition(.numericText())
                 Spacer()
                 #if !os(tvOS)
@@ -1667,4 +1673,19 @@ struct DetailView: View {
         }
     }
     #endif
+}
+
+/// Bakgrunnen til de runde knappene på detaljsiden. iPad (Plex, målt med PIL): en flat, matt sirkel med hvitt 10 %
+/// over fargefeltet – ikke glass (eierens ønske 1.12.2026). Ellers Liquid Glass med hvitt 10 % som før.
+private struct ActionCircleBackground: ViewModifier {
+    let flat: Bool
+    let interactive: Bool
+
+    func body(content: Content) -> some View {
+        if flat {
+            content.background(Circle().fill(Color.white.opacity(0.10)))
+        } else {
+            content.skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.10), interactive: interactive)
+        }
+    }
 }

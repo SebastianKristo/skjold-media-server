@@ -2,12 +2,11 @@
 import SwiftUI
 import UIKit
 
-/// iPad: et sveip fra venstre kant på en side lenger inn i stakken (detaljsiden) går tilbake, i stedet for at
-/// sidepanelet til TabView (.sidebarAdaptable) glir frem (eierens ønske 1.12.2026).
+/// iPad: et sveip fra venstre kant på en side lenger inn i stakken (detaljsiden) går tilbake (eierens ønske 1.12.2026).
 ///
-/// Sidepanelets kantsveip vinner ellers over tilbake-sveipet. Vi legger et eget kantsveip på vinduet mens siden
-/// vises, og ber alle andre gester vente på at vårt feiler. Et sveip som ikke starter ved kanten feiler med en gang,
-/// så rulling og knapper merker ingenting.
+/// Detaljsiden på iPad har sin egen runde tilbakeknapp (som Plex) og skjuler systemets, og da slår systemet av
+/// tilbake-sveipet. Vi legger et eget kantsveip på vinduet mens siden vises, og ber andre gester vente på at vårt
+/// feiler. Et sveip som ikke starter ved kanten feiler med en gang, så rulling og knapper merker ingenting.
 extension View {
     func skjoldEdgeSwipeBack(enabled: Bool = true) -> some View {
         modifier(EdgeSwipeBackModifier(enabled: enabled))

@@ -58,6 +58,8 @@ final class AppModel {
     private(set) var qualities: [QualityProfile] = QualityProfile.defaults
 
     var selectedTab: AppTab = .home
+    /// iPad: fanene der en side er lagt på stakken (da er fanekapselen nederst skjult, som hos Plex).
+    private(set) var padPushedTabs: Set<AppTab> = []
     /// Bumped whenever watched state / metadata changes so screens reload.
     var libraryVersion = 0
     /// macOS: a play request the root view turns into a player window.
@@ -476,6 +478,10 @@ final class AppModel {
     func createProfile(_ body: NewProfileBody) async throws {
         try await api.createProfile(body)
         await loadProfiles()
+    }
+
+    func setPadPushed(_ tab: AppTab, _ pushed: Bool) {
+        if pushed { padPushedTabs.insert(tab) } else { padPushedTabs.remove(tab) }
     }
 
     /// Ruten fra `-SkjoldOpen` (bare første gang); nil uten startargumentet.
