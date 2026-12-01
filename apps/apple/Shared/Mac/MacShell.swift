@@ -1,0 +1,585 @@
+#if os(macOS)
+import SwiftUI
+import AppKit
+
+// Skallet i Mac-appen er bygget som webklienten (web/src/components/AppShell.tsx, styles/layout.css): et mørkt toppfelt
+// i hele bredden (meny, SKJOLD, tilbake, bred søkekapsel med ⌘K og «Topp treff», verktøy og konto til høyre), et
+// avrundet sidepanel til venstre og innholdet til høyre. Vinduets trafikklys sitter inne i toppfeltet.
+
+struct MacWebShell: View {
+    @Environment(AppModel.self) private var model
+    @State private var router = MacRouter()
+    @State private var data = MacShellData()
+    @State private var search = MacSearchState()
+    /// Hamburgeren: fullt sidepanel ↔ ikonskinne (som `skjold.sidebarCollapsed` på web).
+    @AppStorage("skjold.sidebarCollapsed") private var collapsed = false
+    /// «Kompakt visning»: sidepanelet skjules helt (`skjold.compactLayout`).
+    @AppStorage("skjold.compactLayout") private var minimized = false
+    @State private var isFullScreen = false
+
+    var body: some View {
+        VStack(spacing: 0) {
+            MacTopBar(collapsed: $collapsed, minimized: $minimized, isFullScreen: isFullScreen)
+                .zIndex(2)
+            HStack(alignment: .top, spacing: 0) {
+                if showsSidebar {
+                    MacSidebar(rail: collapsed)
+                        .frame(width: (collapsed ? WebUI.sidebarRail : WebUI.sidebarWidth) - 2 * WebUI.shellGap)
+                        .padding(.leading, WebUI.shellGap)
+                        .padding(.vertical, WebUI.shellGap)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                }
+                MacPageHost()
+                    .padding(.leading, showsSidebar ? WebUI.shellGap : 0)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .background(WebUI.bg)
+        .background(MacWindowChrome(isFullScreen: $isFullScreen))
+        .ignoresSafeArea()
+        .animation(.easeOut(duration: 0.2), value: collapsed)
+        .animation(.easeOut(duration: 0.22), value: showsSidebar)
+        .overlayPreferenceValue(MacSearchAnchorKey.self) { anchor in
+            MacSearchDropdownHost(anchor: anchor)
+        }
+        .overlay(alignment: .bottom) { MacToastView() }
+        .sheet(item: $router.collectionPickerItem) { item in
+            MacCollectionPicker(item: item)
+                .environment(model)
+                .environment(router)
+        }
+        .environment(router)
+        .environment(data)
+        .environment(search)
+        .environment(\.navigate, NavigateAction { route in router.go(MacRoute(route, data: data)) })
+        .environment(\.colorScheme, .dark)
+        .foregroundStyle(WebUI.text)
+        .tint(WebUI.accent)
+        .task { await data.load(model) }
+        .onChange(of: model.libraryVersion) { _, _ in Task { await data.load(model) } }
+        .onChange(of: model.user?.id) { _, _ in router.reset() }
+        // Felles kode som ber om en fane (PartySession.show(), «Nedlastinger»-knappen) åpner tilsvarende side.
+        .onChange(of: model.selectedTab) { _, tab in
+            guard tab != .home else { return }
+            switch tab {
+            case .party: router.go(.party)
+            case .downloads: router.go(.downloads)
+            case .calendar: router.go(.calendar)
+            case .discover: router.go(.discover)
+            case .search: router.go(.search(router.searchText))
+            case .settings: router.go(.settings(.konto))
+            case .movies: router.go(.library(data.library(for: .movie), tab: .recommended, filters: .none))
+            case .shows: router.go(.library(data.library(for: .show), tab: .recommended, filters: .none))
+            default: break
+            }
+            model.selectedTab = .home
+        }
+        .background { MacShortcuts() }
+    }
+
+    private var showsSidebar: Bool { !minimized && !router.current.isSettings }
+}
+
+/// Tastatursnarveier som i nettleseren: ⌘[ / ⌘] tilbake og frem, ⌘K søk (i toppfeltet).
+private struct MacShortcuts: View {
+    @Environment(MacRouter.self) private var router
+
+    var body: some View {
+        ZStack {
+            Button("Tilbake") { router.goBack() }
+                .keyboardShortcut("[", modifiers: .command)
+            Button("Frem") { router.goForward() }
+                .keyboardShortcut("]", modifiers: .command)
+            Button("Hjem") { router.go(.start) }
+                .keyboardShortcut("h", modifiers: [.command, .shift])
+        }
+        .opacity(0)
+        .frame(width: 0, height: 0)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Sideinnhold
+
+/// Innholdsfeltet: siden for adressen som er åpen. Ny side toner inn og løfter seg 8 pt (RouteView på web).
+struct MacPageHost: View {
+    @Environment(MacRouter.self) private var router
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            page(router.current)
+                .id(pageKey(router.current))
+                .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 8)), removal: .opacity))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .clipped()
+    }
+
+    /// Faner og filtre på samme side bytter innhold uten å bygge siden på nytt.
+    private func pageKey(_ route: MacRoute) -> String {
+        switch route {
+        case .home: "home"
+        case .library(let ref, _, _): "library:\(ref.id ?? ref.kind.rawValue)"
+        case .search: "search"
+        case .settings: "settings"
+        case .item(let id): "item:\(id)"
+        case .person(let id): "person:\(id)"
+        case .collection(let id): "collection:\(id)"
+        default: String(describing: route)
+        }
+    }
+
+    @ViewBuilder
+    private func page(_ route: MacRoute) -> some View {
+        switch route {
+        case .home(let activity): MacHomePage(activity: activity)
+        case .library(let ref, let tab, let filters): MacLibraryPage(library: ref, tab: tab, filters: filters)
+        case .item(let id): MacDetailPage(itemId: id)
+        case .person(let id): MacPersonPage(personId: id)
+        case .search(let text): MacSearchPage(query: text)
+        case .collections: MacCollectionsPage()
+        case .collection(let id): MacCollectionPage(collectionId: id)
+        case .discover: MacForYouPage()
+        case .favorites: MacFavoritesPage()
+        case .downloads: MacDownloadsPage()
+        case .calendar: MacCalendarPage()
+        case .request: MacRequestPage()
+        case .party: MacPartyPage()
+        case .liveTV: MacLiveTVPage()
+        case .freeFilms: MacFreeFilmsPage()
+        case .settings(let page): MacSettingsScreen(page: page)
+        }
+    }
+}
+
+// MARK: - Toppfeltet
+
+struct MacTopBar: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacRouter.self) private var router
+    @Binding var collapsed: Bool
+    @Binding var minimized: Bool
+    var isFullScreen: Bool
+
+    var body: some View {
+        HStack(spacing: 4) {
+            // Plass til trafikklysene (de flyttes ned midt i feltet av MacWindowChrome).
+            if !isFullScreen {
+                Color.clear.frame(width: 66, height: 1)
+            }
+            HStack(spacing: 2) {
+                WebIconButton(systemImage: "line.3.horizontal", label: collapsed ? "Vis sidemeny" : "Skjul sidemeny",
+                              iconSize: 18, action: toggleSidebar)
+                Button { router.go(.start) } label: {
+                    MacWordmark()
+                        .padding(.leading, 8)
+                        .padding(.trailing, 14)
+                        .frame(height: 40)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Skjold Media – hjem")
+                .accessibilityLabel("Skjold Media – hjem")
+                WebIconButton(systemImage: "arrow.left", label: "Tilbake", iconSize: 18) {
+                    if router.canGoBack { router.goBack() } else { router.go(.start) }
+                }
+                .disabled(!router.canGoBack && router.current == .start)
+            }
+            MacTopSearch()
+                .frame(minWidth: 160, maxWidth: 760)
+                .padding(.leading, 12)
+                .padding(.trailing, 16)
+            Spacer(minLength: 0)
+            HStack(spacing: 4) {
+                WebIconButton(systemImage: minimized ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left",
+                              label: minimized ? "Vis sidemeny igjen" : "Kompakt visning", iconSize: 16, isOn: minimized) {
+                    minimized.toggle()
+                }
+                Rectangle()
+                    .fill(WebUI.fillActive)
+                    .frame(width: 1, height: 26)
+                    .padding(.horizontal, 8)
+                if model.isAdmin {
+                    MacActivityButton()
+                    WebIconButton(systemImage: "wrench.adjustable", label: "Administrer server", iconSize: 17) {
+                        router.go(.settings(.server))
+                    }
+                }
+                MacCastButton()
+                MacAppSwitcherButton()
+                MacAccountButton()
+                    .padding(.leading, 6)
+            }
+        }
+        .padding(.leading, 6)
+        .padding(.trailing, 10)
+        .frame(height: WebUI.topbarHeight)
+        .background {
+            ZStack {
+                RoundedRectangle(cornerRadius: WebUI.rMD, style: .continuous).fill(WebUI.topbar)
+                MacWindowDragArea()
+            }
+            .clipShape(RoundedRectangle(cornerRadius: WebUI.rMD, style: .continuous))
+        }
+        .padding(.horizontal, WebUI.shellGap)
+        .padding(.top, WebUI.shellGap)
+    }
+
+    private func toggleSidebar() {
+        if minimized {
+            minimized = false
+        } else {
+            collapsed.toggle()
+        }
+    }
+}
+
+/// Ordmerket i toppfeltet: «Vifte»-logoen og SKJOLD i Sora SemiBold med 0,16 em sperring (`.wordmark` på web).
+struct MacWordmark: View {
+    var body: some View {
+        HStack(spacing: 10) {
+            MediaLogo(height: 22)
+            Text(verbatim: "SKJOLD")
+                .font(.custom("Sora-SemiBold", fixedSize: 20))
+                .tracking(3.2)
+                .foregroundStyle(Brand.light)
+                .fixedSize()
+        }
+    }
+}
+
+// MARK: - Sidepanelet
+
+struct MacSidebar: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacRouter.self) private var router
+    @Environment(MacShellData.self) private var data
+    var rail: Bool
+    @AppStorage("skjold.sidebarMore") private var moreOpen = false
+
+    var body: some View {
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(spacing: 2) {
+                link("Hjem", "house", active: isHome) { router.go(.start) }
+                ForEach(libraries, id: \.self) { ref in
+                    link(ref.name, ref.kind == .shows ? "tv" : "film", active: isLibrary(ref)) {
+                        router.go(.library(ref, tab: .recommended, filters: .none))
+                    }
+                }
+                link("Nedlastinger", "arrow.down.to.line", active: router.current == .downloads,
+                     badge: activeDownloads > 0 ? activeDownloads : nil) { router.go(.downloads) }
+                if (data.extras?.liveChannels ?? 0) > 0 {
+                    link("Direkte-TV", "tv", active: router.current == .liveTV) { router.go(.liveTV) }
+                }
+                link("Kalender", "calendar", active: router.current == .calendar) { router.go(.calendar) }
+                if showsArrSearch {
+                    link("Søk og last ned", "icloud.and.arrow.down", active: router.current == .request) { router.go(.request) }
+                }
+                moreButton
+                if moreOpen || onMore {
+                    VStack(spacing: 2) {
+                        sub("Søk", "magnifyingglass", active: isSearch) { router.go(.search(router.searchText)) }
+                        sub("Sjangre", "tag", active: isCategories) { router.go(genresRoute) }
+                        sub("Favoritter", "bookmark", active: router.current == .favorites) { router.go(.favorites) }
+                        sub("Samlinger", "square.stack", active: isCollections) { router.go(.collections) }
+                        sub("For deg", "sparkles", active: router.current == .discover) { router.go(.discover) }
+                        sub("Se sammen", "person.2", active: router.current == .party) { router.go(.party) }
+                        if data.extras?.freeFilmsVisible(isAdmin: model.isAdmin, isKid: model.user?.isKid == true) == true {
+                            sub("Gratis filmer", "film.stack", active: router.current == .freeFilms) { router.go(.freeFilms) }
+                        }
+                        sub("Innstillinger", "gearshape", active: router.current.isSettings) { router.go(.settings(.konto)) }
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+            .padding(.vertical, 10)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(RoundedRectangle(cornerRadius: WebUI.rLG, style: .continuous).fill(WebUI.surface1))
+        .clipShape(RoundedRectangle(cornerRadius: WebUI.rLG, style: .continuous))
+        .animation(.easeOut(duration: 0.2), value: moreOpen)
+    }
+
+    // MARK: Data
+
+    private var libraries: [MacLibraryRef] {
+        guard let list = data.libraries else { return [] }
+        if list.isEmpty { return [MacLibraryRef(kind: .movies), MacLibraryRef(kind: .shows)] }
+        return list.map(MacLibraryRef.init)
+    }
+
+    private var activeDownloads: Int {
+        model.downloads.entries.filter { $0.state == .downloading || $0.state == .preparing }.count
+    }
+
+    /// «Søk og last ned» (docs/ARR.md): når Sonarr/Radarr er satt opp; administratorer ser den også før det.
+    private var showsArrSearch: Bool {
+        model.user?.isKid != true && (model.arrEnabled || model.isAdmin)
+    }
+
+    private var genresRoute: MacRoute {
+        let first = data.libraries(of: .movies).first.map(MacLibraryRef.init) ?? libraries.first ?? MacLibraryRef(kind: .movies)
+        return .library(first, tab: .categories, filters: .none)
+    }
+
+    private var isHome: Bool {
+        if case .home = router.current { return true }
+        return false
+    }
+
+    private var isSearch: Bool {
+        if case .search = router.current { return true }
+        return false
+    }
+
+    private var isCollections: Bool {
+        switch router.current {
+        case .collections, .collection: return true
+        default: return false
+        }
+    }
+
+    private var isCategories: Bool {
+        if case .library(_, .categories, _) = router.current { return true }
+        return false
+    }
+
+    private func isLibrary(_ ref: MacLibraryRef) -> Bool {
+        if case .library(let current, let tab, _) = router.current { return current == ref && tab != .categories }
+        return false
+    }
+
+    private var onMore: Bool {
+        switch router.current {
+        case .search, .favorites, .discover, .party, .collections, .collection, .freeFilms, .settings: return true
+        default: return isCategories
+        }
+    }
+
+    // MARK: Rader
+
+    private var moreButton: some View {
+        MacSidebarRow(title: "Mer", systemImage: "ellipsis", rail: rail, active: false, trailingChevron: true,
+                      chevronOpen: moreOpen || onMore) {
+            moreOpen.toggle()
+        }
+    }
+
+    private func link(_ title: String, _ symbol: String, active: Bool, badge: Int? = nil,
+                      action: @escaping () -> Void) -> some View {
+        MacSidebarRow(title: title, systemImage: symbol, rail: rail, active: active, badge: badge, action: action)
+    }
+
+    private func sub(_ title: String, _ symbol: String, active: Bool, action: @escaping () -> Void) -> some View {
+        MacSidebarRow(title: title, systemImage: symbol, rail: rail, active: active, isSub: true, action: action)
+    }
+}
+
+/// `.sidebar__link`: 48 høy (44 i «Mer»), ikon 24, tekst 17; valgt = aksenttekst og en strek i kanten.
+struct MacSidebarRow: View {
+    let title: String
+    let systemImage: String
+    var rail = false
+    var active: Bool
+    var badge: Int? = nil
+    var isSub = false
+    var trailingChevron = false
+    var chevronOpen = false
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 16) {
+                Image(systemName: systemImage)
+                    .font(.system(size: isSub ? 16 : 19, weight: active ? .semibold : .regular))
+                    .frame(width: 24)
+                if !rail {
+                    Text(title)
+                        .font(.web(isSub ? WebUI.fsBody : WebUI.fsHeadline, active ? .semibold : .regular))
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    if let badge {
+                        Text("\(badge)")
+                            .font(.webMono(WebUI.fsLabel))
+                            .foregroundStyle(WebUI.accentContrast)
+                            .padding(.horizontal, 6)
+                            .frame(minWidth: 20, minHeight: 20)
+                            .background(Capsule().fill(WebUI.accent))
+                    }
+                    if trailingChevron {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(WebUI.text3)
+                            .rotationEffect(.degrees(chevronOpen ? 90 : 0))
+                    }
+                }
+            }
+            .foregroundStyle(active ? WebUI.accent : (hovering ? WebUI.text : Color.white.opacity(0.82)))
+            .padding(.leading, rail ? 0 : (isSub ? 22 : 14))
+            .padding(.trailing, rail ? 0 : 14)
+            .frame(maxWidth: .infinity, alignment: rail ? .center : .leading)
+            .frame(height: isSub ? 44 : 48)
+            .background(RoundedRectangle(cornerRadius: WebUI.rSM, style: .continuous).fill(hovering ? WebUI.fill : .clear))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.horizontal, 8)
+        .overlay(alignment: .leading) {
+            if active {
+                Rectangle().fill(WebUI.accent).frame(width: 3)
+            }
+        }
+        .onHover { hovering = $0 }
+        .help(title)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(active ? .isSelected : [])
+    }
+}
+
+// MARK: - Vinduet
+
+/// Gjør tittellinjen usynlig og flytter trafikklysene ned midt i toppfeltet (som `trafficLightPosition` i Electron),
+/// så vinduet ser ut som ett samlet toppfelt («unified»).
+struct MacWindowChrome: NSViewRepresentable {
+    @Binding var isFullScreen: Bool
+
+    func makeNSView(context: Context) -> MacWindowChromeView {
+        let view = MacWindowChromeView()
+        view.onFullScreen = { value in
+            DispatchQueue.main.async { isFullScreen = value }
+        }
+        return view
+    }
+
+    func updateNSView(_ view: MacWindowChromeView, context: Context) {}
+}
+
+final class MacWindowChromeView: NSView {
+    var onFullScreen: ((Bool) -> Void)?
+    /// Midten av toppfeltet målt fra vinduets overkant, og venstre kant av det første lyset.
+    private let centerY: CGFloat = WebUI.shellGap + WebUI.topbarHeight / 2
+    private let leading: CGFloat = WebUI.shellGap + 14
+    private var observers: [NSObjectProtocol] = []
+    private var lastFullScreen: Bool?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+        observers.removeAll()
+        guard let window else { return }
+        window.titlebarAppearsTransparent = true
+        window.titleVisibility = .hidden
+        window.styleMask.insert(.fullSizeContentView)
+        window.isMovableByWindowBackground = false
+        let names: [Notification.Name] = [
+            NSWindow.didResizeNotification, NSWindow.didEndLiveResizeNotification, NSWindow.didBecomeKeyNotification,
+            NSWindow.didExitFullScreenNotification, NSWindow.didEnterFullScreenNotification,
+        ]
+        for name in names {
+            observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.positionButtons() }
+            })
+        }
+        DispatchQueue.main.async { [weak self] in self?.positionButtons() }
+    }
+
+    override func layout() {
+        super.layout()
+        positionButtons()
+    }
+
+    private func positionButtons() {
+        guard let window else { return }
+        let fullScreen = window.styleMask.contains(.fullScreen)
+        if lastFullScreen != fullScreen {
+            lastFullScreen = fullScreen
+            onFullScreen?(fullScreen)
+        }
+        guard !fullScreen else { return }
+        let buttons = [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton].compactMap { window.standardWindowButton($0) }
+        guard buttons.count == 3, let container = buttons[0].superview?.superview else { return }
+        let buttonHeight = buttons[0].frame.height
+        let height = centerY * 2
+        var frame = container.frame
+        if abs(frame.height - height) > 0.5 || abs(frame.origin.y - (window.frame.height - height)) > 0.5 {
+            frame.size.height = height
+            frame.origin.y = window.frame.height - height
+            container.frame = frame
+        }
+        let spacing = max(20, buttons[1].frame.minX - buttons[0].frame.minX)
+        for (index, button) in buttons.enumerated() {
+            let origin = NSPoint(x: leading + CGFloat(index) * spacing, y: (height - buttonHeight) / 2)
+            if button.frame.origin != origin { button.setFrameOrigin(origin) }
+        }
+    }
+
+    deinit {
+        for observer in observers { NotificationCenter.default.removeObserver(observer) }
+    }
+}
+
+/// Flaten bak toppfeltet: dra for å flytte vinduet, dobbeltklikk for å zoome (systeminnstillingen gjelder).
+struct MacWindowDragArea: NSViewRepresentable {
+    func makeNSView(context: Context) -> MacDragView { MacDragView() }
+    func updateNSView(_ view: MacDragView, context: Context) {}
+}
+
+final class MacDragView: NSView {
+    override var mouseDownCanMoveWindow: Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let window else { return }
+        if event.clickCount == 2 {
+            switch UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") {
+            case "Minimize": window.miniaturize(nil)
+            case "None": break
+            default: window.zoom(nil)
+            }
+        } else {
+            window.performDrag(with: event)
+        }
+    }
+}
+
+// MARK: - Varsler
+
+struct MacToastView: View {
+    @Environment(MacRouter.self) private var router
+
+    var body: some View {
+        if let toast = router.toast {
+            HStack(spacing: 10) {
+                Image(systemName: symbol(toast.tone))
+                    .foregroundStyle(color(toast.tone))
+                Text(toast.text)
+                    .font(.web(WebUI.fsControl, .medium))
+                    .foregroundStyle(WebUI.text)
+            }
+            .padding(.horizontal, 18)
+            .frame(height: 44)
+            .webPopSurface(cornerRadius: 22)
+            .padding(.bottom, 28)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .id(toast.id)
+        }
+    }
+
+    private func symbol(_ tone: MacToast.Tone) -> String {
+        switch tone {
+        case .info: "info.circle.fill"
+        case .success: "checkmark.circle.fill"
+        case .error: "exclamationmark.circle.fill"
+        }
+    }
+
+    private func color(_ tone: MacToast.Tone) -> Color {
+        switch tone {
+        case .info: WebUI.info
+        case .success: WebUI.success
+        case .error: WebUI.danger
+        }
+    }
+}
+#endif
