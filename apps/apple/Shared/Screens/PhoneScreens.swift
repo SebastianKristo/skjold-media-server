@@ -265,7 +265,7 @@ struct PadSectionHeader: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    /// Plex-målene: tittelen har versalhøyde 14,5–15 pt (Sora 20 halvfet), › 15 til høyre (11,5 pt høy), og
+    /// Plex-målene: tittelen har versalhøyde 14,5–15 pt (systemskriften, `Font.padHeading`), › 15 til høyre (11,5 pt høy), og
     /// undertekstlinjen (11,5 pt halvfet, grå) 4,5 under.
     private var label: some View {
         VStack(alignment: .leading, spacing: 4.5) {
