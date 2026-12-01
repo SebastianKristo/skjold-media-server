@@ -68,6 +68,17 @@ enum Format {
         }
     }
 
+    /// Jellyfin gir sesongtitlene på engelsk («Season 1», «Specials»). Vis «Sesong 1» og «Spesialepisoder».
+    /// Egne titler (for eksempel «Sesong 1» fra skanneren eller et navn som «Del 2») står som de er.
+    static func seasonTitle(_ title: String) -> String {
+        let trimmed = title.trimmingCharacters(in: .whitespaces)
+        if trimmed.compare("Specials", options: .caseInsensitive) == .orderedSame { return "Spesialepisoder" }
+        if let match = trimmed.wholeMatch(of: /[Ss]eason\s+(\d+)/), let number = Int(match.1) {
+            return number == 0 ? "Spesialepisoder" : "Sesong \(number)"
+        }
+        return title
+    }
+
     /// "S1:E3"
     static func episodeCode(season: Int?, episode: Int?) -> String? {
         switch (season, episode) {
