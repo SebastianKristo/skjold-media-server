@@ -8,6 +8,8 @@ import UIKit
 // Middle: forrige / spill-pause / neste in round buttons.
 // Bottom: undertekster + innstillinger, amber timeline with elapsed / remaining time, chevron to close.
 // "Hopp over intro" / "Hopp over rulleteksten" as a white capsule above the timeline.
+// «Spillekø» (bare episoder): sveip opp eller trykk «Spillekø» → rad med episodekort nederst (PlayQueuePanel.swift);
+// sveip ned, trykk på videoen eller pila skjuler den. Mens den er åpen skjules kontrollene ikke automatisk.
 
 // MARK: - Video surface
 
@@ -162,6 +164,9 @@ struct CustomPlayerView: View {
     @State private var hideTask: Task<Void, Never>?
     @State private var scrubTime: Double?
     @State private var sheetPage: PlayerSheetPage?
+    @State private var queueOpen = false
+    /// Hvor langt «Spillekø» er dratt ned (følger fingeren før den lukkes).
+    @State private var queueDrag: CGFloat = 0
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     // Double-tap the left / right side to skip 15 s (each extra tap adds 15 s, like YouTube)
@@ -197,6 +202,8 @@ struct CustomPlayerView: View {
                     .gesture(SpatialTapGesture().onEnded { value in
                         handleTap(at: value.location, width: geo.size.width)
                     })
+                    // Sveip opp = «Spillekø», sveip ned = skjul den.
+                    .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded(handleSwipe))
             }
             .ignoresSafeArea()
             .accessibilityHidden(true)
@@ -215,6 +222,24 @@ struct CustomPlayerView: View {
 
             skipButton
 
+            if queueOpen {
+                VStack(spacing: 0) {
+                    Spacer(minLength: 0)
+                    PlayQueuePanel(controller: controller, cardWidth: sizeClass == .regular ? 280 : 200,
+                                   gutter: sizeClass == .regular ? 40 : 20) { item in
+                        if item.id != controller.itemId { controller.playFromQueue(item) }
+                        closeQueue()
+                    } onClose: {
+                        closeQueue()
+                    }
+                    .offset(y: queueDrag)
+                    .simultaneousGesture(queueDismissDrag)
+                    .accessibilityAction(.escape) { closeQueue() }
+                }
+                .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                .zIndex(5)
+            }
+
             // «Undertekster» / «Innstillinger»: black card at the bottom centre
             if let page = sheetPage {
                 PlayerSheetCard(controller: controller, root: page) { sheetPage = nil }
@@ -226,8 +251,11 @@ struct CustomPlayerView: View {
         .background { keyboardShortcuts }
         // The «Undertekster» / «Innstillinger» card springs up from the bottom.
         .animation(Motion.respecting(Motion.entrance, reduceMotion: reduceMotion), value: sheetPage)
+        .animation(Motion.respecting(Motion.entrance, reduceMotion: reduceMotion), value: queueOpen)
         .preferredColorScheme(.dark)
         .persistentSystemOverlays(.hidden)
+        // Sveip opp fra kanten åpner «Spillekø» før hjem-indikatoren tar den (et nytt sveip går hjem som vanlig).
+        .defersSystemGestures(on: controller.queue.isEmpty ? [] : .bottom)
         .animation(.easeInOut(duration: 0.25), value: controlsVisible)
         .animation(.easeInOut(duration: 0.3), value: controller.isExternalPlaybackActive)
         .onAppear { scheduleHide() }
@@ -239,6 +267,10 @@ struct CustomPlayerView: View {
         }
         .onChange(of: sheetPage) { _, page in
             if page == nil { scheduleHide() } else { hideTask?.cancel() }
+            if page != nil, queueOpen { queueOpen = false }
+        }
+        .onChange(of: controller.queue.isEmpty) { _, empty in
+            if empty, queueOpen { closeQueue() }
         }
     }
 
@@ -258,9 +290,12 @@ struct CustomPlayerView: View {
             VStack(spacing: 0) {
                 topBar
                 Spacer()
-                transport
-                Spacer()
-                bottomBar
+                // «Spillekø» tar plassen nederst – da vises bare tittelen øverst.
+                if !queueOpen {
+                    transport
+                    Spacer()
+                    bottomBar
+                }
             }
             .padding(.horizontal, sizeClass == .regular ? 40 : 20)
             .padding(.top, 18)
@@ -331,6 +366,7 @@ struct CustomPlayerView: View {
     private var bottomBar: some View {
         VStack(spacing: 14) {
             HStack(spacing: 30) {
+                if !controller.queue.isEmpty { queueButton }
                 Spacer()
                 iconButton("captions.bubble", label: "Undertekster") { sheetPage = .subtitles }
                 iconButton("gearshape.fill", label: "Innstillinger") { sheetPage = .settings }
@@ -348,6 +384,25 @@ struct CustomPlayerView: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Lukk spilleren")
         }
+    }
+
+    /// Liten glasskapsel «⌃ Spillekø» nederst til venstre (det samme som å sveipe opp).
+    private var queueButton: some View {
+        Button(action: openQueue) {
+            HStack(spacing: 7) {
+                Image(systemName: "chevron.up")
+                    .font(.system(size: 13, weight: .bold))
+                Text("Spillekø")
+                    .font(.sora(15, .semibold, relativeTo: .subheadline))
+            }
+            .foregroundStyle(.white)
+            .padding(.horizontal, 15)
+            .padding(.vertical, 9)
+            .skjoldGlass(.clear, in: Capsule(), tint: Color.black.opacity(0.35), interactive: true)
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressScaleStyle())
+        .accessibilityHint("Viser episodene som kommer")
     }
 
     private var timeline: some View {
@@ -408,7 +463,7 @@ struct CustomPlayerView: View {
         // A container that is always there, so the capsule's arrival and departure are animated (spring slide from the
         // right; fade only with Reduce Motion) and the countdown digits roll.
         ZStack {
-        if let title {
+        if let title, !queueOpen {
             VStack {
                 Spacer()
                 HStack {
@@ -440,7 +495,7 @@ struct CustomPlayerView: View {
 
     // MARK: Hardware keyboard (iPad)
 
-    /// Space = spill/pause, ← / → = 10 s, ⇧← / ⇧→ = 60 s, Esc = lukk, C = undertekster.
+    /// Space = spill/pause, ← / → = 10 s, ⇧← / ⇧→ = 60 s, Esc = lukk (først spillekøen), C = undertekster, Q = spillekø.
     private var keyboardShortcuts: some View {
         ZStack {
             Button("Spill av / pause") {
@@ -452,8 +507,15 @@ struct CustomPlayerView: View {
             Button("Frem 10 sekunder") { skip(10) }.keyboardShortcut(.rightArrow, modifiers: [])
             Button("Tilbake 1 minutt") { skip(-60) }.keyboardShortcut(.leftArrow, modifiers: .shift)
             Button("Frem 1 minutt") { skip(60) }.keyboardShortcut(.rightArrow, modifiers: .shift)
-            Button("Lukk") { onClose() }.keyboardShortcut(.escape, modifiers: [])
+            Button("Lukk") {
+                if queueOpen { closeQueue() } else { onClose() }
+            }
+            .keyboardShortcut(.escape, modifiers: [])
             Button("Undertekster") { sheetPage = .subtitles }.keyboardShortcut("c", modifiers: [])
+            Button("Spillekø") {
+                if queueOpen { closeQueue() } else { openQueue() }
+            }
+            .keyboardShortcut("q", modifiers: [])
         }
         .opacity(0)
         .frame(width: 0, height: 0)
@@ -502,6 +564,11 @@ struct CustomPlayerView: View {
     // MARK: Double-tap to skip
 
     private func handleTap(at point: CGPoint, width: CGFloat) {
+        // Trykk utenfor «Spillekø» skjuler den (ingen spoling mens den er åpen).
+        if queueOpen {
+            closeQueue()
+            return
+        }
         let side = point.x < width * 0.35 ? -1 : (point.x > width * 0.65 ? 1 : 0)
         let now = Date()
         let inStreak = side != 0 && side == streakSide && now < streakUntil
@@ -544,9 +611,52 @@ struct CustomPlayerView: View {
         }
     }
 
+    // MARK: Spillekø
+
+    private func openQueue() {
+        guard !controller.queue.isEmpty else { return }
+        sheetPage = nil
+        queueDrag = 0
+        queueOpen = true
+        showControls(autoHide: false)
+    }
+
+    private func closeQueue() {
+        queueOpen = false
+        queueDrag = 0
+        scheduleHide()
+    }
+
+    /// Bare tydelig loddrette sveip teller (vannrette drag er dobbelttrykk-sonene og rullingen i køen).
+    private func handleSwipe(_ value: DragGesture.Value) {
+        let dy = value.translation.height, dx = value.translation.width
+        guard abs(dy) > abs(dx) * 1.4, abs(dy) > 50 else { return }
+        if dy < 0, !queueOpen { openQueue() } else if dy > 0, queueOpen { closeQueue() }
+    }
+
+    /// Dra «Spillekø» ned: panelet følger fingeren og lukkes etter et stykke (eller et raskt kast).
+    private var queueDismissDrag: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .onChanged { value in
+                let dy = value.translation.height
+                guard dy > 0, abs(dy) > abs(value.translation.width) else { return }
+                queueDrag = dy
+            }
+            .onEnded { value in
+                let dy = value.translation.height
+                let vertical = abs(dy) > abs(value.translation.width)
+                if vertical, dy > 70 || value.predictedEndTranslation.height > 180 {
+                    closeQueue()
+                } else {
+                    withAnimation(Motion.standard) { queueDrag = 0 }
+                }
+            }
+    }
+
     // MARK: Auto-hide
 
     private func toggleControls() {
+        if queueOpen { return }
         if controlsVisible { controlsVisible = false; hideTask?.cancel() } else { showControls(autoHide: true) }
     }
 
@@ -559,7 +669,8 @@ struct CustomPlayerView: View {
         hideTask?.cancel()
         hideTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, !controller.isPaused, sheetPage == nil, scrubTime == nil, !controller.isExternalPlaybackActive else { return }
+            guard !Task.isCancelled, !controller.isPaused, sheetPage == nil, !queueOpen, scrubTime == nil,
+                  !controller.isExternalPlaybackActive else { return }
             controlsVisible = false
         }
     }

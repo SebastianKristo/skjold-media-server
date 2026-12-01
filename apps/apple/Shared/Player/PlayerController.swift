@@ -68,6 +68,9 @@ final class PlayerController {
     var timelineSegments: [MediaSegment] { segments }
     /// The episode before this one in the same season («Forrige»; nil for movies, the first episode and offline files).
     private(set) var previousEpisode: ItemSummary?
+    /// «Spillekø»: denne episoden, resten av sesongen og neste sesong (tom for filmer). Lastes når episoden starter;
+    /// når vi går videre til en episode som står i køen, kuttes den fra den episoden med en gang (ingen blinking).
+    private(set) var queue: [ItemSummary] = []
     /// «Avspillingshastighet» (0,5–2). Kept across episodes and stream reloads via `AVPlayer.defaultRate`.
     private(set) var playbackRate: Float = 1
     /// «Se sammen»: the room this player follows (nil = playing on its own). See Party/PartyPlayerSync.swift.
@@ -247,6 +250,7 @@ final class PlayerController {
     private func begin(itemId: String, startPosition: Double?) async {
         resetPerItemState()
         self.itemId = itemId
+        trimQueue(to: itemId)
         isLoading = true
         notifyIfChanged()
 
@@ -263,7 +267,7 @@ final class PlayerController {
             self.detail = detail
             self.summary = detail.summary
             applyTitles(detail.summary)
-            loadPreviousEpisode(for: detail.summary)
+            loadEpisodeLists(for: detail.summary)
             let source = chosenSource(in: detail)
             let requestedAudio = itemId == request.itemId ? request.audioIndex : nil
             if let requestedAudio, (source?.audioTracks ?? []).contains(where: { $0.index == requestedAudio }) {
@@ -746,17 +750,47 @@ final class PlayerController {
         notifyIfChanged()
     }
 
-    /// The API only names the next episode – look the previous one up among the season's episodes.
-    private func loadPreviousEpisode(for item: ItemSummary) {
-        guard item.type == .episode, let seasonId = item.seasonId else { return }
+    /// The API only names the next episode – look the previous one up among the season's episodes. The same lists
+    /// give the «Spillekø»: this episode and the rest of the season, then the next season (like Chromecast's queue).
+    private func loadEpisodeLists(for item: ItemSummary) {
+        guard item.type == .episode, let seasonId = item.seasonId else {
+            queue = []
+            return
+        }
         let current = item.id
         Task { [weak self] in
             guard let self, let list = try? await self.model.api.children(seasonId), self.itemId == current else { return }
-            let episodes = list.filter { $0.type == .episode }.sorted { ($0.episodeNumber ?? 0) < ($1.episodeNumber ?? 0) }
-            if let index = episodes.firstIndex(where: { $0.id == current }), index > 0 {
-                self.previousEpisode = episodes[index - 1]
-            }
+            let episodes = Self.sortedEpisodes(list)
+            guard let index = episodes.firstIndex(where: { $0.id == current }) else { return }
+            if index > 0 { self.previousEpisode = episodes[index - 1] }
+            let upcoming = Array(episodes[index...])
+            self.queue = upcoming
+            // Neste sesong (etter sesongnummer; spesialepisoder i sesong 0 kommer først i lista).
+            guard let showId = item.showId, let seasons = try? await self.model.api.children(showId), self.itemId == current else { return }
+            let sorted = seasons.filter { $0.type == .season }.sorted { ($0.seasonNumber ?? 0) < ($1.seasonNumber ?? 0) }
+            guard let seasonIndex = sorted.firstIndex(where: { $0.id == seasonId }), seasonIndex + 1 < sorted.count,
+                  let next = try? await self.model.api.children(sorted[seasonIndex + 1].id), self.itemId == current else { return }
+            self.queue = upcoming + Self.sortedEpisodes(next)
         }
+    }
+
+    private nonisolated static func sortedEpisodes(_ list: [ItemSummary]) -> [ItemSummary] {
+        list.filter { $0.type == .episode }.sorted { ($0.episodeNumber ?? 0) < ($1.episodeNumber ?? 0) }
+    }
+
+    /// Keeps the queue from `id` onwards when we move to an episode in it; anything else (a film, another show) clears it.
+    private func trimQueue(to id: String) {
+        if let index = queue.firstIndex(where: { $0.id == id }) {
+            if index > 0 { queue.removeFirst(index) }
+        } else if !queue.isEmpty {
+            queue = []
+        }
+    }
+
+    /// «Spillekø»: start another episode from the queue – the same way as «Neste episode» (also in «Se sammen»).
+    func playFromQueue(_ item: ItemSummary) {
+        guard item.id != itemId else { return }
+        moveToEpisode(item.id)
     }
 
     func setPlaybackRate(_ rate: Float) {

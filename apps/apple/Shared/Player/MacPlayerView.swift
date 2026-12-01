@@ -18,6 +18,8 @@ struct MacPlayerScreen: View {
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
     @State private var settingsOpen = false
+    /// «Spillekø»: raden med episodene som kommer (PlayQueuePanel.swift), over verktøylinja.
+    @State private var queueOpen = false
     @State private var moreOpen = false
     @State private var showSearch = false
     @State private var scrubbing = false
@@ -50,7 +52,7 @@ struct MacPlayerScreen: View {
                 }
                 clickCatcher(controller)
                 skipAndNext(controller)
-                if controlsVisible || settingsOpen {
+                if controlsVisible || settingsOpen || queueOpen {
                     controls(controller)
                         .transition(.opacity)
                 }
@@ -72,6 +74,7 @@ struct MacPlayerScreen: View {
         }
         .animation(.easeInOut(duration: 0.22), value: controlsVisible)
         .animation(.spring(duration: 0.3), value: settingsOpen)
+        .animation(.spring(duration: 0.3), value: queueOpen)
         .navigationTitle(controller?.title ?? "Skjold")
         .preferredColorScheme(.dark)
         .tint(Theme.accent)
@@ -97,7 +100,13 @@ struct MacPlayerScreen: View {
             if paused == true { showControls() } else { scheduleHide() }
         }
         .onChange(of: settingsOpen) { _, open in
-            if open { hideTask?.cancel() } else { scheduleHide() }
+            if open { queueOpen = false; hideTask?.cancel() } else { scheduleHide() }
+        }
+        .onChange(of: queueOpen) { _, open in
+            if open { settingsOpen = false; hideTask?.cancel() } else { scheduleHide() }
+        }
+        .onChange(of: controller?.queue.isEmpty) { _, empty in
+            if empty != false { queueOpen = false }
         }
         .onDisappear {
             hideTask?.cancel()
@@ -113,9 +122,10 @@ struct MacPlayerScreen: View {
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { toggleFullScreen() }
             .onTapGesture {
-                if settingsOpen || moreOpen {
+                if settingsOpen || moreOpen || queueOpen {
                     settingsOpen = false
                     moreOpen = false
+                    queueOpen = false
                 } else {
                     controller.togglePlayPause()
                     poke()
@@ -133,6 +143,15 @@ struct MacPlayerScreen: View {
                 MacPlaybackSettingsPanel(controller: controller)
                     .environment(model)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            if queueOpen {
+                PlayQueuePanel(controller: controller, cardWidth: 240, gutter: 20) { item in
+                    controller.playFromQueue(item)
+                    queueOpen = false
+                } onClose: {
+                    queueOpen = false
+                }
+                .transition(.move(edge: .bottom).combined(with: .opacity))
             }
             bottomBar(controller)
         }
@@ -248,6 +267,9 @@ struct MacPlayerScreen: View {
 
     private func extras(_ controller: PlayerController) -> some View {
         HStack(spacing: 6) {
+            if !controller.queue.isEmpty {
+                barButton("rectangle.stack", label: "Spillekø", size: 14, active: queueOpen) { queueOpen.toggle() }
+            }
             barButton("ellipsis", label: "Mer", size: 15, rotated: true) { moreOpen.toggle() }
                 .popover(isPresented: $moreOpen, arrowEdge: .top) {
                     MacPlayerMoreMenu(controller: controller, pip: pip) { action in
@@ -359,7 +381,7 @@ struct MacPlayerScreen: View {
 
     // MARK: Keyboard
 
-    /// Mellomrom = spill / pause, ← / → = 10 s, ⇧← / ⇧→ = 60 s, F = fullskjerm, M = demp, ⇧N / ⇧P = neste / forrige,
+    /// Mellomrom = spill / pause, ← / → = 10 s, ⇧← / ⇧→ = 60 s, F = fullskjerm, M = demp, ⇧N / ⇧P = neste / forrige, Q = spillekø,
     /// Esc = lukk panelet, avslutt fullskjerm eller lukk spilleren.
     private func keyboardShortcuts(_ controller: PlayerController) -> some View {
         ZStack {
@@ -372,8 +394,12 @@ struct MacPlayerScreen: View {
             Button("Demp") { muted.toggle(); controller.player.isMuted = muted }.keyboardShortcut("m", modifiers: [])
             Button("Neste episode") { controller.playNextEpisode() }.keyboardShortcut("n", modifiers: .shift)
             Button("Forrige episode") { controller.playPreviousEpisode() }.keyboardShortcut("p", modifiers: .shift)
+            Button("Spillekø") {
+                if !controller.queue.isEmpty { queueOpen.toggle() }
+            }
+            .keyboardShortcut("q", modifiers: [])
             Button("Lukk") {
-                if settingsOpen { settingsOpen = false } else if isFullScreen { toggleFullScreen() } else { dismiss() }
+                if queueOpen { queueOpen = false } else if settingsOpen { settingsOpen = false } else if isFullScreen { toggleFullScreen() } else { dismiss() }
             }
             .keyboardShortcut(.escape, modifiers: [])
         }
@@ -442,7 +468,7 @@ struct MacPlayerScreen: View {
         hideTask?.cancel()
         hideTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled, let controller, !controller.isPaused, !settingsOpen, !moreOpen, !scrubbing,
+            guard !Task.isCancelled, let controller, !controller.isPaused, !settingsOpen, !queueOpen, !moreOpen, !scrubbing,
                   !controller.isExternalPlaybackActive else { return }
             controlsVisible = false
             NSCursor.setHiddenUntilMouseMoves(true)
