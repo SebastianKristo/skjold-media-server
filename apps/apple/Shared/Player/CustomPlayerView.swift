@@ -574,6 +574,8 @@ struct CustomPlayerView: View {
     private var keyboardShortcuts: some View {
         ZStack {
             Button("Spill av / pause") {
+                // Helsiden etter avspilling: videoen står på pause bak og skal ikke spille videre i det skjulte.
+                guard controller.postPlay == nil else { return }
                 controller.togglePlayPause()
                 showControls(autoHide: true)
             }
