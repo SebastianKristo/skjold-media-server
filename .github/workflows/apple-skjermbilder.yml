@@ -143,6 +143,7 @@ jobs:
           if [ "$FAMILIE" = "iphone" ]; then
             skudd 02-episode item:demo-open-movies-s1e1 10
             skudd 03-episode-rullet item:demo-open-movies-s1e1 12 play
+            skudd 04-episodeliste item:demo-open-movies-s1e1 13 episodes
             skudd 05-serie item:demo-open-movies 10
             skudd 06-serie-rullet item:demo-open-movies 12 seasons
             skudd 07-serie-lignende item:demo-open-movies 12 related

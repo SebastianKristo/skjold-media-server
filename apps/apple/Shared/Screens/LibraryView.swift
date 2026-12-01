@@ -5,6 +5,8 @@ struct LibraryView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.layout) private var layout
     let kind: LibraryKind
+    /// Åpnet fra en annen side (iPad: ‹ i toppfeltet).
+    var pushed = false
 
     @State private var items: [ItemSummary] = []
     @State private var total = 0
@@ -17,8 +19,9 @@ struct LibraryView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
 
-    init(kind: LibraryKind, initialGenre: String? = nil) {
+    init(kind: LibraryKind, initialGenre: String? = nil, pushed: Bool = false) {
         self.kind = kind
+        self.pushed = pushed
         _genre = State(initialValue: initialGenre)
     }
 
@@ -58,6 +61,19 @@ struct LibraryView: View {
     private var pageTitle: String { genre ?? kind.title }
 
     var body: some View {
+        #if os(iOS)
+        // iPad: som Plex – «Anbefalt / Bla gjennom / Kategorier» (PadLibrary.swift). iPhone har LibrariesView.
+        if PhoneMetrics.regular {
+            AnyView(PadLibraryView(kind: kind, genre: genre, pushed: pushed))
+        } else {
+            AnyView(standardBody)
+        }
+        #else
+        standardBody
+        #endif
+    }
+
+    private var standardBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
                 #if os(iOS)
