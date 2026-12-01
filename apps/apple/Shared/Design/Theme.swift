@@ -340,6 +340,8 @@ enum PadPlexColor {
     static let yellow = Color(red: 229 / 255, green: 160 / 255, blue: 13 / 255)
     /// Valgt fane i kapselen nederst: (236, 170, 32) midt i bokstavene.
     static let highlight = Color(red: 236 / 255, green: 170 / 255, blue: 32 / 255)
+    /// iPhone: det samme gule målt i eierens skjermbilder fra telefonen (219, 163, 58) – fremdriften og «Av» i tabellen.
+    static let phoneYellow = Color(red: 219 / 255, green: 163 / 255, blue: 58 / 255)
 }
 
 extension Font {
@@ -362,6 +364,13 @@ struct PhoneCanvas: View {
                 .resizable()
                 .interpolation(.medium)
                 .ignoresSafeArea()
+        } else if scheme == .dark, !PhoneMetrics.regular {
+            // iPhone (Plex, målt i eierens skjermbilde av Hjem): grått 47 øverst som går jevnt over i 8 nederst
+            LinearGradient(stops: [
+                .init(color: Color(white: 47 / 255), location: 0.07),
+                .init(color: Color(white: 8 / 255), location: 0.93),
+            ], startPoint: .top, endPoint: .bottom)
+            .ignoresSafeArea()
         } else if scheme == .dark {
             ZStack {
                 Color(red: 0x0A / 255, green: 0x0A / 255, blue: 0x0A / 255)

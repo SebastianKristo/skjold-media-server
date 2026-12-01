@@ -1,14 +1,22 @@
-name: Apple-skjermbilder (iPad)
+name: Apple-skjermbilder (iPad og iPhone)
 
 # Bygger SkjoldiOS for simulatoren, starter appen i demomodus på en iPad i liggende format og tar skjermbilder av
 # Hjem, en serie, en sesong, en film, en episode, «Se alle» og søk. Bildene lastes opp som artifact («ipad-skjermbilder»).
 # Appen åpnes med testkroken i Shared/Demo/LaunchHook.swift: -SkjoldDemo YES -SkjoldOpen <rute> -SkjoldLandscape YES.
+# Familien «iphone» (valget under, eller en push til claude/iphone-skjermbilder) tar i stedet bildene på en iPhone
+# (iPhone 17 Pro, 402 × 874 pt) i stående format: Hjem, en episode (også rullet), en serie (også rullet), en film og en
+# sesong. -SkjoldScroll <merke> ruller detaljsiden.
 
 on:
   workflow_dispatch:
     inputs:
+      familie:
+        description: 'ipad eller iphone'
+        type: choice
+        options: ['ipad', 'iphone']
+        default: 'ipad'
       enhet:
-        description: 'Simulator (del av navnet, f.eks. «iPad Pro 11-inch»). Tom = beste iPad Pro/Air.'
+        description: 'Simulator (del av navnet, f.eks. «iPad Pro 11-inch» eller «iPhone 17 Pro»). Tom = den beste av familien.'
         type: string
         default: ''
       runner:
@@ -16,7 +24,7 @@ on:
         type: string
         default: 'macos-26'
   push:
-    branches: ['claude/ipad-skjermbilder']
+    branches: ['claude/ipad-skjermbilder', 'claude/iphone-skjermbilder']
     paths: ['apps/apple/**', '.github/workflows/apple-skjermbilder.yml']
 
 concurrency:
@@ -25,8 +33,10 @@ concurrency:
 
 jobs:
   skjermbilder:
-    name: iPad-skjermbilder
+    name: ${{ (inputs.familie == 'iphone' || contains(github.ref_name, 'iphone')) && 'iPhone' || 'iPad' }}-skjermbilder
     runs-on: ${{ inputs.runner || 'macos-26' }}
+    env:
+      FAMILIE: ${{ (inputs.familie == 'iphone' || contains(github.ref_name, 'iphone')) && 'iphone' || 'ipad' }}
     timeout-minutes: 60
     defaults:
       run:
@@ -56,7 +66,7 @@ jobs:
             | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
           grep -q "BUILD SUCCEEDED" build.log
 
-      - name: Velg og start iPad-simulatoren
+      - name: Velg og start simulatoren
         env:
           ENHET: ${{ inputs.enhet }}
         run: |
@@ -65,20 +75,25 @@ jobs:
           import json, os, re, sys
           data = json.load(sys.stdin)["devices"]
           wanted = os.environ.get("ENHET", "").strip()
-          prefs = ([wanted] if wanted else []) + ["iPad Pro 11-inch", "iPad Air 11-inch", "iPad Pro 13-inch", "iPad Air 13-inch", "iPad Pro", "iPad Air", "iPad"]
+          family = os.environ.get("FAMILIE", "ipad")
+          if family == "iphone":
+              prefs = ([wanted] if wanted else []) + ["iPhone 17 Pro", "iPhone 16 Pro", "iPhone 17", "iPhone 16", "iPhone"]
+          else:
+              prefs = ([wanted] if wanted else []) + ["iPad Pro 11-inch", "iPad Air 11-inch", "iPad Pro 13-inch", "iPad Air 13-inch", "iPad Pro", "iPad Air", "iPad"]
+          prefix = "iPhone" if family == "iphone" else "iPad"
           def version(runtime):
               return [int(x) for x in re.findall(r"\d+", runtime.split("iOS")[-1])]
           ipads = []
           for runtime, devices in data.items():
               if "iOS" not in runtime: continue
               for d in devices:
-                  if d["name"].startswith("iPad"): ipads.append((version(runtime), d))
+                  if d["name"].startswith(prefix) and "Pro Max" not in d["name"]: ipads.append((version(runtime), d))
           ipads.sort(key=lambda x: x[0], reverse=True)
           for p in prefs:
               for _, d in ipads:
                   if p in d["name"]:
                       print(d["udid"]); sys.stderr.write("Valgt: " + d["name"] + "\n"); sys.exit(0)
-          sys.exit("Fant ingen iPad-simulator")
+          sys.exit("Fant ingen simulator for " + family)
           ')
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl boot "$UDID" || true
@@ -90,6 +105,7 @@ jobs:
           # dreier med ⌘← (Rotate Left).
           open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
           sleep 12
+          if [ "$FAMILIE" = "iphone" ]; then exit 0; fi
           osascript -e 'tell application "Simulator" to activate' -e 'delay 2' \
             -e 'tell application "System Events" to key code 123 using command down' || echo "Kunne ikke dreie simulatoren"
           sleep 4
@@ -107,12 +123,15 @@ jobs:
           OUT="$RUNNER_TEMP/skjermbilder"
           mkdir -p "$OUT"
           skudd() {
-            navn="$1"; rute="$2"; vent="${3:-9}"
+            navn="$1"; rute="$2"; vent="${3:-9}"; rull="${4:-}"
+            ekstra=""
+            if [ "$FAMILIE" = "ipad" ]; then ekstra="-SkjoldLandscape YES"; fi
+            if [ -n "$rull" ]; then ekstra="$ekstra -SkjoldScroll $rull"; else ekstra="$ekstra -SkjoldScroll none"; fi
             # perl alarm: ingen kommando får henge (macOS har ikke «timeout»)
             perl -e 'alarm 30; exec @ARGV' xcrun simctl terminate "$UDID" "$BID" 2>/dev/null || true
             sleep 1
             perl -e 'alarm 60; exec @ARGV' xcrun simctl launch --terminate-running-process "$UDID" "$BID" \
-              -SkjoldDemo YES -SkjoldLandscape YES -SkjoldOpen "$rute" || true
+              -SkjoldDemo YES -SkjoldOpen "$rute" $ekstra || true
             sleep "$vent"
             perl -e 'alarm 60; exec @ARGV' xcrun simctl io "$UDID" screenshot --type=png "$OUT/$navn.png" || true
             echo "$(date +%T) tok $navn ($rute)"
@@ -121,6 +140,17 @@ jobs:
           skudd 01-hjem home 15
           sleep 20
           skudd 01-hjem home 9
+          if [ "$FAMILIE" = "iphone" ]; then
+            skudd 02-episode item:demo-open-movies-s1e1 10
+            skudd 03-episode-rullet item:demo-open-movies-s1e1 12 play
+            skudd 05-serie item:demo-open-movies 10
+            skudd 06-serie-rullet item:demo-open-movies 12 seasons
+            skudd 07-serie-lignende item:demo-open-movies 12 related
+            skudd 08-film item:demo-sintel 10
+            skudd 09-sesong item:demo-open-movies-s1 10
+            ls -la "$OUT"
+            exit 0
+          fi
           skudd 02-serie item:demo-open-movies
           skudd 03-sesong item:demo-open-movies-s1
           skudd 04-film item:demo-sintel
@@ -154,6 +184,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: ipad-skjermbilder
+          name: ${{ env.FAMILIE }}-skjermbilder
           path: ${{ runner.temp }}/skjermbilder
           if-no-files-found: warn

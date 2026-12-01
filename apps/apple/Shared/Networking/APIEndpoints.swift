@@ -25,6 +25,8 @@ struct ItemQuery: Hashable, Sendable {
     var libraryId: String?
     var types: [String] = []
     var genre: String?
+    /// «Mer fra <studio>» (iPhone-detaljsiden): bare titler fra dette studioet.
+    var studio: String?
     var search: String?
     var sort: ItemSort = .title
     var ascending = true
@@ -38,6 +40,7 @@ struct ItemQuery: Hashable, Sendable {
         if let libraryId { q.append(.init(name: "libraryId", value: libraryId)) }
         if !types.isEmpty { q.append(.init(name: "type", value: types.joined(separator: ","))) }
         if let genre { q.append(.init(name: "genre", value: genre)) }
+        if let studio, !studio.isEmpty { q.append(.init(name: "studio", value: studio)) }
         if let search, !search.isEmpty { q.append(.init(name: "search", value: search)) }
         q.append(.init(name: "sort", value: sort.rawValue))
         q.append(.init(name: "order", value: ascending ? "asc" : "desc"))
@@ -67,6 +70,30 @@ private struct ExchangeBody: Encodable { var code: String; var deviceName: Strin
 
 private struct PasswordBody: Encodable { var currentPassword: String; var newPassword: String }
 private struct IdentifyBody: Encodable { var tmdbId: Int }
+
+private struct UserRatingBody: Encodable { var rating: Int? }
+private struct UserRatingResponse: Decodable { var rating: Double? }
+
+/// Trailer eller ekstramateriale (`GET /api/items/:id/extras`). Spilles som et vanlig element (`model.play(id)`).
+struct ItemExtra: Decodable, Identifiable, Hashable, Sendable {
+    var id: String
+    var title: String
+    var kind: String
+    var runtime: Double?
+    var thumbUrl: String?
+
+    var kindLabel: String {
+        switch kind {
+        case "trailer": "Trailer"
+        case "behindTheScenes": "Bak kulissene"
+        case "deletedScene": "Slettet scene"
+        case "featurette": "Featurette"
+        case "interview": "Intervju"
+        case "short": "Kortfilm"
+        default: "Ekstra"
+        }
+    }
+}
 private struct SegmentBody: Encodable { var type: String; var start: Double; var end: Double }
 private struct SegmentsBody: Encodable { var segments: [SegmentBody] }
 private struct DownloadBody: Encodable { var itemId: String; var quality: String; var audioIndex: Int? }
@@ -205,6 +232,23 @@ extension APIClient {
 
     func similar(_ id: String) async throws -> [ItemSummary] {
         try await get("/api/items/\(p(id))/similar")
+    }
+
+    /// Trailere og ekstramateriale (`GET /api/items/:id/extras`), trailerne først.
+    func extras(_ id: String) async throws -> [ItemExtra] {
+        let list: LenientList<ItemExtra> = try await get("/api/items/\(p(id))/extras")
+        return list.values
+    }
+
+    /// Brukerens egen vurdering (1–10, klientene viser 1–5 stjerner), nil når den ikke er satt.
+    func userRating(_ id: String) async throws -> Int? {
+        let response: UserRatingResponse = try await get("/api/items/\(p(id))/rating")
+        return response.rating.map { Int($0.rounded()) }
+    }
+
+    /// Setter (1–10) eller fjerner (nil) brukerens vurdering.
+    func setUserRating(_ id: String, _ rating: Int?) async throws {
+        let _: UserRatingResponse = try await send("PUT", "/api/items/\(p(id))/rating", body: UserRatingBody(rating: rating))
     }
 
     func genres(type: String) async throws -> [Genre] {

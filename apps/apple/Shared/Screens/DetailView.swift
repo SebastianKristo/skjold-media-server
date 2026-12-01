@@ -41,6 +41,19 @@ struct DetailView: View {
     @State private var tintField: TintField?
     /// iPad: tittelen vises midt i toppen når logoen er rullet bort (som Plex).
     @State private var padScrolled = false
+    /// iPhone: dybden på fanens stakk da siden ble åpnet (✕ på den første siden, ‹ lenger inn).
+    @Environment(\.navigationDepth) private var navigationDepth
+    @State private var openedAtDepth: Int?
+    /// iPhone: tittelen midt i toppen når logoen er rullet bort, og avspillingsknappen festet under den.
+    @State private var phoneScrolled = false
+    @State private var phonePinPlay = false
+    /// iPhone: «Trailere og ekstra», «Mer fra <studio>», «Mer med <skuespiller>» og brukerens egen vurdering.
+    @State private var extras: [ItemExtra] = []
+    @State private var studioName: String?
+    @State private var studioItems: [ItemSummary] = []
+    @State private var moreWith: Credit?
+    @State private var moreWithItems: [ItemSummary] = []
+    @State private var userRating: Int?
     #endif
 
     private var compact: Bool { layout.gutter <= 16 }
@@ -63,6 +76,17 @@ struct DetailView: View {
         #endif
     }
 
+    /// iPhone (compact): oppsettet og målene fra eierens skjermbilder av Plex på en iPhone 17 Pro (1.12.2026) – siden
+    /// er et kort under statuslinjen med fargen fra bildet, bildet øverst, logoen midtstilt, metalinjen, «Se» i full
+    /// bredde og fem runde knapper med tekst under (PhonePlex.swift).
+    private var phone: Bool {
+        #if os(iOS)
+        compact
+        #else
+        false
+        #endif
+    }
+
     var body: some View {
         Group {
             if let detail {
@@ -75,13 +99,17 @@ struct DetailView: View {
         }
         .background { backgroundLayer }
         .environment(\.colorScheme, .dark)
-        .navigationTitle(pad ? "" : (detail?.title ?? ""))
+        .navigationTitle(pad || phone ? "" : (detail?.title ?? ""))
         .inlineNavigationTitle()
         #if os(iOS)
-        .toolbar(pad ? .hidden : .automatic, for: .tabBar)
+        .toolbar(pad || phone ? .hidden : .automatic, for: .tabBar)
+        // iPhone: ingen navigasjonslinje – kortet har sine egne runde knapper (✕ / ‹ og Cast), og sveip fra kanten går tilbake
+        .toolbar(phone ? .hidden : .automatic, for: .navigationBar)
+        .skjoldEdgeSwipeBack(enabled: phone)
+        .onAppear { if openedAtDepth == nil { openedAtDepth = navigationDepth } }
         // iPad: bare en rund tilbakeknapp med hvit ‹ og Cast øverst, som i Plex. Systemets tilbakeknapp fulgte
         // appens gullfarge; den skjules, og sveip tilbake tas av skjoldEdgeSwipeBack (RouteDestination).
-        .navigationBarBackButtonHidden(pad)
+        .navigationBarBackButtonHidden(pad || phone)
         .toolbar {
             if pad {
                 ToolbarItem(placement: .topBarLeading) {
@@ -101,7 +129,7 @@ struct DetailView: View {
         .task(id: tintSource) {
             guard let d = detail else { return }
             #if os(iOS)
-            if pad {
+            if pad || phone {
                 await loadPadTint(d)
                 return
             }
@@ -176,6 +204,9 @@ struct DetailView: View {
         #if os(iOS)
         if pad {
             PadTintBackground(field: tintField)
+        } else if phone {
+            // Feltet over kortet (statuslinjen); fargen fra bildet ligger i kortet (phoneContent)
+            PhonePlex.statusZone.ignoresSafeArea()
         } else {
             pageBackground
         }
@@ -188,7 +219,7 @@ struct DetailView: View {
     /// oransje som plakaten), ellers bakgrunnsbildet og plakaten hvis det mangler.
     private var tintSource: String? {
         guard let d = detail else { return nil }
-        if pad, d.type == .season { return d.posterUrl ?? d.backdropUrl ?? d.thumbUrl }
+        if pad || phone, d.type == .season { return d.posterUrl ?? d.backdropUrl ?? d.thumbUrl }
         return d.backdropUrl ?? d.posterUrl ?? d.thumbUrl
     }
 
@@ -238,6 +269,8 @@ struct DetailView: View {
         #if os(iOS)
         if pad {
             AnyView(padContent(d))
+        } else if phone {
+            AnyView(phoneContent(d))
         } else {
             AnyView(standardContent(d))
         }
@@ -443,6 +476,661 @@ struct DetailView: View {
             if !similar.isEmpty { PadRow(title: "Mer som dette", items: similar) }
             infoSection(d)
                 .padding(.horizontal, gutter)
+        }
+    }
+    #endif
+
+    // MARK: iPhone (Plex-målene)
+
+    /// Mål (pt, fra toppen av kortet) målt med PIL på eierens skjermbilder av Plex på en iPhone 17 Pro (1.12.2026).
+    /// Kortet starter under statuslinjen (den sikre sonen, 62 pt) med hjørner 40. Logoen (høyst 370 × 125, midtstilt) og
+    /// tittelen under den er bunnstilt 391,5 ned; metalinjen (S2 • E8, dato, lengde, aldersgrense i boks) 6 under,
+    /// vurderingene 6 under den, «Se» (38 høy, full bredde) 23 under, de runde knappene (40 pt, 72 fra midte til midte)
+    /// 16 under og teksten under knappene 5 under dem. Så omtalen, «Regissert av …» og tabellen.
+    private enum PhoneDetailMetrics {
+        static let cardRadius: CGFloat = 40
+        static let titleBlockBottom: CGFloat = 391.5
+        static let logoWidth: CGFloat = 370
+        static let logoHeight: CGFloat = 125
+        static let logoToTitle: CGFloat = 9.5
+        static let metaTop: CGFloat = 6
+        static let metaHeight: CGFloat = 24
+        static let ratingsTop: CGFloat = 6
+        static let playTop: CGFloat = 23
+        static let playHeight: CGFloat = 38
+        static let circlesTop: CGFloat = 16
+        static let circle: CGFloat = 40
+        static let slot: CGFloat = 72
+        static let captionTop: CGFloat = 5
+        static let textTop: CGFloat = 26
+        static let tableTop: CGFloat = 31.5
+        /// Bildet øverst: hele bredden, 400 høyt, borte ved 90 %.
+        static let artHeight: CGFloat = 400
+        /// Den festede avspillingsknappen når siden er rullet (Plex: 54 under kortets topp).
+        static let pinnedPlayTop: CGFloat = 53.7
+        /// Sesongraden når siden åpnes rullet (testkroken): overskriften 80 under kortets topp.
+        static let seasonsScrollOffset: CGFloat = 80.5
+    }
+
+    #if os(iOS)
+    /// Er dette den første siden over fanen (✕), eller en side lenger inn (‹)?
+    private var phoneIsFirst: Bool { (openedAtDepth ?? navigationDepth) <= 1 }
+
+    /// iPhone: hele siden er et kort under statuslinjen. Toppen (med bildet) ruller med innholdet; fargefeltet ligger fast.
+    private func phoneContent(_ d: ItemDetail) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    AnyView(phoneHeader(d))
+                        .background(alignment: .top) {
+                            GeometryReader { geo in
+                                Color.clear.preference(key: PhoneDetailScrollKey.self, value: geo.frame(in: .named("phoneDetail")).minY)
+                            }
+                        }
+                    AnyView(phoneSections(d))
+                        .padding(.top, PhonePlex.section)
+                }
+                .padding(.bottom, 60)
+            }
+            .scrollIndicators(.hidden)
+            .coordinateSpace(name: "phoneDetail")
+            .onPreferenceChange(PhoneDetailScrollKey.self) { offset in
+                let scrolled = offset < -(PhoneDetailMetrics.titleBlockBottom - 50)
+                if scrolled != phoneScrolled {
+                    withAnimation(.easeInOut(duration: 0.2)) { phoneScrolled = scrolled }
+                }
+            }
+            .onPreferenceChange(PhonePlayButtonOffsetKey.self) { top in
+                let pin = top < PhoneDetailMetrics.pinnedPlayTop
+                if pin != phonePinPlay { phonePinPlay = pin }
+            }
+            .task(id: d.id) { await scrollForLaunchHook(proxy) }
+        }
+        .background { PadTintBackground(field: tintField) }
+        .overlay(alignment: .top) { AnyView(phoneTopBar(d)) }
+        .clipShape(UnevenRoundedRectangle(topLeadingRadius: PhoneDetailMetrics.cardRadius,
+                                          topTrailingRadius: PhoneDetailMetrics.cardRadius, style: .continuous))
+        .ignoresSafeArea(edges: .bottom)
+        .environment(\.layout, layout)
+    }
+
+    /// Testkroken (`-SkjoldScroll play|seasons|related`, LaunchHook.swift): ruller siden slik skjermbildene i CI skal vise den.
+    private func scrollForLaunchHook(_ proxy: ScrollViewProxy) async {
+        guard let target = LaunchHook.takeScrollTarget() else { return }
+        try? await Task.sleep(for: .milliseconds(1800))
+        proxy.scrollTo("phone-\(target)", anchor: .top)
+    }
+
+    /// ✕ (første side) eller ‹ og Cast i runde glassknapper; når siden er rullet: tittelen i midten og, på filmer og
+    /// episoder, avspillingsknappen festet under den.
+    private func phoneTopBar(_ d: ItemDetail) -> some View {
+        let pinsPlay = d.type == .movie || d.type == .episode
+        return ZStack(alignment: .top) {
+            if phoneScrolled {
+                PhoneScrolledBand(color: tintField?.palette.topColor ?? .black,
+                                  height: pinsPlay && phonePinPlay ? 124 : 96)
+                    .transition(.opacity)
+            }
+            HStack(spacing: 0) {
+                PhoneDetailCircleButton(symbol: phoneIsFirst ? "xmark" : "chevron.left",
+                                        label: phoneIsFirst ? "Lukk" : "Tilbake") { dismiss() }
+                Spacer(minLength: 12)
+                phoneCastButton
+            }
+            .overlay {
+                if phoneScrolled {
+                    Text(phoneScrolledTitle(d))
+                        .font(.system(size: 17.5, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(1)
+                        .padding(.horizontal, 60)
+                        .transition(.opacity)
+                }
+            }
+            .padding(.horizontal, PhonePlex.gutter)
+            .padding(.top, 16)
+            if pinsPlay && phonePinPlay {
+                phonePlayButton(d, pinned: true)
+                    .padding(.horizontal, PhonePlex.gutter)
+                    .padding(.top, PhoneDetailMetrics.pinnedPlayTop)
+            }
+        }
+    }
+
+    /// «Serie (2026)» som hos Plex; episoder og sesonger viser serien.
+    private func phoneScrolledTitle(_ d: ItemDetail) -> String {
+        if d.type == .episode || d.type == .season { return d.showTitle ?? d.title }
+        return d.year.map { "\(d.title) (\($0))" } ?? d.title
+    }
+
+    /// Cast (Chromecast) eller AirPlay i den runde glassknappen oppe til høyre.
+    private var phoneCastButton: some View {
+        Group {
+            if CastManager.shared.isSupported {
+                CastButton(tint: .white)
+            } else {
+                AirPlayButton().accessibilityLabel("AirPlay")
+            }
+        }
+        .frame(width: 26, height: 26)
+        .frame(width: 44, height: 44)
+        .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.08), interactive: true)
+    }
+
+    private func phoneHeader(_ d: ItemDetail) -> some View {
+        VStack(alignment: .center, spacing: 0) {
+            AnyView(phoneTitleBlock(d))
+                .frame(maxWidth: .infinity)
+                .frame(height: PhoneDetailMetrics.titleBlockBottom, alignment: .bottom)
+                .skjoldAppear()
+            if hasPadMeta(d) {
+                AnyView(phoneMetaLine(d))
+                    .frame(height: PhoneDetailMetrics.metaHeight)
+                    .padding(.top, PhoneDetailMetrics.metaTop)
+                    .skjoldAppear(delay: 0.04)
+            }
+            if d.type != .episode, hasPadRatings(d) {
+                AnyView(phoneRatings(d))
+                    .padding(.top, PhoneDetailMetrics.ratingsTop)
+                    .skjoldAppear(delay: 0.06)
+            }
+            AnyView(phonePlayButton(d, pinned: false))
+                .opacity((d.type == .movie || d.type == .episode) && phonePinPlay ? 0 : 1)
+                .background {
+                    GeometryReader { geo in
+                        Color.clear.preference(key: PhonePlayButtonOffsetKey.self, value: geo.frame(in: .named("phoneDetail")).minY)
+                    }
+                }
+                .background(alignment: .top) { phoneScrollMarker("play", offset: PhoneDetailMetrics.pinnedPlayTop) }
+                .padding(.top, PhoneDetailMetrics.playTop)
+                .skjoldAppear(delay: 0.08)
+            AnyView(phoneActionRow(d))
+                .padding(.top, PhoneDetailMetrics.circlesTop)
+                .skjoldAppear(delay: 0.1)
+            AnyView(phoneTextBlock(d))
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.horizontal, PhonePlex.gutter)
+        .frame(maxWidth: .infinity)
+        .background(alignment: .top) {
+            AnyView(phoneArtwork(d))
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// Et usynlig merke `offset` over en del av siden, som testkroken ruller til (toppen av merket øverst i kortet).
+    private func phoneScrollMarker(_ name: String, offset: CGFloat) -> some View {
+        Color.clear
+            .frame(width: 1, height: 1)
+            .alignmentGuide(.top) { $0[.top] + offset }
+            .id("phone-\(name)")
+            .accessibilityHidden(true)
+    }
+
+    /// Logoen (høyst 370 × 125, bunnstilt og midtstilt) og – på sesonger og episoder – tittelen med ⌄ under.
+    private func phoneTitleBlock(_ d: ItemDetail) -> some View {
+        VStack(spacing: PhoneDetailMetrics.logoToTitle) {
+            if let logo = d.logoUrl {
+                RemoteImage(url: model.api.imageURL(logo, width: ImageWidth.logo), contentMode: .fit, placeholderSymbol: nil)
+                    .frame(maxWidth: PhoneDetailMetrics.logoWidth, maxHeight: PhoneDetailMetrics.logoHeight, alignment: .bottom)
+                    .frame(width: PhoneDetailMetrics.logoWidth, height: PhoneDetailMetrics.logoHeight, alignment: .bottom)
+                    .accessibilityLabel(d.showTitle ?? d.title)
+            } else {
+                Text(d.type == .episode || d.type == .season ? (d.showTitle ?? d.title) : d.title)
+                    .font(.system(size: 34, weight: .heavy))
+                    .tracking(-0.6)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(3)
+                    .minimumScaleFactor(0.7)
+                    .shadow(color: .black.opacity(0.35), radius: 10)
+                    .frame(maxWidth: PhoneDetailMetrics.logoWidth)
+            }
+            if d.type == .season || d.type == .episode {
+                Button {
+                    Task { await openSeasonPicker(d) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Text(d.title)
+                            .font(.system(size: 18.5, weight: .semibold))
+                            .lineLimit(1)
+                        Image(systemName: "chevron.down")
+                            .font(.system(size: 13, weight: .semibold))
+                    }
+                    .foregroundStyle(.white.opacity(0.88))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityHint(d.type == .episode ? "Velg episode" : "Velg sesong")
+            }
+        }
+    }
+
+    /// Bildet øverst i kortet: hele bredden, 400 høyt, tonet ut nedover. Episoder viser seriens bilde dempet (Plex).
+    private func phoneArtwork(_ d: ItemDetail) -> some View {
+        Color.clear
+            .frame(maxWidth: .infinity)
+            .frame(height: PhoneDetailMetrics.artHeight)
+            .overlay {
+                RemoteImage(url: model.api.imageURL(d.backdropUrl ?? d.thumbUrl ?? d.posterUrl, width: ImageWidth.backdrop),
+                            placeholderSymbol: nil, fadeDuration: 0.45)
+            }
+            .clipped()
+            .opacity(d.type == .episode ? 0.42 : 1)
+            .mask {
+                LinearGradient(stops: [
+                    .init(color: .black, location: 0),
+                    .init(color: .black, location: 0.4),
+                    .init(color: .black.opacity(0.45), location: 0.62),
+                    .init(color: .clear, location: 0.9),
+                ], startPoint: .top, endPoint: .bottom)
+            }
+            .accessibilityHidden(true)
+    }
+
+    /// «S2 • E8  30. nov. 2026  42m [TV-14]» / «2026  43m  Krim, Drama [TV-14]»: 14,5 pt hvitt, 9 mellom, midtstilt,
+    /// og aldersgrensen i en mørk boks (24 høy, hjørner 5).
+    private func phoneMetaLine(_ d: ItemDetail) -> some View {
+        HStack(spacing: 9) {
+            switch d.type {
+            case .episode:
+                if let s = d.seasonNumber, let e = d.episodeNumber { Text("S\(s) • E\(e)") }
+                if let date = Format.shortDate(d.premiereDate) { Text(date).accessibilityLabel("Sendt \(date)") }
+                if let runtime = Format.compactRuntime(d.runtime) { Text(runtime) }
+            default:
+                if let year = d.year { Text(String(year)) }
+                if let runtime = Format.compactRuntime(d.runtime) { Text(runtime) }
+                if !d.genres.isEmpty { Text(d.genres.prefix(2).joined(separator: ", ")).lineLimit(1) }
+            }
+            if let age = d.officialRating, !age.isEmpty {
+                Text(age)
+                    .font(.system(size: 14.5, weight: .semibold))
+                    .padding(.horizontal, 9)
+                    .frame(height: 24)
+                    .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(Color.black.opacity(0.32)))
+                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Color.white.opacity(0.1), lineWidth: 0.5))
+            }
+        }
+        .font(.system(size: 14.5, weight: .regular))
+        .foregroundStyle(.white)
+        .lineLimit(1)
+        .minimumScaleFactor(0.85)
+    }
+
+    /// Vurderingene midtstilt (14 pt): egne ikoner – stjerne for publikum, rosett for kritikerne – ingen logoer fra andre.
+    @ViewBuilder
+    private func phoneRatings(_ d: ItemDetail) -> some View {
+        let rating = Format.rating(d.rating)
+        let critics = d.summary.criticRating.map { "\(Int($0.rounded())) %" }
+        HStack(spacing: 22) {
+            if let rating {
+                phoneRatingItem(rating, symbol: "star.fill").accessibilityLabel("Vurdering \(rating) av 10")
+            }
+            if let critics {
+                phoneRatingItem(critics, symbol: "rosette").accessibilityLabel("Kritikere \(critics)")
+            }
+        }
+    }
+
+    private func phoneRatingItem(_ value: String, symbol: String) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.accent)
+            Text(value)
+                .foregroundStyle(.white)
+                .monospacedDigit()
+        }
+        .font(.system(size: 14, weight: .regular))
+        .accessibilityElement(children: .combine)
+    }
+
+    /// «Se» i full bredde: hvit kapsel 38 høy, ▶ og teksten 18 pt halvfet svart. Påbegynt: ring og «Fortsett • 35m igjen».
+    /// Festet øverst (rullet) er den litt gjennomsiktig.
+    private func phonePlayButton(_ d: ItemDetail, pinned: Bool) -> some View {
+        let resume = resumeInfo(d)
+        return Button { play(d, fromStart: false) } label: {
+            HStack(spacing: 10) {
+                if let resume {
+                    ResumeRing(progress: resume.progress, size: 15)
+                } else {
+                    Image(systemName: "play.fill").font(.system(size: 15, weight: .semibold))
+                }
+                Text(phonePlayTitle(d, resumed: resume != nil))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+            .font(.system(size: 18, weight: .semibold))
+            .foregroundStyle(.black.opacity(pinned ? 0.8 : 1))
+            .padding(.horizontal, 16)
+            .frame(maxWidth: .infinity)
+            .frame(height: PhoneDetailMetrics.playHeight)
+            .background {
+                if pinned {
+                    Capsule().fill(.ultraThinMaterial)
+                    Capsule().fill(Color.white.opacity(0.82))
+                } else {
+                    Capsule().fill(Color.white)
+                }
+            }
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressScaleStyle())
+    }
+
+    /// «Se», «Se S2 E8» (serier: neste episode), «Fortsett • 35m igjen» / «Fortsett S2 E8 • 35m igjen».
+    private func phonePlayTitle(_ d: ItemDetail, resumed: Bool) -> String {
+        let next: ItemSummary? = d.type == .show ? (d.nextUp ?? episodes.first) : nil
+        let code = next.flatMap { item -> String? in
+            guard let s = item.seasonNumber, let e = item.episodeNumber else { return nil }
+            return "S\(s) E\(e)"
+        }
+        if resumed {
+            let remaining = padRemaining(d)
+            let title = ["Fortsett", code].compactMap { $0 }.joined(separator: " ")
+            return remaining.isEmpty ? title : title + " • " + remaining
+        }
+        return ["Se", code].compactMap { $0 }.joined(separator: " ")
+    }
+
+    /// Knappene under «Se» (Plex har alltid fem): som Plex' rekkefølge, med det som ikke får plass i «Mer».
+    private enum PhoneAction: Hashable {
+        case favorite, trailer, rate, played, download, more
+    }
+
+    private func phoneActions(_ d: ItemDetail) -> [PhoneAction] {
+        let trailer = phoneHasTrailer(d)
+        var list: [PhoneAction] = [.favorite]
+        switch d.type {
+        case .show:
+            if trailer { list.append(.trailer) }
+            list += [.rate, .played, .more]
+        case .movie:
+            list += trailer ? [.trailer, .played, .download, .more] : [.rate, .played, .download, .more]
+        default:
+            list += [.rate, .played, .download, .more]
+        }
+        return list
+    }
+
+    private func phoneHasTrailer(_ d: ItemDetail) -> Bool {
+        extras.contains { $0.kind == "trailer" } || d.trailerUrl.flatMap { URL(string: $0) } != nil
+    }
+
+    private func playTrailer(_ d: ItemDetail) {
+        if let local = extras.first(where: { $0.kind == "trailer" }) {
+            model.play(local.id)
+        } else if let trailer = d.trailerUrl, let url = URL(string: trailer) {
+            openURL(url)
+        }
+    }
+
+    /// De runde knappene: 40 pt flate sirkler (hvitt 10 %), 72 fra midte til midte, midtstilt; teksten 10 pt grå under.
+    private func phoneActionRow(_ d: ItemDetail) -> some View {
+        HStack(alignment: .top, spacing: 0) {
+            ForEach(phoneActions(d), id: \.self) { action in
+                AnyView(phoneActionSlot(action, d))
+            }
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private func phoneActionSlot(_ action: PhoneAction, _ d: ItemDetail) -> some View {
+        switch action {
+        case .favorite:
+            phoneSlotButton(d.userData.favorite ? "bookmark.fill" : "bookmark",
+                            label: d.userData.favorite ? "I favoritter" : "Legg til i favoritter") {
+                Task { await toggleFavorite(d) }
+            }
+        case .trailer:
+            phoneSlotButton("film", label: "Se trailer") { playTrailer(d) }
+        case .rate:
+            phoneSlot(label: userRating.map { "Vurdert \($0 / 2) av 5" } ?? "Vurder") {
+                Menu { phoneRatingMenu(d) } label: {
+                    phoneCircle(userRating == nil ? "star.bubble" : "star.bubble.fill")
+                }
+                .menuIndicator(.hidden)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Vurder")
+            }
+        case .played:
+            phoneSlotButton(d.userData.played ? "checkmark.circle.fill" : "checkmark.circle",
+                            label: d.userData.played ? "Merk som usett" : "Merk som sett") {
+                Task { await togglePlayed(d) }
+            }
+        case .download:
+            phoneDownloadSlot(d)
+        case .more:
+            phoneSlot(label: "Mer") {
+                Menu {
+                    moreMenuItems(d)
+                    phoneMoreExtras(d)
+                } label: {
+                    phoneCircle("ellipsis").rotationEffect(.degrees(90))
+                }
+                .menuIndicator(.hidden)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Flere valg")
+            }
+        }
+    }
+
+    /// Det som ikke fikk egen knapp på iPhone: vurdering (filmer med trailer) og «Last ned serien».
+    @ViewBuilder
+    private func phoneMoreExtras(_ d: ItemDetail) -> some View {
+        if !phoneActions(d).contains(.rate) {
+            Menu { phoneRatingMenu(d) } label: { Label("Vurder", systemImage: "star") }
+        }
+        if d.type == .show {
+            Button { downloadTarget = d.summary } label: { Label("Last ned serien", systemImage: "arrow.down.circle") }
+        }
+    }
+
+    /// 1–5 stjerner (serveren lagrer 1–10, 2 per stjerne).
+    @ViewBuilder
+    private func phoneRatingMenu(_ d: ItemDetail) -> some View {
+        ForEach([5, 4, 3, 2, 1], id: \.self) { stars in
+            Button {
+                Task { await setPhoneRating(d, stars: stars) }
+            } label: {
+                if userRating == stars * 2 {
+                    Label(String(repeating: "★", count: stars), systemImage: "checkmark")
+                } else {
+                    Text(String(repeating: "★", count: stars))
+                }
+            }
+        }
+        if userRating != nil {
+            Button(role: .destructive) { Task { await setPhoneRating(d, stars: nil) } } label: {
+                Label("Fjern vurderingen", systemImage: "star.slash")
+            }
+        }
+    }
+
+    private func setPhoneRating(_ d: ItemDetail, stars: Int?) async {
+        do {
+            try await model.api.setUserRating(d.id, stars.map { $0 * 2 })
+            withAnimation(Motion.quick) { userRating = stars.map { $0 * 2 } }
+        } catch {
+            notice = error.localizedDescription
+        }
+    }
+
+    @ViewBuilder
+    private func phoneDownloadSlot(_ d: ItemDetail) -> some View {
+        let entry = model.downloads.entry(forItem: d.id)
+        if d.type == .movie || d.type == .episode {
+            if let entry, entry.state == .downloading || entry.state == .preparing {
+                phoneSlot(label: "Laster ned") {
+                    Button { model.selectedTab = .downloads } label: {
+                        ProgressRing(value: entry.overallProgress)
+                            .frame(width: 20, height: 20)
+                            .frame(width: PhoneDetailMetrics.circle, height: PhoneDetailMetrics.circle)
+                            .background(Circle().fill(Color.white.opacity(0.10)))
+                    }
+                    .buttonStyle(PressScaleStyle())
+                }
+            } else {
+                phoneSlotButton(entry?.state == .completed ? "arrow.down.circle.fill" : "arrow.down.circle",
+                                label: entry?.state == .completed ? "Lastet ned" : "Last ned") {
+                    if entry == nil { downloadTarget = d.summary }
+                }
+            }
+        } else {
+            phoneSlotButton("arrow.down.circle", label: d.type == .show ? "Last ned serien" : "Last ned sesongen") {
+                downloadTarget = d.summary
+            }
+        }
+    }
+
+    private func phoneSlotButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        phoneSlot(label: label) {
+            Button(action: action) { phoneCircle(symbol) }
+                .buttonStyle(PressScaleStyle())
+                .accessibilityLabel(label)
+        }
+    }
+
+    /// Én plass i raden: 72 bred, sirkelen øverst og teksten (høyst to linjer) 5 under.
+    private func phoneSlot<Control: View>(label: String, @ViewBuilder control: () -> Control) -> some View {
+        VStack(spacing: PhoneDetailMetrics.captionTop) {
+            control()
+            Text(label)
+                .font(.system(size: 10, weight: .regular))
+                .lineSpacing(2)
+                .foregroundStyle(.white.opacity(0.6))
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityHidden(true)
+        }
+        .frame(width: PhoneDetailMetrics.slot)
+    }
+
+    private func phoneCircle(_ symbol: String) -> some View {
+        Image(systemName: symbol)
+            .font(.system(size: 19, weight: .regular))
+            .contentTransition(.symbolEffect(.replace))
+            .symbolEffect(.bounce, value: reduceMotion ? "" : symbol)
+            .foregroundStyle(.white)
+            .frame(width: PhoneDetailMetrics.circle, height: PhoneDetailMetrics.circle)
+            .background(Circle().fill(Color.white.opacity(0.10)))
+            .contentShape(Circle())
+    }
+
+    /// Omtalen (15 pt, tre linjer til du trykker), «Regissert av …» (12,5 pt halvfet grå) og tabellen (filmer, episoder).
+    private func phoneTextBlock(_ d: ItemDetail) -> some View {
+        let crew = padCrewLine(d)
+        let overview = d.overview ?? ""
+        let source = d.type == .movie || d.type == .episode ? d.mediaSources.first : nil
+        return VStack(alignment: .leading, spacing: 0) {
+            if !overview.isEmpty || crew != nil {
+                VStack(alignment: .leading, spacing: 10) {
+                    if !overview.isEmpty {
+                        Text(overview)
+                            .font(.system(size: 15, weight: .regular))
+                            .foregroundStyle(.white.opacity(0.9))
+                            .lineLimit(overviewExpanded ? nil : 3)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .onTapGesture {
+                                withAnimation(Motion.respecting(Motion.standard, reduceMotion: reduceMotion)) { overviewExpanded.toggle() }
+                            }
+                            .accessibilityAddTraits(.isButton)
+                    }
+                    if let crew {
+                        Text(crew)
+                            .font(.system(size: 12.5, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .lineLimit(2)
+                    }
+                }
+                .padding(.top, PhoneDetailMetrics.textTop)
+            }
+            if let source {
+                AnyView(techTable(d, source: source))
+                    .padding(.top, overview.isEmpty && crew == nil ? PhoneDetailMetrics.textTop : PhoneDetailMetrics.tableTop)
+            }
+        }
+    }
+
+    /// Seksjonene under toppen, 34 mellom hver (41,5 fra grunnlinje til neste versaltopp, som Plex): sesongene, episodene,
+    /// rolleliste og stab, trailere og ekstra, lignende, «Mer fra <studio>», «Mer med <skuespiller>» og informasjonen.
+    @ViewBuilder
+    private func phoneSections(_ d: ItemDetail) -> some View {
+        VStack(alignment: .leading, spacing: PhonePlex.section) {
+            if d.type == .show, !seasons.isEmpty {
+                PhonePlexRow(title: seasons.count == 1 ? "1 sesong" : "\(seasons.count) sesonger", items: seasons,
+                             cardSubtitle: { season in season.childCount.map { $0 == 1 ? "1 episode" : "\($0) episoder" } })
+                    .background(alignment: .top) { phoneScrollMarker("seasons", offset: PhoneDetailMetrics.seasonsScrollOffset) }
+            }
+            if d.type == .season {
+                episodesSection(d)
+            }
+            let credits = d.creditGroups
+            if !credits.cast.isEmpty || !credits.crew.isEmpty {
+                VStack(alignment: .leading, spacing: PhonePlex.headerToContent) {
+                    PhonePlexHeader(title: "Rolleliste og stab", action: { showCredits = true })
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack(alignment: .top, spacing: PhonePlex.posterSpacing) {
+                            ForEach(credits.cast + credits.crew) { credit in
+                                PhonePersonCircle(personId: credit.personId, name: credit.name, role: credit.displayRole,
+                                                  profileUrl: credit.profileUrl)
+                            }
+                        }
+                        .padding(.horizontal, PhonePlex.gutter)
+                    }
+                    .scrollClipDisabled()
+                }
+                .background(alignment: .top) { phoneScrollMarker("cast", offset: PhoneDetailMetrics.seasonsScrollOffset) }
+            }
+            if d.type == .show, model.canRequestDownloads, let tvdbId = d.externalIds?.tvdb {
+                MissingEpisodesSection(tvdbId: tvdbId,
+                                       seasonNumber: seasons.first(where: { $0.id == selectedSeasonId })?.seasonNumber)
+            }
+            if !extras.isEmpty {
+                PhoneExtrasRow(extras: extras, fallbackImage: d.backdropUrl)
+            }
+            if !similar.isEmpty {
+                PhonePlexRow(title: d.type == .show ? "Lignende serier" : "Lignende filmer", items: similar)
+                    .background(alignment: .top) { phoneScrollMarker("related", offset: PhoneDetailMetrics.seasonsScrollOffset) }
+            }
+            if let studioName, !studioItems.isEmpty {
+                PhonePlexRow(title: "Mer fra \(studioName)", items: studioItems)
+            }
+            if let moreWith, !moreWithItems.isEmpty {
+                PhonePlexRow(title: "Mer med \(moreWith.name)", route: .person(moreWith.personId), items: moreWithItems)
+            }
+            infoSection(d)
+                .padding(.horizontal, PhonePlex.gutter)
+        }
+    }
+
+    /// Det bare iPhone viser: trailere og ekstra, brukerens vurdering, «Mer fra <studio>» og «Mer med <skuespiller>».
+    private func loadPhoneExtras(_ d: ItemDetail) async {
+        let api = model.api
+        userRating = (try? await api.userRating(d.id)) ?? nil
+        guard d.type == .movie || d.type == .show else { return }
+        extras = (try? await api.extras(d.id)) ?? []
+        if let studio = d.studios.first, !studio.isEmpty {
+            var query = ItemQuery()
+            query.types = [d.type.rawValue]
+            query.studio = studio
+            query.sort = .rating
+            query.ascending = false
+            query.limit = 21
+            let items = ((try? await api.items(query))?.items ?? []).filter { $0.id != d.id }
+            studioName = studio
+            studioItems = Array(items.prefix(20))
+        }
+        // Den første av de tre øverste i rollelisten som har vært med i noe annet i biblioteket
+        for credit in d.cast.prefix(3) {
+            guard let person = try? await api.person(credit.personId) else { continue }
+            let items = PhoneFormat.dedupe(person.items.map(\.summary).filter { $0.id != d.id && ($0.type == .movie || $0.type == .show) })
+            if !items.isEmpty {
+                moreWith = credit
+                moreWithItems = items
+                break
+            }
         }
     }
     #endif
@@ -1277,7 +1965,9 @@ struct DetailView: View {
     /// iPad (Plex): 14 pt, etikettene grå i en kolonne på 303 (verdiene starter 351 fra kanten), 30 mellom radene,
     /// undertekstvalget i gull uten pil.
     private func techTable(_ d: ItemDetail, source: MediaSource) -> some View {
-        Grid(alignment: .leading, horizontalSpacing: compact ? 24 : (pad ? 0 : 60), verticalSpacing: pad ? 13.3 : 18) {
+        // iPhone (Plex): 14,5 pt, etikettene i en kolonne på 116, 30,5 fra rad til rad
+        Grid(alignment: .leading, horizontalSpacing: phone ? 0 : (compact ? 24 : (pad ? 0 : 60)),
+             verticalSpacing: phone ? 13.2 : (pad ? 13.3 : 18)) {
             if let video = source.video {
                 GridRow {
                     techLabel("Video")
@@ -1301,11 +1991,11 @@ struct DetailView: View {
                 } label: {
                     HStack(spacing: 4) {
                         Text(subtitleLabel(source))
-                        if !pad {
+                        if !pad && !phone {
                             Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
                         }
                     }
-                    .foregroundStyle(pad ? PadPlexColor.yellow : Theme.accent)
+                    .foregroundStyle(pad ? PadPlexColor.yellow : (phone ? PadPlexColor.phoneYellow : Theme.accent))
                 }
                 .menuStyle(.button)
                 .buttonStyle(.plain)
@@ -1314,14 +2004,14 @@ struct DetailView: View {
                 #endif
             }
         }
-        .font(pad ? .system(size: 14, weight: .regular) : (compact ? .body : .title3))
-        .foregroundStyle(.white.opacity(pad ? 0.85 : 0.92))
+        .font(phone ? .system(size: 14.5, weight: .regular) : (pad ? .system(size: 14, weight: .regular) : (compact ? .body : .title3)))
+        .foregroundStyle(.white.opacity(pad || phone ? 0.85 : 0.92))
     }
 
     private func techLabel(_ text: String) -> some View {
         Text(text)
-            .foregroundStyle(.white.opacity(pad ? 0.6 : 0.55))
-            .frame(minWidth: compact ? 110 : (pad ? 303 : 280), alignment: .leading)
+            .foregroundStyle(.white.opacity(pad || phone ? 0.6 : 0.55))
+            .frame(minWidth: phone ? 116 : (compact ? 110 : (pad ? 303 : 280)), alignment: .leading)
     }
 
     @ViewBuilder
@@ -1559,6 +2249,9 @@ struct DetailView: View {
             if d.type == .movie || d.type == .show {
                 similar = (try? await model.api.similar(d.id)) ?? []
             }
+            #if os(iOS)
+            if phone { await loadPhoneExtras(d) }
+            #endif
         } catch is CancellationError {
         } catch {
             #if !os(tvOS)

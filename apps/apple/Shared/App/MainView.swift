@@ -103,6 +103,10 @@ struct TabRoot<Content: View>: View {
         #endif
         .environment(\.navigate, NavigateAction { route in path.append(route) })
         .environment(\.skjoldZoomNamespace, zoomNamespace)
+        #if os(iOS)
+        // iPhone-detaljsiden: ✕ på den første siden over fanen, ‹ lenger inn (som Plex)
+        .environment(\.navigationDepth, path.count)
+        #endif
     }
 }
 
@@ -147,47 +151,62 @@ private struct PhoneMainView: View {
     }
 }
 
-/// iPhone: Plex-structure + Silo-style – Hjem / Biblioteker / For deg / Kalender in the floating glass tab bar.
-/// Search, AirPlay and the profile (downloads, settings) live in each screen's header.
+/// iPhone som Plex (eierens ønske 1.12.2026): systemets flytende fanelinje i Liquid Glass nederst (iOS 26), med de samme
+/// fanene som iPad – Hjem, Filmer, Serier, For deg og Kalender. Valgt fane står i den mørke pillen med gult ikon og
+/// gul tekst (Plex-gult, målt i eierens skjermbilde: 236, 170, 32). Søk, Cast, favoritter og profilen (Se sammen,
+/// nedlastinger, innstillinger) ligger oppe til høyre på hver side.
 private struct CompactTabs: View {
     @Environment(AppModel.self) private var model
+
+    static let tabs: [AppTab] = [.home, .movies, .shows, .discover, .calendar]
 
     var body: some View {
         @Bindable var model = model
         Group {
             if #available(iOS 18, *) {
                 TabView(selection: $model.selectedTab) {
-                    Tab(AppTab.home.title, systemImage: AppTab.home.symbol, value: AppTab.home) {
-                        TabRoot { PhoneHomeView() }
-                    }
-                    Tab(AppTab.libraries.title, systemImage: AppTab.libraries.symbol, value: AppTab.libraries) {
-                        TabRoot { LibrariesView() }
-                    }
-                    Tab(AppTab.discover.title, systemImage: AppTab.discover.symbol, value: AppTab.discover) {
-                        TabRoot { DiscoverView() }
-                    }
-                    Tab(AppTab.calendar.title, systemImage: AppTab.calendar.symbol, value: AppTab.calendar) {
-                        TabRoot { CalendarView() }
+                    ForEach(Self.tabs) { tab in
+                        Tab(tab.title, systemImage: tab.padSymbol, value: tab) {
+                            TabRoot { page(tab) }
+                        }
                     }
                 }
             } else {
                 TabView(selection: $model.selectedTab) {
-                    legacyTab(.home) { PhoneHomeView() }
-                    legacyTab(.libraries) { LibrariesView() }
-                    legacyTab(.discover) { DiscoverView() }
-                    legacyTab(.calendar) { CalendarView() }
+                    ForEach(Self.tabs) { tab in
+                        TabRoot { page(tab) }
+                            .tabItem { Label(tab.title, systemImage: tab.padSymbol) }
+                            .tag(tab)
+                    }
                 }
             }
         }
-        .onAppear {
-            if ![AppTab.home, .libraries, .discover, .calendar].contains(model.selectedTab) { model.selectedTab = .home }
+        .tint(PadPlexColor.highlight)
+        .onAppear { model.selectedTab = Self.resolve(model.selectedTab) }
+        .onChange(of: model.selectedTab) { _, tab in
+            let resolved = Self.resolve(tab)
+            if resolved != tab { model.selectedTab = resolved }
         }
     }
 
-    private func legacyTab<Content: View>(_ tab: AppTab, @ViewBuilder content: () -> Content) -> some View {
-        TabRoot { content() }
-            .tabItem { Label(tab.title, systemImage: tab.symbol) }
-            .tag(tab)
+    /// «Biblioteker» (eldre lagrede valg) er Filmer; søk, nedlastinger og innstillinger åpnes fra toppen av Hjem.
+    static func resolve(_ tab: AppTab) -> AppTab {
+        switch tab {
+        case .home, .movies, .shows, .discover, .calendar: tab
+        case .libraries: .movies
+        default: .home
+        }
+    }
+
+    @ViewBuilder
+    private func page(_ tab: AppTab) -> some View {
+        switch tab {
+        case .movies: LibraryView(kind: .movies).modifier(PhoneTabChrome())
+        case .shows: LibraryView(kind: .shows).modifier(PhoneTabChrome())
+        case .discover: DiscoverView()
+        case .calendar: CalendarView()
+        default: PhoneHomeView()
+        }
     }
 }
 

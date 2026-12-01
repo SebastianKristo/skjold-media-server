@@ -420,7 +420,9 @@ final class DemoServer: @unchecked Sendable {
             return .json((children[id] ?? []).compactMap { items[$0] }.map(summary))
         case ("GET", "similar"):
             return .json(similar(item).map(summary))
-        case ("GET", "extras"), ("GET", "segments"):
+        case ("GET", "extras"):
+            return .json(extras(for: item))
+        case ("GET", "segments"):
             return .json([Any]())
         case ("GET", "subtitles"):
             return .json([Any]())
@@ -676,11 +678,11 @@ final class DemoServer: @unchecked Sendable {
         var json = summary(item)
         json["originalTitle"] = item.title
         json["tagline"] = item.tagline.map { $0 as Any } ?? NSNull()
-        json["studios"] = ["Blender Foundation"]
+        json["studios"] = [Self.studio]
         json["status"] = item.type == "show" ? ("Ended" as Any) : (NSNull() as Any)
         json["externalIds"] = ["tmdb": NSNull(), "imdb": NSNull(), "tvdb": NSNull()]
         json["cast"] = credits(for: item)
-        json["crew"] = [Any]()
+        json["crew"] = crew(for: item)
         json["segments"] = [Any]()
         json["lockedFields"] = [String]()
         json["trailerUrl"] = NSNull()
@@ -697,6 +699,35 @@ final class DemoServer: @unchecked Sendable {
             json["nextUp"] = NSNull()
         }
         return json
+    }
+
+    static let studio = "Blender Foundation"
+
+    /// «Regissert av …» (oppdiktede navn, som rollelisten): filmene og episodene som er filmer har en regissør.
+    private func crew(for item: Item) -> [[String: Any]] {
+        guard item.type == "movie" || item.type == "episode" else { return [] }
+        let director = personOrder[(item.hue + 5) % personOrder.count]
+        guard let person = people[director] else { return [] }
+        return [["personId": person.id, "name": person.name, "role": "Regi", "profileUrl": imagePath(.person, person.id)]]
+    }
+
+    /// «Trailere og ekstra»: Sintel-traileren (klippet i «Smakebiter») og lommeversjonen av Big Buck Bunny, spilt som
+    /// vanlige elementer.
+    private func extras(for item: Item) -> [[String: Any]] {
+        guard item.type == "movie" || item.type == "show" else { return [] }
+        var list: [[String: Any]] = []
+        func add(_ id: String, title: String, kind: String) {
+            guard let clip = items[id] else { return }
+            list.append(["id": id, "title": title, "kind": kind, "runtime": clip.runtime.map { $0 as Any } ?? NSNull(),
+                         "thumbUrl": imagePath(.thumb, id)])
+        }
+        if item.id == "demo-sintel" || item.id == "demo-open-movies" {
+            add("demo-smakebiter-s1e1", title: "Sintel", kind: "trailer")
+        }
+        if item.id == "demo-big-buck-bunny" || item.id == "demo-open-movies" {
+            add("demo-smakebiter-s1e2", title: "Big Buck Bunny i lommeformat", kind: "short")
+        }
+        return list
     }
 
     private func credits(for item: Item) -> [[String: Any]] {
@@ -821,6 +852,10 @@ final class DemoServer: @unchecked Sendable {
         var list = types.flatMap { allOf($0) }
         if let genre = query["genre"], !genre.isEmpty {
             list = list.filter { $0.genres.contains { $0.caseInsensitiveCompare(genre) == .orderedSame } }
+        }
+        // «Mer fra <studio>»: alt i demoen er fra Blender Foundation (se `detail`)
+        if let studio = query["studio"], !studio.isEmpty {
+            list = list.filter { _ in studio == Self.studio }
         }
         if let search = query["search"]?.trimmingCharacters(in: .whitespaces), !search.isEmpty {
             list = list.filter { $0.title.localizedCaseInsensitiveContains(search) }

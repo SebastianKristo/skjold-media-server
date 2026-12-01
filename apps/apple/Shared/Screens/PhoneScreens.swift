@@ -10,7 +10,8 @@ enum PhoneMetrics {
     static var regular = false
     // iPad-målene er målt med PIL på eierens skjermbilder av Plex på samme iPad (2420 × 1668 px = 1210 × 834 pt,
     // 1.12.2026): marg 48, plakat 157 × 236, 16 mellom plakatene på Hjem
-    static var gutter: CGFloat { regular ? 48 : 20 }
+    // iPhone: marg 16 som Plex på iPhone (PhonePlex.swift)
+    static var gutter: CGFloat { regular ? 48 : 16 }
     static var spacing: CGFloat { regular ? 22 : 14 }
     static var posterWidth: CGFloat { regular ? 157 : 150 }
     static var continueWidth: CGFloat { regular ? 400 : 290 }
@@ -581,7 +582,9 @@ struct PhoneHeader<Leading: View>: View {
         }
         .foregroundStyle(.primary)
         .padding(.horizontal, PhoneMetrics.gutter)
-        .padding(.top, PhoneMetrics.regular ? 14 : 6)
+        .padding(.top, PhoneMetrics.regular ? 14 : 0)
+        // iPhone (Plex): logoen og ikonene står med midten 19 under den sikre sonen
+        .frame(minHeight: PhoneMetrics.regular ? nil : 38)
     }
 }
 
@@ -599,31 +602,49 @@ struct PhoneHeaderActions: View {
         }
     }
 
+    /// iPhone (Plex, målt i eierens skjermbilde): søk, Cast og favoritter som tynne ikoner (20 pt) med 44 mellom midtene,
+    /// og profilbildet (40 pt) 52 til høyre for favorittene, 16 fra kanten. Uten Chromecast står AirPlay der Cast står.
     private var phoneBody: some View {
-        HStack(alignment: .center, spacing: 10) {
+        HStack(alignment: .center, spacing: 0) {
             if model.isDemo {
-                DemoPill()
+                DemoPill().padding(.trailing, 8)
             }
+            #if os(iOS)
+            // Aktivitetsringen (administratorer): fremdrift for skanning og andre oppgaver (Shared/Activity)
+            ActivityRingButton()
+            #endif
             Button { sheet = .search } label: {
                 Image(systemName: "magnifyingglass")
-                    .font(.system(size: 21, weight: .semibold))
-                    .frame(width: 36, height: 36)
+                    .font(.system(size: 20, weight: .regular))
+                    .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Søk")
             #if os(iOS)
-            AirPlayButton()
-                .frame(width: 30, height: 30)
-                .accessibilityLabel("AirPlay")
-            if CastManager.shared.isSupported {
-                CastButton(tint: .label)
-                    .frame(width: 30, height: 30)
+            Group {
+                if CastManager.shared.isSupported {
+                    CastButton(tint: .white)
+                } else {
+                    AirPlayButton().accessibilityLabel("AirPlay")
+                }
             }
+            .frame(width: 44, height: 44)
             #endif
-            avatar
+            Button {
+                UserDefaults.standard.set(DiscoverView.Mode.favorites.rawValue, forKey: "discover.mode")
+                model.selectedTab = .discover
+            } label: {
+                Image(systemName: "bookmark.fill")
+                    .font(.system(size: 20, weight: .regular))
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Favoritter")
+            avatar.padding(.leading, 10)
         }
-        .foregroundStyle(.primary)
+        .foregroundStyle(.white)
     }
 
     /// iPad (Plex, 85.webp): søk, Cast og favoritter som tynne ikoner på 20 pt med 44 mellom sentrene, og profilbildet
@@ -842,6 +863,22 @@ struct PadTabChrome: ViewModifier {
             .modifier(PhoneSheetHost(sheet: $sheet))
     }
 }
+
+/// iPhone: fanene Filmer og Serier (LibraryView) med den samme flaten og de samme knappene oppe til høyre som Hjem
+/// (søk, Cast, favoritter og profilen), og egne ark for dem.
+struct PhoneTabChrome: ViewModifier {
+    @State private var sheet: PhoneSheet?
+
+    func body(content: Content) -> some View {
+        content
+            .scrollContentBackground(.hidden)
+            .background { PhoneCanvas() }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { PhoneHeaderActions(sheet: $sheet) }
+            }
+            .modifier(PhoneSheetHost(sheet: $sheet))
+    }
+}
 #endif
 
 // MARK: - Hjem
@@ -853,7 +890,7 @@ struct PhoneHomeView: View {
     @State private var errorMessage: String?
     @State private var sheet: PhoneSheet?
     #if os(iOS)
-    /// iPad: «Nylig lagt til i Serier» som hos Plex – de nyeste episodene samlet per sesong («S2 • E8» / «Sesong 3»).
+    /// iPad og iPhone: «Nylig lagt til i Serier» som hos Plex – de nyeste episodene samlet per sesong («S2 • E8» / «Sesong 3»).
     @State private var recentShowEntries: [RecentEntry] = []
     /// iPad: «Se alle»-arket som åpnes fra radoverskriftene «Nylig lagt til i … ›».
     @State private var seeAll: PadSeeAllKind?
@@ -862,11 +899,14 @@ struct PhoneHomeView: View {
     var body: some View {
         ScrollView {
             // iPad: 37 mellom radene og 12 ekstra øverst, som Plex på samme iPad
-            LazyVStack(alignment: .leading, spacing: PhoneMetrics.regular ? 37 : 30) {
+            // iPhone (Plex): 27 fra toppraden til «Fortsett å se», 34 mellom radene
+            LazyVStack(alignment: .leading, spacing: PhoneMetrics.regular ? 37 : PhonePlex.section) {
                 if !PhoneMetrics.regular {
                     PhoneHeader(sheet: $sheet) {
-                        BrandWordmark(height: 18)
+                        // Plex-logoen er 65 × 30 pt med venstrekant 16 og midten 19 under den sikre sonen
+                        BrandWordmark(height: 22)
                     }
+                    .padding(.bottom, 27 - PhonePlex.section)
                 }
                 if let home {
                     sections(home)
@@ -955,31 +995,30 @@ struct PhoneHomeView: View {
         }
     }
 
+    /// iPhone (Plex): «Fortsett å se», «Nylig lagt til i Serier ›» og «Nylig lagt til i Filmer ›» med servernavnet under,
+    /// så de andre radene – alle med de samme plakatkortene (118 × 177, 8 mellom).
     @ViewBuilder
     private func phoneSections(_ home: HomeResponse) -> some View {
         let resume = PhoneFormat.dedupe(home.continueWatching + home.nextUp)
+        let server = model.serverInfo?.name
         if !resume.isEmpty {
-            PhoneRow("Fortsett å se", symbol: "play.circle.fill") {
-                StaggeredForEach(resume) { SiloContinueCard(item: $0) }
-            }
+            PhonePlexRow(title: "Fortsett å se", items: resume)
         }
-        if !home.recentShows.isEmpty {
-            PhoneRow("Nylig lagt til – serier", route: .library(.shows, genre: nil)) {
-                StaggeredForEach(home.recentShows) { SiloPosterCard(item: $0) }
-            }
+        #if os(iOS)
+        if !recentShowEntries.isEmpty {
+            let lines = Dictionary(recentShowEntries.map { ($0.item.id, $0.line1) }, uniquingKeysWith: { first, _ in first })
+            PhonePlexRow(title: "Nylig lagt til i Serier", subtitle: server, route: .library(.shows, genre: nil),
+                         items: recentShowEntries.prefix(24).map(\.item), cardSubtitle: { lines[$0.id] ?? nil })
+        } else if !home.recentShows.isEmpty {
+            PhonePlexRow(title: "Nylig lagt til i Serier", subtitle: server, route: .library(.shows, genre: nil), items: home.recentShows)
         }
         if !home.recentMovies.isEmpty {
-            PhoneRow("Nylig lagt til – filmer", route: .library(.movies, genre: nil)) {
-                StaggeredForEach(home.recentMovies) { SiloPosterCard(item: $0) }
-            }
+            PhonePlexRow(title: "Nylig lagt til i Filmer", subtitle: server, route: .library(.movies, genre: nil), items: home.recentMovies)
         }
         ForEach(home.rows, id: \.title) { row in
-            if !row.items.isEmpty {
-                PhoneRow(row.title) {
-                    StaggeredForEach(row.items) { SiloPosterCard(item: $0) }
-                }
-            }
+            if !row.items.isEmpty { PhonePlexRow(title: row.title, items: row.items) }
         }
+        #endif
         if resume.isEmpty && home.recentShows.isEmpty && home.recentMovies.isEmpty && home.rows.isEmpty {
             ContentUnavailableView("Ingenting her ennå", systemImage: "film.stack",
                                    description: Text("Legg til et bibliotek på serveren, så dukker filmer og serier opp her."))
@@ -992,9 +1031,8 @@ struct PhoneHomeView: View {
             home = try await model.api.home()
             errorMessage = nil
             #if os(iOS)
-            if PhoneMetrics.regular {
-                recentShowEntries = (try? await RecentlyAdded.shows(model.api, episodes: 150)) ?? []
-            }
+            // iPad og iPhone: seriene som hos Plex – de nyeste episodene samlet per sesong
+            recentShowEntries = (try? await RecentlyAdded.shows(model.api, episodes: 150)) ?? []
             #endif
         } catch is CancellationError {
         } catch {
@@ -1062,6 +1100,9 @@ struct LibrariesView: View {
                 Label("Filmer", systemImage: "film").tag(LibraryKind.movies.rawValue)
                 Label("Serier", systemImage: "tv").tag(LibraryKind.shows.rawValue)
             }
+            #if os(iOS)
+            LibraryScanMenuItems(kind: kind)
+            #endif
         } label: {
             Image(systemName: kind == .movies ? "film" : "tv")
                 .font(.system(size: 20, weight: .semibold))
