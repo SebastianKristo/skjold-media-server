@@ -14,8 +14,8 @@ import UIKit
 //   [kort] [kort] [kort] …   (Fortsett å se og neste episoder i andre serier, fra Hjem)
 //
 // Målene er tatt fra Plex på iPad (1210 × 834 pt): overskriftene 21 pt fet 16 fra kanten, kortene 157 × 88 med
-// hjørner 5, «Neste» 190 fra kanten, tittelen til høyre 369 fra kanten, «På dekk» 264 ned. iPhone får en loddrett
-// utgave. Nedtellingen («Neste • 4») spiller neste episode når den når null; etter tre episoder på rad av seg selv
+// hjørner 5, «Neste» 190 fra kanten, tittelen til høyre 369 fra kanten, «På dekk» 264 ned. iPhone liggende får de samme
+// kolonnene litt høyere opp, og siden ruller; iPhone stående får en loddrett utgave. Nedtellingen («Neste • 4») spiller neste episode når den når null; etter tre episoder på rad av seg selv
 // (AutoNextChain) står det bare «Neste», og brukeren må trykke. Filmer har ingen «Neste»: siden viser «Nettopp avspilt»
 // og «På dekk». ✕ lukker spilleren, sveip ned lukker bare siden (videoen står på pause der den var).
 // Små, egne View-typer og AnyView mellom de store delene: hold de generiske typene grunne (se CLAUDE.md om demangleren).
@@ -85,12 +85,15 @@ struct PostPlayView: View {
 
     var body: some View {
         GeometryReader { geo in
-            let wide = geo.size.width >= 700 && geo.size.height >= 560
+            // iPad, og iPhone liggende: kolonnene side om side. Lav skjerm (iPhone liggende): litt høyere opp, og siden ruller.
+            let wide = geo.size.width >= 700
+            let short = geo.size.height < 560
             ZStack(alignment: .topLeading) {
                 PostPlayBackground(palette: palette)
                     .ignoresSafeArea()
-                layout(wide: wide)
-                PostPlayCloseButton(wide: wide, action: onClosePlayer)
+                layout(wide: wide, short: short)
+                PostPlayCloseButton(top: wide ? (short ? 10 : 40) : 6, trailing: wide ? 18 : 8, ignoresTop: wide && !short,
+                                    action: onClosePlayer)
             }
         }
         // Hele flaten tar imot trykk og sveip, så ingenting går gjennom til spilleren bak.
@@ -105,8 +108,16 @@ struct PostPlayView: View {
         .preferredColorScheme(.dark)
     }
 
-    private func layout(wide: Bool) -> AnyView {
+    private func layout(wide: Bool, short: Bool) -> AnyView {
         let actions = PostPlayActions(onReplay: onReplay, onPlayNext: onPlayNext, onPlay: onPlay)
+        if wide, short {
+            return AnyView(
+                ScrollView(.vertical, showsIndicators: false) {
+                    PostPlayWideLayout(content: content, actions: actions, top: 22, fills: false)
+                        .padding(.bottom, 24)
+                }
+            )
+        }
         if wide {
             return AnyView(PostPlayWideLayout(content: content, actions: actions))
         }
@@ -181,6 +192,10 @@ private struct PostPlayBackground: View {
 private struct PostPlayWideLayout: View {
     let content: PostPlayContent
     let actions: PostPlayActions
+    /// Fra toppen av skjermen til midten av overskriftene minus halve høyden (Plex på iPad: 52).
+    var top: CGFloat = 52
+    /// Fyller skjermen og går opp under statuslinjen (iPad). Av når siden ruller (iPhone liggende).
+    var fills = true
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -201,10 +216,10 @@ private struct PostPlayWideLayout: View {
             .frame(minHeight: 200, alignment: .top)
             PostPlayOnDeck(items: content.onDeck, cardWidth: 157, gutter: 16, onPlay: actions.onPlay)
         }
-        .padding(.top, 52)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .padding(.top, top)
+        .frame(maxWidth: .infinity, maxHeight: fills ? .infinity : nil, alignment: .topLeading)
         .padding(.leading, 16)
-        .ignoresSafeArea(edges: .top)
+        .ignoresSafeArea(edges: fills ? .top : [])
     }
 }
 
@@ -431,7 +446,9 @@ private struct PostPlayOnDeckCard: View {
 
 /// Tynn hvit ✕ øverst til høyre (Plex: 22 pt, midten 40 fra høyre kant og 62 ned på iPad). Lukker spilleren.
 private struct PostPlayCloseButton: View {
-    let wide: Bool
+    let top: CGFloat
+    let trailing: CGFloat
+    let ignoresTop: Bool
     let action: () -> Void
 
     var body: some View {
@@ -447,9 +464,9 @@ private struct PostPlayCloseButton: View {
             .buttonStyle(PressScaleStyle())
             .accessibilityLabel("Lukk spilleren")
         }
-        .padding(.top, wide ? 40 : 6)
-        .padding(.trailing, wide ? 18 : 8)
-        .ignoresSafeArea(edges: wide ? .top : [])
+        .padding(.top, top)
+        .padding(.trailing, trailing)
+        .ignoresSafeArea(edges: ignoresTop ? .top : [])
     }
 }
 
