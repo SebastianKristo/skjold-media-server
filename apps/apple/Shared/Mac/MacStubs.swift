@@ -3,10 +3,6 @@ import SwiftUI
 
 // Midlertidige sider (fylles ut i neste trinn).
 
-struct MacDetailPage: View {
-    let itemId: String
-    var body: some View { WebEmptyState(systemImage: "hammer", title: "MacDetailPage") }
-}
 
 struct MacPersonPage: View {
     let personId: String
@@ -68,9 +64,5 @@ struct MacCollectionsGrid: View {
     var body: some View { WebEmptyState(systemImage: "hammer", title: "MacCollectionsGrid") }
 }
 
-struct MacCollectionPicker: View {
-    let item: ItemSummary
-    var body: some View { WebEmptyState(systemImage: "hammer", title: "MacCollectionPicker") }
-}
 
 #endif

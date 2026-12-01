@@ -417,12 +417,4 @@ extension APIClient {
         return list.values
     }
 }
-
-extension MacPersonExtras {
-    init() {
-        jobs = nil
-        alsoKnownAs = nil
-        links = nil
-    }
-}
 #endif

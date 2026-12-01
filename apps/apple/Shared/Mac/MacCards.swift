@@ -10,6 +10,7 @@ import AppKit
 enum MacPlayback {
     /// «Spill av» for et kort: filmer og episoder fortsetter der du slapp; serier og sesonger starter neste episode.
     static func play(_ item: ItemSummary, model: AppModel, fromStart: Bool = false) {
+        MacThemeMusic.shared.release(fade: false)
         switch item.type {
         case .movie, .episode, .unknown:
             model.play(item.id, startPosition: fromStart ? 0 : nil)
