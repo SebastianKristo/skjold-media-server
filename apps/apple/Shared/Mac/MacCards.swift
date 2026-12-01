@@ -610,10 +610,13 @@ struct MacPageHeader<Tools: View>: View {
     var selected: String? = nil
     var onTab: ((String) -> Void)? = nil
     var showsSlider = false
+    /// ⋮ ved siden av tittelen (bibliotekmenyen for administratorer).
+    var menu: AnyView? = nil
     @ViewBuilder var tools: Tools
 
     var body: some View {
         HStack(spacing: 16) {
+            HStack(spacing: 8) {
             VStack(alignment: .leading, spacing: 0) {
                 if let onTitle {
                     Button(action: onTitle) { Text(title) }
@@ -630,6 +633,8 @@ struct MacPageHeader<Tools: View>: View {
                 }
             }
             .lineLimit(1)
+            if let menu { menu }
+            }
             .frame(maxWidth: .infinity, alignment: .leading)
 
             if !tabs.isEmpty {
@@ -733,5 +738,51 @@ struct MacCapsuleTabs<Value: Hashable>: View {
 struct MacPosterSize: DynamicProperty {
     @AppStorage("skjold.posterSize") private var stored: Double = WebUI.posterDefault
     var width: CGFloat { CGFloat(min(WebUI.posterMax, max(WebUI.posterMin, stored))) }
+}
+#endif
+
+#if os(macOS)
+/// ⋮ ved biblioteknavnet (administratorer): skann, oppdater metadata, rediger biblioteket (LibraryMenu.tsx).
+struct MacLibraryMenu: View {
+    @Environment(AppModel.self) private var model
+    @Environment(MacRouter.self) private var router
+    @Environment(\.openURL) private var openURL
+    let library: MacLibraryRef
+
+    var body: some View {
+        if model.isAdmin, let id = library.id {
+            Menu {
+                Button { scan(id, full: false) } label: { Label("Skann bibliotek", systemImage: "arrow.clockwise") }
+                Button { scan(id, full: true) } label: { Label("Oppdater metadata", systemImage: "arrow.down.circle") }
+                Divider()
+                Button {
+                    if let url = model.api.url("/settings/server/biblioteker") { openURL(url) }
+                } label: { Label("Rediger bibliotek", systemImage: "pencil") }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .rotationEffect(.degrees(90))
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(Color.white.opacity(0.8))
+                    .frame(width: 32, height: 32)
+                    .contentShape(Circle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Valg for \(library.name)")
+        }
+    }
+
+    private func scan(_ id: String, full: Bool) {
+        Task {
+            do {
+                try await model.api.macScanLibrary(id, full: full)
+                router.show(full ? "Oppdaterer metadata i \(library.name) …" : "Skanner \(library.name) …", tone: .success)
+            } catch {
+                router.show(error.localizedDescription, tone: .error)
+            }
+        }
+    }
 }
 #endif

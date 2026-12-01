@@ -52,6 +52,7 @@ struct MacLibraryPage: View {
             .lineLimit(1)
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Bibliotek, \(library.name)")
+            MacLibraryMenu(library: library)
             Spacer(minLength: 12)
             Button {
                 Task { await shuffle() }

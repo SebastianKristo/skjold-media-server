@@ -412,6 +412,10 @@ extension APIClient {
         return settings.tmdbApiKey?.trimmingCharacters(in: .whitespaces).isEmpty ?? true
     }
 
+    func macScanLibrary(_ id: String, full: Bool) async throws {
+        try await perform("POST", "/api/libraries/\(mp(id))/scan", query: [URLQueryItem(name: "full", value: full ? "true" : "false")])
+    }
+
     func macLiveChannels() async throws -> [MacLiveChannel] {
         let list: LenientList<MacLiveChannel> = try await get("/api/livetv/channels")
         return list.values

@@ -175,7 +175,8 @@ private struct MacDetailView: View {
 
     private var header: some View {
         MacPageHeader(title: library.name, subtitle: model.serverInfo?.name ?? "Skjold",
-                      onTitle: { router.go(.library(library, tab: .recommended, filters: .none)) }) {
+                      onTitle: { router.go(.library(library, tab: .recommended, filters: .none)) },
+                      menu: AnyView(MacLibraryMenu(library: library))) {
             if isEpisode || isSeason { MacSiblingStepper(detail: detail) }
             WebIconButton(systemImage: "photo", label: showBackdrop ? "Vis fargetone i bakgrunnen" : "Vis bakgrunnsbilde",
                           size: 36, iconSize: 16, isOn: showBackdrop) { showBackdrop.toggle() }
