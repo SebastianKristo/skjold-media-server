@@ -171,6 +171,7 @@ final class AppModel {
         if UserDefaults.standard.bool(forKey: "SkjoldDemo") {
             LaunchHook.applyOrientation()
             startDemo()
+            LaunchHook.openPostPlayIfAsked(model: self)
             return
         }
         guard let serverURL else {

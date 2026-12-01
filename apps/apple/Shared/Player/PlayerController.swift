@@ -42,6 +42,9 @@ final class PlayerController {
     /// Tre episoder har startet av seg selv på rad: kortet viser bare «Spill av neste», og videoen stopper på slutten
     /// (se AutoNextChain).
     private(set) var nextWaitsForUser = false
+    /// iPhone/iPad (som Plex): helsiden «Etter avspilling» (PostPlayView.swift) er åpen – «Nettopp avspilt», «Neste»
+    /// med nedtelling og «På dekk». nil når den er lukket.
+    private(set) var postPlay: PostPlayContent?
     /// Big title in the custom player (episode title / movie title) and the line under it
     /// ("S3 • E1 • Serie • 39 minutter").
     private(set) var headline = ""
@@ -86,6 +89,14 @@ final class PlayerController {
     @ObservationIgnored var onStateChange: (() -> Void)?
     /// The player should close (finished and nothing to autoplay).
     @ObservationIgnored var onRequestDismiss: (() -> Void)?
+    /// Helsiden etter avspilling åpnes / lukkes (iPhone/iPad viser statuslinjen mens den er åpen).
+    @ObservationIgnored var onPostPlayChange: ((Bool) -> Void)?
+    /// iPhone/iPad slår på helsiden etter avspilling (eierens ønske 1.12.2026, som Plex): kortet «Neste episode» kommer
+    /// uten nedtelling når rulleteksten starter, og de siste ~10 sekundene tar helsiden over med nedtellingen.
+    /// Mac og Apple TV lar den være av og beholder kortet med nedtelling.
+    @ObservationIgnored var usesPostPlay = false
+    /// Bilde-i-bilde: helsiden synes ikke, så kortet og nedtellingen virker som før så lenge det varer.
+    @ObservationIgnored var postPlaySuspended = false
 
     // MARK: Internals
 
@@ -144,6 +155,15 @@ final class PlayerController {
     /// Når kortet «Neste episode» kom (Apple TV ignorerer «Spill av» det første sekundet).
     @ObservationIgnored private var nextOfferedAt: Date?
     @ObservationIgnored private var nextCandidate: ItemSummary?
+    /// Omtalen av neste episode (hentes sammen med forhåndslastingen; helsiden viser den).
+    @ObservationIgnored private var nextOverview: String?
+    /// Nedtellingen på helsiden etter avspilling.
+    @ObservationIgnored private var postPlayTask: Task<Void, Never>?
+    /// Helsiden ble sveipet bort: den kommer ikke igjen før filen er ferdig (eller brukeren spoler tilbake).
+    @ObservationIgnored private var postPlayClosed = false
+    /// «På dekk» (Fortsett å se + neste episoder fra Hjem); nil til den er hentet.
+    @ObservationIgnored private var onDeckItems: [ItemSummary]?
+    @ObservationIgnored private var onDeckTask: Task<Void, Never>?
     @ObservationIgnored private var stopped = false
     @ObservationIgnored private var lastSignature = ""
     @ObservationIgnored private var started = false
@@ -226,6 +246,8 @@ final class PlayerController {
         loadTask?.cancel()
         subtitleTask?.cancel()
         displayTask?.cancel()
+        postPlayTask?.cancel()
+        onDeckTask?.cancel()
         stopRemoteSession()
         removeItemObservers()
         if let timeObserver { player.removeTimeObserver(timeObserver) }
@@ -255,6 +277,12 @@ final class PlayerController {
         nextDismissed = false
         nextWaitsForUser = false
         nextOfferedAt = nil
+        closePostPlayState()
+        postPlayClosed = false
+        nextOverview = nil
+        onDeckTask?.cancel()
+        onDeckTask = nil
+        onDeckItems = nil
         autoSkipped = []
         hasReportedStart = false
         nextCandidate = nil
@@ -635,6 +663,11 @@ final class PlayerController {
             flash("Venter på at verten går videre …")
             return
         }
+        // iPhone/iPad: helsiden etter avspilling (også for filmer og siste episode) – den teller ned eller venter.
+        if postPlayActive {
+            if postPlay == nil { openPostPlay() }
+            return
+        }
         // Etter tre episoder på rad av seg selv (AutoNextChain.limit) stopper vi her og venter på «Spill av neste».
         if nextCandidate != nil, model.preferences.autoPlayNext, !autoplayCancelled, !nextWaitsForUser, !model.autoNext.reachedLimit {
             autoAdvance()
@@ -664,6 +697,10 @@ final class PlayerController {
         }
         updateSkipSegment(time)
         updateNextEpisode(time, elapsed: isPaused ? 0 : min(delta, 1))
+        if postPlayActive, onDeckItems == nil, onDeckTask == nil, duration > 0, time >= duration - 90 {
+            // «På dekk» hentes litt før slutten, så helsiden er klar når den kommer.
+            loadOnDeck()
+        }
 
         if !isPaused, now.timeIntervalSince(lastReport) >= 10 {
             report(event: "progress", paused: false)
@@ -705,7 +742,12 @@ final class PlayerController {
             // Hent neste episode litt før rulleteksten, så den kan bestilles med en gang den skal starte.
             nextPrefetched = true
             let api = model.api
-            Task { _ = try? await api.item(next.id) }
+            let current = itemId
+            Task { [weak self] in
+                let detail = try? await api.item(next.id)
+                guard let self, self.itemId == current else { return }
+                self.nextOverview = detail?.summary.overview
+            }
         }
         guard time >= creditsStart else {
             clearNextOffer()
@@ -715,6 +757,18 @@ final class PlayerController {
         }
         guard !nextDismissed else {
             clearNextOffer()
+            return
+        }
+        if postPlayActive {
+            // iPhone/iPad: kortet kommer når rulleteksten starter, uten nedtelling («Spill av» / «Lukk»). De siste
+            // ~10 sekundene tar helsiden over (og teller ned).
+            guard postPlay == nil else { return }
+            if nextEpisode == nil {
+                nextEpisode = next
+                nextOfferedAt = Date()
+            }
+            if time < duration - Self.postPlayLead - 1 { postPlayClosed = false }
+            if time >= duration - Self.postPlayLead, !postPlayClosed { openPostPlay() }
             return
         }
         if nextEpisode == nil {
@@ -750,6 +804,7 @@ final class PlayerController {
 
     /// Knappen på kortet: «Spill av om 10», «Spill av neste» (etter tre på rad) eller «Spill av nå».
     var nextEpisodeTitle: String {
+        if postPlayActive { return "Spill av" }
         if let nextCountdown { return "Spill av om \(nextCountdown)" }
         return nextWaitsForUser ? "Spill av neste" : "Spill av nå"
     }
@@ -939,7 +994,8 @@ final class PlayerController {
     /// «Lukk» på kortet: stopper nedtellingen og skjuler kortet til episoden er ferdig.
     func dismissNextOffer() {
         noteUserActivity()
-        autoplayCancelled = true
+        // iPhone/iPad: «Lukk» skjuler bare kortet – helsiden kommer når filen er ferdig og teller ned som vanlig.
+        if !postPlayActive { autoplayCancelled = true }
         nextDismissed = true
         clearNextOffer()
         notifyIfChanged()
@@ -985,10 +1041,136 @@ final class PlayerController {
         stopRemoteSession()
         loadTask?.cancel()
         clearNextOffer()
+        closePostPlayState()
         if hosting { partySync?.hostMoved(to: id) }
         loadTask = Task { [weak self] in
             await self?.begin(itemId: id, startPosition: hosting ? 0 : nil)
         }
+    }
+
+    // MARK: Etter avspilling (iPhone/iPad)
+
+    /// Så mange sekunder før slutt åpnes helsiden etter avspilling.
+    static let postPlayLead: Double = 10
+
+    /// Helsiden er slått på og kan vises nå (ikke i bilde-i-bilde og ikke i «Se sammen», der rommet bestemmer).
+    private var postPlayActive: Bool { usesPostPlay && !postPlaySuspended && partySync == nil }
+
+    /// Åpner helsiden: videoen settes på pause bak, og «Neste» teller ned hvis autoavspilling gjelder (ikke etter tre
+    /// episoder på rad av seg selv, se AutoNextChain – da må brukeren trykke).
+    private func openPostPlay() {
+        guard let current = summary else {
+            onRequestDismiss?()
+            return
+        }
+        let next = nextCandidate
+        let auto = next != nil && model.preferences.autoPlayNext && !autoplayCancelled && !model.autoNext.reachedLimit
+        // Ikke `pause()`: den teller som at brukeren gjorde noe og ville nullstilt telleren for «tre på rad».
+        if player.timeControlStatus != .paused { player.pause() }
+        clearNextOffer()
+        postPlay = PostPlayContent(justPlayed: current, next: next, nextOverview: nextOverview ?? next?.overview,
+                                   countdown: auto ? AutoNextChain.countdown : nil,
+                                   onDeck: onDeckItems.map(onDeckFiltered) ?? [])
+        onPostPlayChange?(true)
+        if onDeckItems == nil { loadOnDeck() }
+        if auto { startPostPlayCountdown() }
+        notifyIfChanged()
+    }
+
+    private func startPostPlayCountdown() {
+        postPlayTask?.cancel()
+        postPlayTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled, var content = self.postPlay, let left = content.countdown else { return }
+                if left <= 1 {
+                    self.closePostPlayState()
+                    self.autoAdvance()
+                    return
+                }
+                content.countdown = left - 1
+                self.postPlay = content
+            }
+        }
+    }
+
+    private func closePostPlayState() {
+        postPlayTask?.cancel()
+        postPlayTask = nil
+        if postPlay != nil {
+            postPlay = nil
+            onPostPlayChange?(false)
+        }
+    }
+
+    /// Henter «På dekk» fra Hjem: «Fortsett å se» og neste episoder i andre serier.
+    private func loadOnDeck() {
+        guard onDeckTask == nil else { return }
+        let api = model.api
+        let current = itemId
+        onDeckTask = Task { [weak self] in
+            let home = try? await api.home()
+            guard let self, !Task.isCancelled, self.itemId == current else { return }
+            let items = home.map { $0.continueWatching + $0.nextUp } ?? []
+            self.onDeckItems = items
+            if var content = self.postPlay {
+                content.onDeck = self.onDeckFiltered(items)
+                self.postPlay = content
+            }
+        }
+    }
+
+    /// Uten det som nettopp ble spilt, neste episode og resten av samme serie (de står allerede på siden).
+    private func onDeckFiltered(_ items: [ItemSummary]) -> [ItemSummary] {
+        let skip = Set([itemId, nextCandidate?.id].compactMap { $0 })
+        let show = summary?.showId
+        var seen = Set<String>()
+        var out: [ItemSummary] = []
+        for item in items where !skip.contains(item.id) && seen.insert(item.id).inserted {
+            if let show, item.showId == show { continue }
+            out.append(item)
+            if out.count == 12 { break }
+        }
+        return out
+    }
+
+    /// «Neste» på helsiden: spiller neste episode med en gang.
+    func playNextFromPostPlay() {
+        closePostPlayState()
+        playNextEpisode()
+    }
+
+    /// «Nettopp avspilt»: samme tittel fra start.
+    func replayFromPostPlay() {
+        closePostPlayState()
+        noteUserActivity()
+        autoplayCancelled = false
+        nextDismissed = false
+        postPlayClosed = false
+        seek(to: 0)
+        player.play()
+        notifyIfChanged()
+    }
+
+    /// «På dekk»: spiller en annen tittel (fra der brukeren slapp).
+    func playFromPostPlay(_ item: ItemSummary) {
+        if item.id == itemId {
+            replayFromPostPlay()
+            return
+        }
+        closePostPlayState()
+        noteUserActivity()
+        moveToEpisode(item.id)
+    }
+
+    /// Sveip ned: siden lukkes, og videoen står på pause der den var. Ingen nedtelling senere i denne episoden.
+    func closePostPlay() {
+        guard postPlay != nil else { return }
+        noteUserActivity()
+        autoplayCancelled = true
+        postPlayClosed = true
+        closePostPlayState()
+        notifyIfChanged()
     }
 
     /// «Se sammen»: the room shows another title – open it at the room's position.

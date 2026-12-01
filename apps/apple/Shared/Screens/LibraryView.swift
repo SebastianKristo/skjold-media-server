@@ -162,6 +162,7 @@ struct LibraryView: View {
                 sortMenu
                 #elseif os(iOS)
                 sortChip
+                LibraryAdminChip(kind: kind)
                 #endif
                 FilterChip(title: "Usett", systemImage: "eye.slash", isOn: unplayedOnly) { unplayedOnly.toggle() }
                 FilterChip(title: "Favoritter", systemImage: "heart", isOn: favoritesOnly) { favoritesOnly.toggle() }

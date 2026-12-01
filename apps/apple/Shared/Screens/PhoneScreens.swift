@@ -613,6 +613,8 @@ struct PhoneHeaderActions: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Søk")
             #if os(iOS)
+            // Aktivitetsringen (administratorer): fremdrift for skanning og andre oppgaver (Shared/Activity)
+            ActivityRingButton()
             AirPlayButton()
                 .frame(width: 30, height: 30)
                 .accessibilityLabel("AirPlay")
@@ -1062,6 +1064,9 @@ struct LibrariesView: View {
                 Label("Filmer", systemImage: "film").tag(LibraryKind.movies.rawValue)
                 Label("Serier", systemImage: "tv").tag(LibraryKind.shows.rawValue)
             }
+            #if os(iOS)
+            LibraryScanMenuItems(kind: kind)
+            #endif
         } label: {
             Image(systemName: kind == .movies ? "film" : "tv")
                 .font(.system(size: 20, weight: .semibold))

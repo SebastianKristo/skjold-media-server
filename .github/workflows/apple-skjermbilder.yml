@@ -72,7 +72,7 @@ jobs:
           for runtime, devices in data.items():
               if "iOS" not in runtime: continue
               for d in devices:
-                  if d["name"].startswith("iPad"): ipads.append((version(runtime), d))
+                  if d["name"].startswith("iPad") or (wanted and wanted in d["name"]): ipads.append((version(runtime), d))
           ipads.sort(key=lambda x: x[0], reverse=True)
           for p in prefs:
               for _, d in ipads:
@@ -121,13 +121,8 @@ jobs:
           skudd 01-hjem home 15
           sleep 20
           skudd 01-hjem home 9
-          skudd 02-serie item:demo-open-movies
-          skudd 03-sesong item:demo-open-movies-s1
-          skudd 04-film item:demo-sintel
-          skudd 05-episode item:demo-open-movies-s1e1
-          skudd 06-se-alle-serier seeAll:shows
-          skudd 07-se-alle-filmer seeAll:movies
-          skudd 08-sok search
+          skudd 09-etter-avspilling postplay:demo-open-movies-s1e2 14
+          skudd 10-etter-avspilling-film postplay:demo-sintel 14
           # simctl lagrer bildet i enhetens egen retning (stående); bildet dreies når det sammenlignes.
           ls -la "$OUT"
 
