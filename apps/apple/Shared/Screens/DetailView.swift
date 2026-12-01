@@ -372,7 +372,7 @@ struct DetailView: View {
         // Før satte bildet høyden, så det ble et stort tomrom mellom knappene og omtalen på iPad og Mac.
         // Title, meta and buttons rise in once, a few tens of milliseconds apart (Motion.swift).
         VStack(alignment: .leading, spacing: 16) {
-            titleView(d)
+            goToShowLink(d, AnyView(titleView(d)))
                 .skjoldAppear()
             switcher(d)
                 .skjoldAppear(delay: 0.04)
@@ -1178,11 +1178,21 @@ struct DetailView: View {
     /// Logoen og (sesong- og episodesider) tittelen med ⌄ under, 12,5 mellom.
     private func padTitleBlock(_ d: ItemDetail) -> some View {
         VStack(alignment: .leading, spacing: PadMetrics.logoToTitle) {
-            padTitle(d)
+            goToShowLink(d, AnyView(padTitle(d)))
             if d.type == .season || d.type == .episode {
                 switcher(d)
             }
         }
+    }
+
+    /// Sesong- og episodesider: logoen eller serienavnet tar deg til serien (som Plex). Ellers vises den som før.
+    private func goToShowLink(_ d: ItemDetail, _ title: AnyView) -> AnyView {
+        guard d.type == .season || d.type == .episode, let showId = d.showId else { return title }
+        return AnyView(
+            Button { navigate(.item(showId)) } label: { title.contentShape(Rectangle()) }
+                .buttonStyle(.plain)
+                .accessibilityHint("Gå til serien")
+        )
     }
 
     /// Logoen i en ramme (høyst 294 × 127) med bunnen mot venstre, så bunnen alltid står på samme høyde.
