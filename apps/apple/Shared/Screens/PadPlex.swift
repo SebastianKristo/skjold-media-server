@@ -173,8 +173,9 @@ struct PadBackButton: View {
 enum PadGrid {
     static let columns = [GridItem(.adaptive(minimum: 157, maximum: 157), spacing: 28, alignment: .top)]
     static let rowSpacing: CGFloat = 17
-    /// Plakatene starter 102 fra toppen av skjermen: 28 under navigasjonslinjen.
-    static let top: CGFloat = 28
+    /// Plakatene starter 102 fra toppen av skjermen: 16 under navigasjonslinjen (målt i simulatoren: arket har en
+    /// høyere navigasjonslinje enn 74).
+    static let top: CGFloat = 16
 }
 
 /// «Nylig lagt til i Serier/Filmer» som fullskjermsark: rund ✕, tittelen midtstilt og plakatene i et rutenett.
