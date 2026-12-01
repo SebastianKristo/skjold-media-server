@@ -11,6 +11,20 @@ struct DeviceProfile: Encodable, Sendable {
     var supportsHdr: Bool
     /// Highest H.264 level (41 = 4.1) – Chromecast. nil = no limit.
     var maxH264Level: Int? = nil
+    /// Nøyaktige kombinasjoner AVPlayer åpner som fil (docs/API.md «DeviceProfile»). nil = feltet sendes ikke.
+    var directPlay: [DirectPlayEntry]? = nil
+    /// Det AVPlayer dekoder i HLS (remux / omkoding fra serveren).
+    var hlsVideoCodecs: [String]? = nil
+    var hlsAudioCodecs: [String]? = nil
+    /// HDR-formatene skjermen viser, med Jellyfins navn. Gjør at en remux beholder Dolby Vision i stedet for å
+    /// sendes som ren HEVC (se `videoRangeTypes` i docs/API.md).
+    var videoRangeTypes: [String]? = nil
+
+    struct DirectPlayEntry: Encodable, Sendable {
+        var container: String
+        var videoCodecs: [String]
+        var audioCodecs: [String]
+    }
 
     /// Profile describing what AVPlayer on this device can direct-play.
     @MainActor
@@ -23,20 +37,68 @@ struct DeviceProfile: Encodable, Sendable {
         let name = "ios"
         #endif
 
-        var video = ["h264", "hevc"]
+        // HEVC bare med maskinvaredekoding på Apple TV / iPhone / iPad: Apple TV HD (A8) har det ikke og klarer verken 4K
+        // eller HEVC jevnt. Mac dekoder HEVC i programvare når maskinvaren mangler (eldre Intel).
+        #if os(macOS)
+        let hevc = true
+        #else
+        let hevc = VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
+        #endif
+        var video = ["h264"]
+        if hevc { video.append("hevc") }
         // 'av01' – spelled out so the code also builds against SDKs without kCMVideoCodecType_AV1.
         let av1: CMVideoCodecType = 0x6176_3031
         if VTIsHardwareDecodeSupported(av1) {
             video.append("av1")
         }
+        // AC-3 / E-AC-3 går rett ut til forsterkeren (også Dolby Atmos i E-AC-3); FLAC/ALAC gir tapsfri PCM.
+        let audio = ["aac", "ac3", "eac3", "mp3", "flac", "alac"]
+        // Uten maskinvare-HEVC er maskinen ikke laget for 4K – be serveren om høyst 1080p.
+        #if os(tvOS)
+        let maxHeight: Int? = hevc ? nil : 1080
+        #else
+        let maxHeight: Int? = nil
+        #endif
+        let hdr = AVPlayer.eligibleForHDRPlayback && hevc
         return DeviceProfile(
             name: name,
             containers: ["mp4", "m4v", "mov"],
             videoCodecs: video,
-            audioCodecs: ["aac", "ac3", "eac3", "mp3", "flac", "alac"],
-            maxHeight: nil,
-            supportsHdr: AVPlayer.eligibleForHDRPlayback
+            audioCodecs: audio,
+            maxHeight: maxHeight,
+            supportsHdr: hdr,
+            directPlay: [DirectPlayEntry(container: "mp4,m4v,mov", videoCodecs: video, audioCodecs: audio)],
+            // HLS fra serveren: fMP4 med HEVC (og AV1) når maskinvaren tar det; lyd som AVPlayer tar i HLS.
+            hlsVideoCodecs: video,
+            hlsAudioCodecs: ["aac", "ac3", "eac3", "mp3"],
+            videoRangeTypes: hdr ? hdrRangeTypesIfKnown() : nil
         )
+    }
+
+    /// `hdrRangeTypes()` – men nil når systemet ikke melder noe HDR-format (da gjelder den gamle oppførselen på
+    /// serveren i stedet for at alt HDR omkodes).
+    private static func hdrRangeTypesIfKnown() -> [String]? {
+        let ranges = hdrRangeTypes()
+        return ranges.count > 1 ? ranges : nil
+    }
+
+    /// Jellyfins navn på HDR-formatene skjermen tar. Dolby Vision-varianter med HDR10- eller HLG-grunnlag spilles som
+    /// HDR10 / HLG på en skjerm uten Dolby Vision; ren DOVI (profil 5) bare når skjermen har Dolby Vision.
+    static func hdrRangeTypes() -> [String] {
+        var ranges = ["SDR"]
+        #if os(iOS) || os(tvOS)
+        let modes = AVPlayer.availableHDRModes
+        let hdr10 = modes.contains(.hdr10)
+        let hlg = modes.contains(.hlg)
+        let dolbyVision = modes.contains(.dolbyVision)
+        #else
+        // Mac: AVPlayer.eligibleForHDRPlayback er allerede sjekket; Apple silicon viser HDR10, HLG og Dolby Vision.
+        let hdr10 = true, hlg = true, dolbyVision = true
+        #endif
+        if hdr10 || dolbyVision { ranges += ["HDR10", "HDR10Plus", "DOVIWithHDR10"] }
+        if hlg || dolbyVision { ranges += ["HLG", "DOVIWithHLG"] }
+        if dolbyVision { ranges += ["DOVI", "DOVIWithSDR", "DOVIWithHDR10Plus"] }
+        return ranges
     }
 
     /// Chromecast / Google TV (Default Media Receiver) – the server's `cast` profile: H.264 High ≤ 4.1, 1080p, SDR,
@@ -66,10 +128,14 @@ struct PlaybackRequest: Encodable, Sendable {
     var castQueued: Bool? = nil
     /// Send `subtitleId: null` (= no subtitle) instead of leaving it out (= server picks from the preferences).
     var subtitleOff = false
+    /// Reserveplan: fila kunne ikke spilles direkte → be om HLS (remux / omkoding).
+    var noDirectPlay: Bool? = nil
+    /// Reserveplan: HLS-strømmen feilet også → full omkoding (H.264 + AAC).
+    var forceTranscode: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case mediaSourceId, quality, startPosition, audioIndex, subtitleId, burnSubtitles, device,
-             castTarget, subtitleDelivery, sameNetwork, castQueued
+             castTarget, subtitleDelivery, sameNetwork, castQueued, noDirectPlay, forceTranscode
     }
 
     func encode(to encoder: Encoder) throws {
@@ -89,6 +155,8 @@ struct PlaybackRequest: Encodable, Sendable {
         try c.encodeIfPresent(subtitleDelivery, forKey: .subtitleDelivery)
         try c.encodeIfPresent(sameNetwork, forKey: .sameNetwork)
         try c.encodeIfPresent(castQueued, forKey: .castQueued)
+        try c.encodeIfPresent(noDirectPlay, forKey: .noDirectPlay)
+        try c.encodeIfPresent(forceTranscode, forKey: .forceTranscode)
     }
 }
 

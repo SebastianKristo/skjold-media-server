@@ -2,6 +2,9 @@ import Foundation
 import AVFoundation
 import CoreMedia
 import Observation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 /// Platform-independent playback logic around AVPlayer:
 /// POST /playback with a device profile, resume, intro/recap skip, credits → next episode countdown,
@@ -127,6 +130,30 @@ final class PlayerController {
     #if os(iOS)
     @ObservationIgnored private let nowPlaying = NowPlayingBridge()
     #endif
+    #if os(tvOS)
+    /// «Tilpass innhold»: TV-en bytter til filmens bildefrekvens og HDR-format (DisplayModeMatcher.swift).
+    @ObservationIgnored private let displayMatcher = DisplayModeMatcher()
+    #endif
+
+    // Reserveplan og ny tilkobling. To slags feil skilles: en strøm som aldri startet passet ikke enheten (prøv en
+    // tryggere avspillingsmåte), mens en strøm som har spilt og så faller ut har mistet forbindelsen (be om den samme
+    // måten igjen fra samme sted – ikke en dårligere).
+    /// 0 = vanlig, 1 = HLS i stedet for direkte fil (`noDirectPlay`), 2 = full omkoding (`forceTranscode`).
+    @ObservationIgnored private var fallbackLevel = 0
+    /// Elementet har spilt (ikke bare lastet) siden det ble valgt.
+    @ObservationIgnored private var itemHasPlayed = false
+    @ObservationIgnored private var reconnectAttempts = 0
+    @ObservationIgnored private var lastRecovery = Date.distantPast
+    /// Startposisjonen til gjeldende AVPlayerItem (brukes når strømmen feiler før den har spilt).
+    @ObservationIgnored private var itemStartPosition: Double = 0
+    /// Gir opp en strøm som ikke er klar etter `startDeadline` sekunder (og prøver neste avspillingsmåte).
+    @ObservationIgnored private var startWatchdog: Task<Void, Never>?
+    @ObservationIgnored private var failureObserver: NSObjectProtocol?
+    /// Elementet som sist feilet – status `.failed` og «failed to play to end» kan komme for samme feil.
+    @ObservationIgnored private weak var failedItem: AVPlayerItem?
+    @ObservationIgnored private var backgroundObserver: NSObjectProtocol?
+    private static let startDeadline: Double = 45
+    private static let reconnectDelays: [Double] = [1, 3, 8]
 
     init(model: AppModel, request: PlayRequest) {
         self.model = model
@@ -145,6 +172,7 @@ final class PlayerController {
         #if os(iOS)
         nowPlaying.attach(self)
         #endif
+        observeAppLifecycle()
         if let code = request.partyCode, PartySession.shared.code == code {
             let sync = PartyPlayerSync(code: code, controller: self)
             partySync = sync
@@ -176,8 +204,13 @@ final class PlayerController {
         timeObserver = nil
         rateObservation?.invalidate()
         rateObservation = nil
+        if let backgroundObserver { NotificationCenter.default.removeObserver(backgroundObserver) }
+        backgroundObserver = nil
         player.pause()
         player.replaceCurrentItem(with: nil)
+        #if os(tvOS)
+        displayMatcher.reset()
+        #endif
     }
 
     private func resetPerItemState() {
@@ -206,6 +239,9 @@ final class PlayerController {
         offlineEntry = nil
         #endif
         isOffline = false
+        fallbackLevel = 0
+        itemHasPlayed = false
+        reconnectAttempts = 0
     }
 
     private func begin(itemId: String, startPosition: Double?) async {
@@ -239,6 +275,8 @@ final class PlayerController {
             let start = startPosition ?? (detail.userData.isResumable ? detail.userData.position : 0)
             let playback = try await requestPlayback(start: start, burnSubtitleId: nil, mediaSourceId: source?.id)
             guard !Task.isCancelled else { return }
+            await prepareDisplay(for: playback)
+            guard !Task.isCancelled else { return }
             apply(playback, startAt: start, initialSelection: true)
         } catch is CancellationError {
         } catch {
@@ -261,6 +299,8 @@ final class PlayerController {
         var body = PlaybackRequest(mediaSourceId: mediaSourceId, quality: quality, startPosition: start,
                                    audioIndex: selectedAudioIndex, subtitleId: burnSubtitleId,
                                    burnSubtitles: burnSubtitleId != nil, device: DeviceProfile.current())
+        if fallbackLevel >= 1 { body.noDirectPlay = true }
+        if fallbackLevel >= 2 { body.forceTranscode = true }
         if isExternalPlaybackActive {
             // AirPlay: HLS (AVPlayer on Apple TV handles it best, no auth headers) with the subtitles inside the stream.
             body.castTarget = "airplay"
@@ -363,6 +403,7 @@ final class PlayerController {
         loadArtwork(into: item)
         #endif
         pendingSeek = start > 1 ? start : nil
+        itemStartPosition = start
         seekGeneration += 1
         seekInFlight = false
         seekStartedAt = nil
@@ -380,7 +421,15 @@ final class PlayerController {
                 self.itemDidEnd()
             }
         }
+        // Strømmen faller ut midt i avspillingen (nett, serveren startet på nytt, økten ryddet bort mens appen sov).
+        failureObserver = NotificationCenter.default.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification,
+                                                                 object: item, queue: .main) { [weak self] note in
+            let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+            let failed = note.object as? AVPlayerItem
+            MainActor.assumeIsolated { self?.handlePlaybackFailure(error, item: failed) }
+        }
         player.replaceCurrentItem(with: item)
+        armStartWatchdog(for: item)
 
         if timeObserver == nil {
             let interval = CMTime(seconds: 0.25, preferredTimescale: 600)
@@ -406,6 +455,10 @@ final class PlayerController {
         statusObservation = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = nil
+        if let failureObserver { NotificationCenter.default.removeObserver(failureObserver) }
+        failureObserver = nil
+        startWatchdog?.cancel()
+        startWatchdog = nil
     }
 
     private func itemStatusChanged() {
@@ -413,6 +466,8 @@ final class PlayerController {
         switch item.status {
         case .readyToPlay:
             isLoading = false
+            startWatchdog?.cancel()
+            startWatchdog = nil
             if duration <= 0, item.duration.seconds.isFinite { duration = item.duration.seconds }
             applyLegibleSelection()
             updateNowPlaying(force: true)
@@ -426,9 +481,7 @@ final class PlayerController {
             }
             notifyIfChanged()
         case .failed:
-            isLoading = false
-            errorMessage = item.error?.localizedDescription ?? "Avspillingen feilet."
-            notifyIfChanged()
+            handlePlaybackFailure(item.error, item: item)
         default:
             break
         }
@@ -439,6 +492,7 @@ final class PlayerController {
         isPaused = paused
         partySync?.localPlayStateChanged(paused: paused)
         updateNowPlaying(force: true)
+        if !paused { itemHasPlayed = true }
         if paused {
             report(event: "progress", paused: true)
         } else if !hasReportedStart {
@@ -841,6 +895,8 @@ final class PlayerController {
             do {
                 let playback = try await self.requestPlayback(start: position, burnSubtitleId: burn, mediaSourceId: mediaSourceId)
                 guard !Task.isCancelled else { return }
+                await self.prepareDisplay(for: playback)
+                guard !Task.isCancelled else { return }
                 self.apply(playback, startAt: position, initialSelection: false)
             } catch is CancellationError {
             } catch {
@@ -849,6 +905,123 @@ final class PlayerController {
                 self.notifyIfChanged()
             }
         }
+    }
+
+    // MARK: Feil: reserveplan og ny tilkobling
+
+    /// En strøm som ikke er klar etter `startDeadline` sekunder regnes som feilet (serveren svarer ikke, eller AVPlayer
+    /// henger på et format den ikke takler).
+    private func armStartWatchdog(for item: AVPlayerItem) {
+        startWatchdog?.cancel()
+        guard !isOffline else { return }
+        startWatchdog = Task { [weak self, weak item] in
+            try? await Task.sleep(for: .seconds(Self.startDeadline))
+            guard !Task.isCancelled, let self, let item, self.player.currentItem === item, item.status != .readyToPlay else { return }
+            self.handlePlaybackFailure(nil, item: item, fallbackMessage: "Strømmen startet ikke.")
+        }
+    }
+
+    private func handlePlaybackFailure(_ error: Error?, item: AVPlayerItem? = nil, fallbackMessage: String = "Avspillingen feilet.") {
+        guard !stopped else { return }
+        if let item {
+            // Bare gjeldende element, og bare én gang per element.
+            guard item === player.currentItem, item !== failedItem else { return }
+            failedItem = item
+        }
+        startWatchdog?.cancel()
+        startWatchdog = nil
+        let message = error?.localizedDescription ?? fallbackMessage
+        guard !isOffline, let info else { return fail(message) }
+        if partySync?.follower == true, !itemHasPlayed { return fail(message) }
+        if itemHasPlayed {
+            // Har spilt: brutt forbindelse. Samme avspillingsmåte på nytt fra der vi var, med økende pause.
+            if Date().timeIntervalSince(lastRecovery) > 60 { reconnectAttempts = 0 }
+            guard reconnectAttempts < Self.reconnectDelays.count else { return fail(message) }
+            let delay = Self.reconnectDelays[reconnectAttempts]
+            reconnectAttempts += 1
+            flash("Mistet forbindelsen – prøver igjen …")
+            recover(at: currentTime, after: delay)
+        } else {
+            // Startet aldri: formatet passet ikke. Direkte fil → HLS; HLS → full omkoding; så gir vi opp.
+            guard fallbackLevel < 2 else { return fail(message) }
+            fallbackLevel = info.method == "direct" && fallbackLevel == 0 ? 1 : 2
+            flash("Prøver en annen avspillingsmåte …")
+            recover(at: itemStartPosition, after: 0)
+        }
+    }
+
+    /// Ber om ny avspilling (ny serverøkt) fra `position`. Feiler forespørselen, går feilen samme vei som en strømfeil.
+    private func recover(at position: Double, after delay: Double) {
+        guard !stopped else { return }
+        lastRecovery = Date()
+        let burn = selectedSubtitle.flatMap { $0.textBased ? nil : $0.id }
+        let mediaSourceId = info?.mediaSourceId ?? detail.flatMap { chosenSource(in: $0) }?.id
+        stopRemoteSession()
+        player.pause()
+        isLoading = true
+        errorMessage = nil
+        notifyIfChanged()
+        loadTask?.cancel()
+        loadTask = Task { [weak self] in
+            if delay > 0 { try? await Task.sleep(for: .seconds(delay)) }
+            guard let self, !Task.isCancelled, !self.stopped else { return }
+            do {
+                let playback = try await self.requestPlayback(start: position, burnSubtitleId: burn, mediaSourceId: mediaSourceId)
+                guard !Task.isCancelled else { return }
+                await self.prepareDisplay(for: playback)
+                guard !Task.isCancelled else { return }
+                self.apply(playback, startAt: position, initialSelection: false)
+            } catch is CancellationError {
+            } catch {
+                self.handlePlaybackFailure(error)
+            }
+        }
+    }
+
+    private func fail(_ message: String) {
+        isLoading = false
+        errorMessage = message
+        notifyIfChanged()
+    }
+
+    /// Apple TV: skjermmodus etter innholdet før første bilde (no-op på iPhone, iPad og Mac).
+    private func prepareDisplay(for playback: PlaybackInfo) async {
+        #if os(tvOS)
+        guard let url = model.api.mediaURL(playback.url) else { return }
+        let source = detail.flatMap { detail in
+            detail.mediaSources.first { $0.id == playback.mediaSourceId } ?? chosenSource(in: detail)
+        }
+        await displayMatcher.prepare(video: source?.video, method: playback.method, url: url)
+        #endif
+    }
+
+    // MARK: Appen går i bakgrunnen
+
+    /// Lagrer posisjonen med en gang når appen forlater skjermen – ellers går opptil ti sekunder tapt, og på Apple TV
+    /// kan prosessen avsluttes før neste rapport. Apple TV har verken bakgrunnsavspilling eller bilde-i-bilde, så der
+    /// pauses filmen også (en «Se sammen»-spiller følger rommet og får fortsette).
+    private func observeAppLifecycle() {
+        #if os(iOS) || os(tvOS)
+        backgroundObserver = NotificationCenter.default.addObserver(forName: UIApplication.didEnterBackgroundNotification,
+                                                                    object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.appDidEnterBackground() }
+        }
+        #endif
+    }
+
+    private func appDidEnterBackground() {
+        guard !stopped, summary != nil, currentTime > 0 else { return }
+        var paused = isPaused
+        #if os(tvOS)
+        if partySync == nil {
+            player.pause()
+            paused = true
+        }
+        #endif
+        lastReport = Date()
+        let report = ProgressReport(itemId: itemId, sessionId: isOffline ? nil : info?.sessionId,
+                                    position: currentTime, paused: paused, event: "progress")
+        model.reportProgress(report, finishInBackground: true)
     }
 
     private func stopRemoteSession() {

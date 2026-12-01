@@ -357,7 +357,7 @@ struct CustomPlayerView: View {
             Text(Format.clock(time))
                 .monospacedDigit()
                 .frame(minWidth: 56, alignment: .leading)
-            PlayerScrubber(value: min(max(time / duration, 0), 1)) { fraction in
+            PlayerScrubber(value: min(max(time / duration, 0), 1), segments: controller.timelineSegments, duration: duration) { fraction in
                 scrubTime = fraction * duration
                 hideTask?.cancel()
             } onEnded: { fraction in
@@ -603,20 +603,43 @@ private struct SeekFeedbackView: View {
     }
 }
 
-/// Amber progress track with a white knob; drag anywhere to scrub.
+/// Amber progress track with a white knob; drag anywhere to scrub. Intro (og sammendrag) vises som lilla og rulletekst
+/// som rosa soner på sporet, som på web og Mac (eierens ønske 1.12.2026).
 struct PlayerScrubber: View {
     let value: Double
+    /// Segmentene i tittelen og lengden i sekunder (for å plassere sonene)
+    var segments: [MediaSegment] = []
+    var duration: Double = 0
     var onChanged: (Double) -> Void
     var onEnded: (Double) -> Void
     @State private var dragging = false
+
+    static let introColor = Color(red: 139 / 255, green: 128 / 255, blue: 245 / 255)
+    static let creditsColor = Color(red: 240 / 255, green: 110 / 255, blue: 136 / 255)
+
+    private var zones: [MediaSegment] {
+        guard duration > 0 else { return [] }
+        return segments.filter { $0.end > $0.start && ($0.type == .intro || $0.type == .recap || $0.type == .credits) }
+    }
 
     var body: some View {
         GeometryReader { geo in
             let width = max(geo.size.width, 1)
             let x = width * value
+            let h: CGFloat = dragging ? 8 : 6
             ZStack(alignment: .leading) {
-                Capsule().fill(Color.white.opacity(0.28)).frame(height: dragging ? 8 : 6)
-                Capsule().fill(Theme.accent).frame(width: max(0, x), height: dragging ? 8 : 6)
+                Capsule().fill(Color.white.opacity(0.28)).frame(height: h)
+                Capsule().fill(Theme.accent).frame(width: max(0, x), height: h)
+                ForEach(zones) { segment in
+                    let a = width * CGFloat(min(max(segment.start / duration, 0), 1))
+                    let b = width * CGFloat(min(max(segment.end / duration, 0), 1))
+                    Capsule()
+                        .fill(segment.type == .credits ? Self.creditsColor : Self.introColor)
+                        .frame(width: max(3, b - a), height: h)
+                        .offset(x: a)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
                 Circle()
                     .fill(Color.white)
                     .frame(width: dragging ? 30 : 26, height: dragging ? 30 : 26)
