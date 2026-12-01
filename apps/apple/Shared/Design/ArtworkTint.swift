@@ -65,8 +65,8 @@ struct CornerPalette: Hashable, Sendable {
 ///
 /// Med de fire fargene målt i hjørnene gir formelen Plex-sidene igjen med under 2,5 nivåer (av 255) i snittavvik.
 /// Fargene hentes fra bildet her på enheten: bildet skaleres ned til 16 × 16, hvert hjørne er et vektet snitt av
-/// pikslene rundt (nærmere hjørnet og mer fargerikt teller mer), og fargen tones (metning × 1,6, lysstyrke
-/// 0,22 + 0,55 × lysstyrken, 0,18–0,62). Plex' hjørner har metning 0,65–0,83 og lysstyrke 0,17–0,63; prøvd på
+/// pikslene rundt (nærmere hjørnet og mer fargerikt teller mer), og fargen tones (metning × 1,35, lysstyrke
+/// 0,08 + 0,62 × lysstyrken, 0,15–0,62). Plex' hjørner har metning 0,65–0,83 og lysstyrke 0,17–0,63; prøvd på
 /// sesongplakatene i skjermbildene gir dette de samme blå og oransje fargene som Plex viser på sesongsiden.
 extension ArtworkTint {
     @MainActor private static var paletteCache: [URL: CornerPalette] = [:]
@@ -135,13 +135,13 @@ extension ArtworkTint {
                              bottomLeading: corner(0, last), bottomTrailing: corner(last, last))
     }
 
-    /// Dempet, mettet bakgrunnsfarge med samme kulør: metning × 1,6 (høyst 0,85), lysstyrke 0,22 + 0,55 × lysstyrken
-    /// (0,18–0,62), så mørke bilder blir litt lysere og lyse bilder mørkere – hvit tekst er alltid lesbar.
+    /// Dempet, mettet bakgrunnsfarge med samme kulør: metning × 1,35 (høyst 0,82), lysstyrke 0,08 + 0,62 × lysstyrken
+    /// (0,15–0,62). Simulatorbildene (1.12.2026) viste at 0,22 + 0,55 ble rundt 1,5 ganger lysere enn Plex.
     nonisolated static func tone(_ c: SIMD3<Double>) -> SIMD3<Double> {
         let hi = max(c.x, c.y, c.z), lo = min(c.x, c.y, c.z)
         guard hi > 0.001 else { return SIMD3(0.18, 0.18, 0.18) }
-        let saturation = min(0.85, (hi - lo) / hi * 1.6)
-        let brightness = min(0.62, max(0.18, 0.22 + 0.55 * hi))
+        let saturation = min(0.82, (hi - lo) / hi * 1.35)
+        let brightness = min(0.62, max(0.15, 0.08 + 0.62 * hi))
         // Samme kulør: skaler avstanden fra den sterkeste kanalen
         let spread = hi - lo
         func channel(_ v: Double) -> Double {

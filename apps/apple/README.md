@@ -18,7 +18,7 @@ Bygg med **Xcode 26** for å få Liquid Glass på iOS/iPadOS/macOS/tvOS 26 (eldr
 
 | Område | Hva som skjer |
 |---|---|
-| **Tab bar (iPhone)** | Flytende glass-tabbar med egen glass-søkeknapp (`role: .search`), krymper når du scroller (`tabBarMinimizeBehavior`) |
+| **Tab bar (iPhone)** | Flytende glass-tabbar med egen glass-søkeknapp (`role: .search`) |
 | **Fanekapsel (iPad)** | Som Plex på iPad: ingen sidepanel og ingen fanelinje øverst. Hjem, Filmer, Serier, For deg og Kalender i en flytende kapsel nederst (`Shared/App/PadTabs.swift`); Se sammen, Nedlastinger og Innstillinger under profilbildet. Kapselen er borte på detaljsidene |
 | **Mac (kopi av web)** | Fanekapselen og «Bland» på biblioteksidene, sorteringsvalgene, de runde knappene på detaljsiden, verktøyene på kortene, søkelisten og menyene er glass |
 | **Plakatbilder** | Hero og bakgrunnsbilder fortsetter speilet og uskarpt under sidepanel og verktøylinjer (`backgroundExtensionEffect`) |

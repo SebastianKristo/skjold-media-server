@@ -29,12 +29,16 @@ struct PadTabsView: View {
                     .zIndex(selected ? 1 : 0)
             }
         }
-        .overlay(alignment: .bottom) {
+        .overlay {
+            // Bunnen 20 over skjermkanten (Plex): rammen fyller hele skjermen, også den nederste sikre sonen
             PadTabBar()
-                .opacity(barVisible ? 1 : 0)
+                .padding(.bottom, PadTabBar.bottom)
                 .offset(y: barVisible ? 0 : 24)
+                .opacity(barVisible ? 1 : 0)
                 .allowsHitTesting(barVisible)
                 .animation(.easeInOut(duration: 0.22), value: barVisible)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .ignoresSafeArea(.container, edges: .bottom)
         }
         .onAppear { open(current) }
         .onChange(of: model.selectedTab) { _, tab in open(PadTabsView.resolve(tab)) }
@@ -107,16 +111,21 @@ struct PadTabBar: View {
         .padding(.horizontal, 3.5)
         .frame(height: PadTabBar.height)
         .background { PadTabBarBackground() }
-        .padding(.bottom, PadTabBar.bottom)
-        .ignoresSafeArea(.container, edges: .bottom)
     }
 }
 
-/// Liquid Glass som hos Plex (mørkt over mørke flater, lys kant, innholdet bak skimtes). Reserve: mørkt materiale.
+/// Som hos Plex (målt i 85.webp): grå (44, 44, 44) som så vidt slipper innholdet gjennom, og en lys kant øverst og
+/// nederst (≈ 105). Systemglasset ble for mørkt over de mørke flatene (16), så fargen settes direkte.
 private struct PadTabBarBackground: View {
     var body: some View {
-        Color.clear
-            .skjoldGlass(.regular, in: Capsule(), tint: Color.black.opacity(0.25))
+        Capsule()
+            .fill(Color(white: 44 / 255).opacity(0.93))
+            .overlay {
+                Capsule().strokeBorder(
+                    LinearGradient(colors: [Color.white.opacity(0.36), Color.white.opacity(0.08), Color.white.opacity(0.32)],
+                                   startPoint: .top, endPoint: .bottom),
+                    lineWidth: 1)
+            }
             .shadow(color: .black.opacity(0.3), radius: 12, y: 3)
     }
 }
@@ -130,7 +139,8 @@ private struct PadTabButton: View {
         Button(action: action) {
             HStack(spacing: 10.5) {
                 Image(systemName: tab.padSymbol)
-                    .font(.system(size: 20, weight: .regular))
+                    .symbolRenderingMode(.monochrome)
+                    .font(.system(size: 20, weight: .light))
                     .frame(width: 24, height: 24)
                 Text(tab.title)
                     .font(.system(size: 14, weight: .bold))

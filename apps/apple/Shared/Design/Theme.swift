@@ -214,20 +214,6 @@ extension View {
         #endif
     }
 
-    /// iPhone: the glass tab bar shrinks to a compact pill while scrolling down.
-    @ViewBuilder
-    func skjoldTabBarMinimizesOnScroll() -> some View {
-        #if compiler(>=6.2) && os(iOS)
-        if #available(iOS 26, *) {
-            self.tabBarMinimizeBehavior(.onScrollDown)
-        } else {
-            self
-        }
-        #else
-        self
-        #endif
-    }
-
     /// Prominent (accent) button – glass prominent on 26, bordered prominent elsewhere.
     @ViewBuilder
     func skjoldPrimaryButton() -> some View {

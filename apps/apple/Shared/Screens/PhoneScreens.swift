@@ -265,7 +265,7 @@ struct PadSectionHeader: View {
         .accessibilityAddTraits(.isHeader)
     }
 
-    /// Plex-målene: tittelen har versalhøyde 14,5–15 pt (Sora 20 halvfet), › 15 til høyre (11,5 pt høy), og
+    /// Plex-målene: tittelen har versalhøyde 14,5–15 pt (systemskriften, `Font.padHeading`), › 15 til høyre (11,5 pt høy), og
     /// undertekstlinjen (11,5 pt halvfet, grå) 4,5 under.
     private var label: some View {
         VStack(alignment: .leading, spacing: 4.5) {
@@ -663,9 +663,11 @@ struct PhoneHeaderActions: View {
             .buttonStyle(.plain)
             .accessibilityLabel("Favoritter")
             avatar
-                .padding(.leading, 10)
         }
         .foregroundStyle(.white)
+        // Simulatorbildene mot Plex (1.12.2026): profilbildet slutter 53 fra høyre kant og raden står 57 ned (midten)
+        .padding(.trailing, 29)
+        .offset(y: 3)
     }
 
     private var avatar: some View {
@@ -820,8 +822,10 @@ extension View {
     /// Logoen står på linje med overskriftene («Fortsett å se»): systemet setter elementet ~12 pt fra kanten,
     /// sidene bruker PhoneMetrics.gutter (44 pt på iPad) – resten tas med innrykk (eierens ønske 30.11.2026).
     private var padWordmark: some View {
-        BrandWordmark(height: 19)
+        // Plex-logoen er 65 × 30 pt med venstrekant 53 og midten 57 ned: merket 22 høyt (ikonet 26)
+        BrandWordmark(height: 22)
             .padding(.leading, max(0, PhoneMetrics.gutter - 12))
+            .offset(y: 3)
     }
 }
 
@@ -872,7 +876,8 @@ struct PhoneHomeView: View {
                     LoadingView().frame(height: 320)
                 }
             }
-            .padding(.top, PhoneMetrics.regular ? 12 : 0)
+            // iPad: 17 under navigasjonslinjen, så «Fortsett å se» står 105 ned og plakatene 143 ned (Plex, målt i simulatoren)
+            .padding(.top, PhoneMetrics.regular ? 17 : 0)
             .padding(.bottom, 24)
         }
         .phoneRoot(sheet: $sheet, showsNavigationBar: PhoneMetrics.regular)
