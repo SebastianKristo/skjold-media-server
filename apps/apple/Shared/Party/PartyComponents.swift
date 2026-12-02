@@ -115,7 +115,7 @@ enum PartyText {
     static func line(_ item: ItemSummary) -> String {
         switch item.type {
         case .episode:
-            return [Format.episodeCode(season: item.seasonNumber, episode: item.episodeNumber), item.title.isEmpty ? nil : item.title]
+            return [Format.episodeCode(season: item.seasonNumber, episode: item.episodeNumber), item.episodeName]
                 .compactMap { $0 }.joined(separator: " · ")
         case .show: return "Serie – neste episode"
         case .season: return "Sesong – første episode"
