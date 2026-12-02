@@ -97,6 +97,8 @@ final class SkjoldMacAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         StartupLog.step("NSApplication: avslutter")
+        // Vanlig avslutning er ikke et krasj, selv om den kommer før oppstarten er regnet som fullført.
+        StartupLog.finishLaunch()
     }
 }
 

@@ -5,7 +5,7 @@ import os
 /// `no.kristo.skjold.media`, kategori `oppstart`) og til en liten tekstfil, så neste krasj sier hvor det stoppet:
 ///
 /// * Mac: `~/Library/Containers/no.kristo.skjold.media.mac/Data/Library/Application Support/Skjold/oppstart.log`
-///   (Innstillinger → «Vis oppstartsloggen» åpner mappen i Finder).
+///   (i Finder: Gå → Gå til mappe …, lim inn stien).
 /// * Terminal: `log show --last 10m --predicate 'subsystem == "no.kristo.skjold.media"' --info`
 ///
 /// Vakten: oppstarten merkes som «påbegynt» med en gang og som «fullført» når første skjerm har stått i noen sekunder.
