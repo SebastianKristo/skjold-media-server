@@ -205,16 +205,17 @@ struct TVRecommendedView: View {
         loaded = true
     }
 
-    /// Episodes that came out in the last two weeks and are in the library (newest first).
-    private func recentlyReleased() async -> [ItemSummary] {
-        let calendar = TVCalendarView.calendar
-        let today = calendar.startOfDay(for: Date())
-        let from = calendar.date(byAdding: .day, value: -14, to: today) ?? today
-        guard let response = try? await model.api.calendar(from: TVCalendarView.isoDay(from), to: TVCalendarView.isoDay(today), mine: false) else {
-            return []
+    /// «Nylig utgitte episoder» og «Nylig utgitte filmer» fra `/api/home` (utgitt de siste 60 dagene, nyeste først,
+    /// sette med ✓). Som Plex: serieplakaten med serienavnet og «S1:E3» under; trykk åpner episoden.
+    private func releasedRows(_ home: HomeResponse, kind: LibraryKind? = nil) -> [TVRowModel] {
+        var rows: [TVRowModel] = []
+        if kind != .movies, !home.recentlyReleasedEpisodes.isEmpty {
+            rows.append(TVRowModel(id: "released", title: "Nylig utgitte episoder", items: home.recentlyReleasedEpisodes))
         }
-        let items = response.days.sorted { $0.date > $1.date }.flatMap(\.libraryItems).filter { $0.type == .episode }
-        return TVFormat.dedupe(items)
+        if kind != .shows, !home.recentlyReleasedMovies.isEmpty {
+            rows.append(TVRowModel(id: "releasedMovies", title: "Nylig utgitte filmer", items: home.recentlyReleasedMovies))
+        }
+        return rows
     }
 
     private func homeRows(_ home: HomeResponse) async -> [TVRowModel] {
@@ -228,16 +229,13 @@ struct TVRecommendedView: View {
             query.limit = 20
             popular = (try? await model.api.items(query))?.items ?? []
         }
-        let released = await recentlyReleased()
 
         var rows: [TVRowModel] = []
         let resume = TVFormat.dedupe(home.continueWatching + home.nextUp)
         if !resume.isEmpty {
             rows.append(TVRowModel(id: "resume", title: "Fortsett å se", style: .poster, playsOnTap: true, items: resume))
         }
-        if !released.isEmpty {
-            rows.append(TVRowModel(id: "released", title: "Nylig utgitte episoder", style: .thumb, items: released))
-        }
+        rows += releasedRows(home)
         if !popular.isEmpty {
             rows.append(TVRowModel(id: "popular", title: "Populært på serveren", items: popular))
         }
@@ -272,7 +270,6 @@ struct TVRecommendedView: View {
         async let ratedPage = try? api.items(rated)
         async let unwatchedPage = try? api.items(unwatched)
         async let favoritePage = try? api.items(favorites)
-        let released = kind == .shows ? await recentlyReleased() : []
 
         let resumeType: ItemType = kind == .movies ? .movie : .episode
         var rows: [TVRowModel] = []
@@ -280,9 +277,7 @@ struct TVRecommendedView: View {
         if !resume.isEmpty {
             rows.append(TVRowModel(id: "resume", title: "Fortsett å se", style: .poster, playsOnTap: true, items: resume))
         }
-        if !released.isEmpty {
-            rows.append(TVRowModel(id: "released", title: "Nylig utgitte episoder", style: .thumb, items: released))
-        }
+        rows += releasedRows(home, kind: kind)
         let recent = kind == .movies ? home.recentMovies : home.recentShows
         if !recent.isEmpty {
             rows.append(TVRowModel(id: "recent", title: "Nylig lagt til", items: recent))

@@ -2,8 +2,8 @@
 import SwiftUI
 
 // Hjem (web/src/pages/HomePage.tsx): sidehodet «Hjem · Hjem | Aktivitet» med plakatstørrelse og rutenett, så hyllene i
-// serverens rekkefølge – «Fortsett å se» (med neste episode), «Nylig lagt til i <bibliotek>», «Nylig sendte episoder»
-// og anbefalingsradene. Aktivitet: «Spilles nå» (administratorer), «Nylig sett» og «Nylig lagt til».
+// serverens rekkefølge – «Fortsett å se» (med neste episode), «Nylig utgitte episoder», «Nylig utgitte filmer»,
+// «Nylig lagt til i <bibliotek>» og anbefalingsradene. Aktivitet: «Spilles nå» (administratorer), «Nylig sett» og «Nylig lagt til».
 
 struct MacHomePage: View {
     @Environment(MacRouter.self) private var router
@@ -39,6 +39,8 @@ private struct MacHub: Identifiable {
     var title: String
     var items: [ItemSummary]
     var seeAll: MacRoute?
+    /// Egen linje under kortene («S1:E3» for episodene i «Nylig utgitte episoder»).
+    var cardSubtitle: ((ItemSummary) -> String?)? = nil
 }
 
 private struct MacHomeHubs: View {
@@ -50,7 +52,6 @@ private struct MacHomeHubs: View {
 
     @State private var home: MacHomeResponse?
     @State private var libraryRows: [MacHub]?
-    @State private var aired: [ItemSummary] = []
     @State private var error: String?
     @State private var tmdbMissing = false
     @AppStorage("skjold.banner.tmdb") private var tmdbDismissed = false
@@ -93,7 +94,7 @@ private struct MacHomeHubs: View {
                 ForEach(Array(blocks.enumerated()), id: \.element.id) { index, hub in
                     MacShelf(title: hub.title, items: hub.items, cardWidth: size.width,
                              onTitle: hub.seeAll.map { route -> () -> Void in { router.go(route) } }, wrap: wrap) { item in
-                        MacPosterCard(item: item).frame(width: size.width)
+                        MacPosterCard(item: item, subtitle: hub.cardSubtitle?(item)).frame(width: size.width)
                     }
                     .padding(.top, index == 0 ? -30 : 0)
                 }
@@ -118,15 +119,15 @@ private struct MacHomeHubs: View {
         for id in order {
             switch id {
             case "continueWatching", "nextUp":
-                if !addedContinue, !cont.isEmpty {
-                    out.append(MacHub(id: "cw", title: "Fortsett å se", items: cont))
+                if !addedContinue {
+                    if !cont.isEmpty { out.append(MacHub(id: "cw", title: "Fortsett å se", items: cont)) }
+                    out += released(home)
                 }
                 addedContinue = true
             case "recentMovies":
                 out += libs.filter { $0.kind == .movies }
             case "recentShows":
                 out += libs.filter { $0.kind == .shows }
-                if !aired.isEmpty { out.append(MacHub(id: "aired", title: "Nylig sendte episoder", items: aired)) }
             default:
                 for (i, row) in rows.enumerated() where row.reason == id && !usedRows.contains(i) {
                     usedRows.insert(i)
@@ -136,6 +137,26 @@ private struct MacHomeHubs: View {
         }
         for (i, row) in rows.enumerated() where !usedRows.contains(i) && !order.contains(row.reason) {
             out.append(hub(row, index: i))
+        }
+        // «Fortsett å se» slått av: de nylig utgitte står likevel først
+        if !addedContinue { out.insert(contentsOf: released(home), at: 0) }
+        return out
+    }
+
+    /// «Nylig utgitte episoder ›» (til Kalender) og «Nylig utgitte filmer ›» (Filmer sortert på utgivelse), tomme rader
+    /// vises ikke. Episodene har serieplakaten, serienavnet og «S1:E3», og ✓ når de er sett.
+    private func released(_ home: MacHomeResponse) -> [MacHub] {
+        var out: [MacHub] = []
+        if !home.recentlyReleasedEpisodes.isEmpty {
+            out.append(MacHub(id: "released-eps", title: "Nylig utgitte episoder", items: home.recentlyReleasedEpisodes, seeAll: .calendar,
+                              cardSubtitle: { Format.episodeCode(season: $0.seasonNumber, episode: $0.episodeNumber) ?? "" }))
+        }
+        if !home.recentlyReleasedMovies.isEmpty {
+            var filters = MacLibraryFilters.none
+            filters.sort = "premiere"
+            filters.order = "desc"
+            out.append(MacHub(id: "released-movies", title: "Nylig utgitte filmer", items: home.recentlyReleasedMovies,
+                              seeAll: .library(MacLibraryRef(kind: .movies), tab: .library, filters: filters)))
         }
         return out
     }
@@ -172,23 +193,9 @@ private struct MacHomeHubs: View {
                                items: page?.items ?? [], seeAll: .library(ref, tab: .library, filters: filters)))
         }
         libraryRows = hubs
-        if libraries.contains(where: { $0.type == "shows" }) {
-            aired = await MacHomeHubs.recentlyAired(api: api)
-        }
         if model.isAdmin, data.extras?.usesJellyfin == false {
             tmdbMissing = await api.macMissingTMDBKey()
         }
-    }
-
-    /// Episoder sendt de siste 30 dagene (kalenderen), nyeste først.
-    static func recentlyAired(api: APIClient) async -> [ItemSummary] {
-        let formatter = DateFormatter()
-        formatter.dateFormat = "yyyy-MM-dd"
-        formatter.locale = Locale(identifier: "en_US_POSIX")
-        let to = formatter.string(from: Date())
-        let from = formatter.string(from: Date().addingTimeInterval(-30 * 86400))
-        guard let calendar = try? await api.calendar(from: from, to: to, mine: false) else { return [] }
-        return Array(calendar.days.flatMap(\.libraryItems).reversed().prefix(40))
     }
 }
 
