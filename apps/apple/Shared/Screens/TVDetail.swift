@@ -594,7 +594,7 @@ struct TVShowPage: View {
         VStack(alignment: .leading, spacing: 14) {
             TVTitleArt(logo: detail.logoUrl ?? show?.logoUrl, title: detail.showTitle ?? showDetail.title, maxWidth: 600, maxHeight: 150)
             if let episode = current {
-                Text(episode.title.isEmpty ? "Episode \(episode.episodeNumber ?? 0)" : episode.title)
+                Text(Format.episodeTitle(episode))
                     .font(.system(size: 34, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -965,7 +965,7 @@ struct TVEpisodeCard: View {
             .tvDefaultFocus(prefersDefault, in: focusNamespace)
             .itemContextMenu(episode)
             VStack(alignment: .leading, spacing: 3) {
-                Text(episode.title.isEmpty ? "Episode \(episode.episodeNumber ?? 0)" : episode.title)
+                Text(Format.episodeTitle(episode))
                     .font(.system(size: 24, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)

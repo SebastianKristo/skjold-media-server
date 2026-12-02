@@ -58,10 +58,18 @@ final class AppModel {
     private(set) var qualities: [QualityProfile] = QualityProfile.defaults
 
     var selectedTab: AppTab = .home
+    /// iPad: fanene der en side er lagt på stakken (da er fanekapselen nederst skjult, som hos Plex).
+    private(set) var padPushedTabs: Set<AppTab> = []
     /// Bumped whenever watched state / metadata changes so screens reload.
     var libraryVersion = 0
     /// macOS: a play request the root view turns into a player window.
     var pendingPlayRequest: PlayRequest?
+    /// macOS: forespørslene som er laget i denne økten. Spillervinduer macOS gjenoppretter fra forrige gang har en
+    /// annen `nonce` og lukkes (MacPlayerWindowGate i SkjoldApp.swift).
+    @ObservationIgnored private var sessionPlayRequests: Set<UUID> = []
+    /// Tittelen i spilleren (PlayerTitleLinks.swift): en side appen bak spilleren skal åpne. Navigasjonen som viser
+    /// siden (TabRoot, TV-stakkene, Mac-ruteren) tar den og setter den tilbake til nil.
+    var openItemRequest: OpenItemRequest?
     /// «Koble til en enhet» opened from a `skjold://link?code=…` link; shown once signed in.
     var linkRequest: LinkRequest?
 
@@ -70,8 +78,19 @@ final class AppModel {
     /// «Hvem ser på?» is showing (after sign-in on household devices, or from the avatar / «Bytt profil»).
     var showProfilePicker = false
 
+    /// «Prøv uten server»: eksempelinnhold fra demo-serveren i appen (Shared/Demo). Adresse, token og bruker lagres
+    /// aldri, så neste oppstart begynner på oppsettet igjen.
+    private(set) var isDemo = false
+
+    /// Testkrok for skjermbilder fra simulatoren (.github/workflows/apple-skjermbilder.yml i skjold-media-server):
+    /// `-SkjoldOpen item:<id> | person:<id> | seeAll:shows | seeAll:movies | search | home`. Hentes én gang av Hjem
+    /// (`takeLaunchRoute()`). Uten startargumentet er den tom og gjør ingenting – også i utgivelsesbygg.
+    @ObservationIgnored private var launchRoute = UserDefaults.standard.string(forKey: "SkjoldOpen")
+
     let network = NetworkMonitor()
     let progressQueue = ProgressQueue()
+    /// «Neste episode»: episoder på rad som har startet av seg selv (lever mellom spillerne, lagres ikke).
+    let autoNext = AutoNextChain()
     #if !os(tvOS)
     let downloads = DownloadManager()
     #endif
@@ -80,8 +99,14 @@ final class AppModel {
     private static let userKey = "cachedUser"
 
     init() {
-        if let saved = UserDefaults.standard.string(forKey: Self.serverKey), let url = URL(string: saved) {
-            serverURL = url
+        if let saved = UserDefaults.standard.string(forKey: Self.serverKey) {
+            if let url = URL(string: saved), url.scheme != nil, url.host() != nil {
+                serverURL = url
+            } else {
+                // Ugyldig lagret adresse: nullstill, så appen viser oppsettet i stedet for å feile senere.
+                StartupLog.warning("Lagret serveradresse kunne ikke leses og ble fjernet")
+                UserDefaults.standard.removeObject(forKey: Self.serverKey)
+            }
         }
         network.onReconnect = { [weak self] in
             Task { await self?.refreshSession() }
@@ -154,23 +179,50 @@ final class AppModel {
 
     func bootstrap() async {
         guard phase == .launching else { return }
+        StartupLog.step("bootstrap: start")
+        // Testkrok: `-SkjoldDemo YES` starter demoen med en gang (skjermbilder fra simulatoren i CI).
+        if UserDefaults.standard.bool(forKey: "SkjoldDemo") {
+            StartupLog.step("bootstrap: demo (-SkjoldDemo)")
+            LaunchHook.applyOrientation()
+            startDemo()
+            LaunchHook.openPostPlayIfAsked(model: self)
+            LaunchHook.playIfAsked(model: self)
+            return
+        }
         guard let serverURL else {
+            StartupLog.step("bootstrap: ingen server lagret → oppsettet")
             phase = .needsServer
             return
         }
+        StartupLog.step("bootstrap: leser token fra nøkkelringen")
         token = Keychain.token(for: serverURL.absoluteString)
+        #if DEBUG
+        // Testkrok (bare Debug): `-SkjoldTestToken <token>` logger inn uten nøkkelringen (oppstartstesten i CI, der et
+        // ad hoc-signert bygg ellers får spørsmål om tilgang til nøkkelringen).
+        if let testToken = UserDefaults.standard.string(forKey: "SkjoldTestToken"), !testToken.isEmpty {
+            token = testToken
+        }
+        #endif
         guard token != nil else {
+            StartupLog.step("bootstrap: ingen token → innlogging")
             phase = .needsLogin
             serverInfo = try? await api.systemInfo()
             return
         }
-        if let data = UserDefaults.standard.data(forKey: Self.userKey),
-           let cached = try? JSONDecoder().decode(User.self, from: data) {
-            user = cached
+        if let data = UserDefaults.standard.data(forKey: Self.userKey) {
+            if let cached = try? JSONDecoder().decode(User.self, from: data) {
+                user = cached
+            } else {
+                // Lagret bruker fra en eldre versjon som ikke kan leses: glem den, serveren sender den på nytt.
+                StartupLog.warning("Bufret bruker kunne ikke leses og ble fjernet")
+                UserDefaults.standard.removeObject(forKey: Self.userKey)
+            }
         }
+        StartupLog.step("bootstrap: innlogget → hovedvinduet")
         phase = .ready
         await refreshSession()
         await loadProfiles(presentIfHousehold: true)
+        StartupLog.step("bootstrap: økten er oppdatert")
     }
 
     /// Re-validates the token and refreshes user, server info and qualities. Silent when offline.
@@ -181,6 +233,8 @@ final class AppModel {
             let me = try await api.me()
             setUser(me)
             if let list = try? await api.qualities(), !list.isEmpty { qualities = list }
+            // Demoen rører ikke køen med fremdrift eller nedlastingene fra en ekte server.
+            guard !isDemo else { return }
             await flushProgress()
             #if !os(tvOS)
             downloads.resumePending()
@@ -388,6 +442,11 @@ final class AppModel {
         } else {
             target = url.pathComponents.contains(where: { $0.lowercased() == "se-sammen" }) ? "se-sammen" : url.lastPathComponent.lowercased()
         }
+        // Demoen har verken «Se sammen» eller «Koble til en enhet».
+        if isDemo, ["party", "se-sammen", "link"].contains(target) {
+            DemoMode.presentUnavailableNotice()
+            return
+        }
         switch target {
         case "party", "se-sammen":
             // skjold://party?code=ABCD1234, skjold://se-sammen/ABCD1234 or <server>/se-sammen/ABCD1234 («Se sammen»).
@@ -454,13 +513,77 @@ final class AppModel {
         await loadProfiles()
     }
 
+    /// Ber appen bak spilleren åpne en side (serie, sesong, episode eller film).
+    func openItem(_ id: String) {
+        openItemRequest = OpenItemRequest(itemId: id)
+    }
+
+    func setPadPushed(_ tab: AppTab, _ pushed: Bool) {
+        if pushed { padPushedTabs.insert(tab) } else { padPushedTabs.remove(tab) }
+    }
+
+    /// Ruten fra `-SkjoldOpen` (bare første gang); nil uten startargumentet.
+    func takeLaunchRoute() -> LaunchHook.Route? {
+        defer { launchRoute = nil }
+        return launchRoute.flatMap(LaunchHook.Route.init)
+    }
+
+    // MARK: Demo («Prøv uten server»)
+
+    /// Åpner appen med eksempelinnholdet. Ingenting lagres i UserDefaults eller nøkkelringen.
+    func startDemo() {
+        guard !isDemo else { return }
+        PartySession.shared.clear()
+        DemoServer.shared.reset()
+        DemoMode.isActive = true
+        isDemo = true
+        serverURL = DemoMode.baseURL
+        token = DemoMode.token
+        serverInfo = try? JSONDecoder().decode(SystemInfo.self, from: DemoServer.shared.systemInfoJSON())
+        user = try? JSONDecoder().decode(User.self, from: DemoServer.shared.userJSON())
+        qualities = QualityProfile.defaults
+        profiles = []
+        showProfilePicker = false
+        linkRequest = nil
+        selectedTab = .home
+        libraryVersion += 1
+        phase = .ready
+        Task { await refreshSession() }
+    }
+
+    /// «Avslutt demo»: tilbake til oppsettet, med den sist brukte ekte serveren (om noen) i adressefeltet.
+    func exitDemo() {
+        guard isDemo else { return }
+        PartySession.shared.clear()
+        isDemo = false
+        DemoMode.isActive = false
+        token = nil
+        user = nil
+        serverInfo = nil
+        profiles = []
+        showProfilePicker = false
+        qualities = QualityProfile.defaults
+        serverURL = UserDefaults.standard.string(forKey: Self.serverKey).flatMap { URL(string: $0) }
+        selectedTab = .home
+        libraryVersion += 1
+        phase = .needsServer
+    }
+
     func logout() async {
+        if isDemo {
+            exitDemo()
+            return
+        }
         await PartySession.shared.leave()
         try? await api.logout()
         signOutLocally()
     }
 
     func signOutLocally() {
+        if isDemo {
+            exitDemo()
+            return
+        }
         if let serverURL { Keychain.setToken(nil, for: serverURL.absoluteString) }
         PartySession.shared.clear()
         token = nil
@@ -472,6 +595,10 @@ final class AppModel {
     }
 
     func changeServer() {
+        if isDemo {
+            exitDemo()
+            return
+        }
         PartySession.shared.clear()
         showProfilePicker = false
         phase = .needsServer
@@ -480,6 +607,7 @@ final class AppModel {
 
     private func setUser(_ user: User) {
         self.user = user
+        guard !isDemo else { return }
         if let data = try? JSONEncoder().encode(user) {
             UserDefaults.standard.set(data, forKey: Self.userKey)
         }
@@ -522,7 +650,7 @@ final class AppModel {
               audioIndex: Int? = nil, mediaSourceId: String? = nil, partyCode: String? = nil) {
         #if os(iOS)
         // A Chromecast is connected: play on the TV (the phone is the remote). «Se sammen» always plays here.
-        if CastManager.shared.isConnected, partyCode == nil {
+        if CastManager.shared.isConnected, partyCode == nil, !isDemo {
             CastManager.shared.cast(itemId: itemId, startPosition: startPosition, subtitleChoice: subtitleChoice)
             return
         }
@@ -530,10 +658,16 @@ final class AppModel {
         let request = PlayRequest(itemId: itemId, startPosition: startPosition, subtitleChoice: subtitleChoice,
                                   audioIndex: audioIndex, mediaSourceId: mediaSourceId, partyCode: partyCode)
         #if os(macOS)
+        sessionPlayRequests.insert(request.nonce)
         pendingPlayRequest = request
         #else
         PlayerPresenter.shared.present(request, model: self)
         #endif
+    }
+
+    /// Om forespørselen ble laget i denne økten (ikke gjenopprettet av macOS fra forrige gang).
+    func isCurrentSession(_ request: PlayRequest) -> Bool {
+        sessionPlayRequests.contains(request.nonce)
     }
 
     /// Sends a progress report; queues it for later when offline.
@@ -542,7 +676,7 @@ final class AppModel {
     func reportProgress(_ report: ProgressReport, finishInBackground: Bool = false) {
         let api = self.api
         #if os(iOS) || os(tvOS)
-        let assertion: BackgroundAssertion? = finishInBackground
+        let assertion: BackgroundAssertion? = finishInBackground && !isDemo
             ? BackgroundAssertion(name: "Skjold-fremdrift", onExpire: { [weak self] in self?.progressQueue.enqueue(report) })
             : nil
         #endif
@@ -551,7 +685,7 @@ final class AppModel {
                 try await api.reportProgress(report)
                 if report.event == "stop" { libraryVersion += 1 }
             } catch {
-                progressQueue.enqueue(report)
+                if !isDemo { progressQueue.enqueue(report) }
                 if report.event == "stop" { libraryVersion += 1 }
             }
             #if os(iOS) || os(tvOS)
@@ -561,7 +695,7 @@ final class AppModel {
     }
 
     func flushProgress() async {
-        guard !progressQueue.pending.isEmpty else { return }
+        guard !isDemo, !progressQueue.pending.isEmpty else { return }
         await progressQueue.flush(using: api)
         libraryVersion += 1
     }
@@ -601,3 +735,9 @@ final class BackgroundAssertion {
     }
 }
 #endif
+
+/// En side spilleren ber appen åpne. `nonce` gjør at samme side kan bes om to ganger på rad.
+struct OpenItemRequest: Equatable, Sendable {
+    let itemId: String
+    let nonce = UUID()
+}

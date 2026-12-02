@@ -30,9 +30,9 @@ final class PlayerPresenter {
         // Apple TV: the system player (Siri Remote, transport bar menus, contextual actions).
         let viewController = SkjoldPlayerViewController(controller: controller)
         #endif
-        presenter.present(viewController, animated: true) {
-            controller.start()
-        }
+        // Bestill avspillingen med en gang – serveren og strømmen laster mens spilleren glir inn.
+        controller.start()
+        presenter.present(viewController, animated: true)
     }
 
     static func topViewController() -> UIViewController? {
@@ -148,14 +148,14 @@ final class SkjoldPlayerViewController: AVPlayerViewController, AVPlayerViewCont
             })
         }
         if controller.nextEpisode != nil {
-            actions.append(UIAction(title: controller.nextEpisodeTitle, image: UIImage(systemName: "forward.end.fill")) { [weak self] _ in
-                self?.controller.playNextEpisode()
+            // «Spill av om 10» / «Spill av neste» får fokus av seg selv; det første sekundet gjør et trykk ingenting
+            // (playNextFromCard), så et trykk ment for spilleren ikke starter neste episode ved et uhell.
+            actions.append(UIAction(title: controller.nextEpisodeTitle, image: UIImage(systemName: "play.fill")) { [weak self] _ in
+                self?.controller.playNextFromCard()
             })
-            if controller.nextCountdown != nil {
-                actions.append(UIAction(title: "Se rulletekst", image: UIImage(systemName: "list.bullet.rectangle")) { [weak self] _ in
-                    self?.controller.cancelAutoplay()
-                })
-            }
+            actions.append(UIAction(title: "Lukk", image: UIImage(systemName: "xmark")) { [weak self] _ in
+                self?.controller.dismissNextOffer()
+            })
         }
         #if os(iOS)
         if !supportsTransportBarMenus, controller.isPaused, !controller.isLoading {
@@ -174,7 +174,16 @@ final class SkjoldPlayerViewController: AVPlayerViewController, AVPlayerViewCont
 
         #if os(tvOS)
         // «Undertekster» and «Innstillinger» (Kvalitet / Undertekster / Lyd / Avspillingsalternativer).
-        transportBarCustomMenuItems = TVPlayerMenuBuilder.menus(for: controller) { [weak self] in self?.refreshControls() }
+        transportBarCustomMenuItems = TVPlayerMenuBuilder.menus(
+            for: controller,
+            refresh: { [weak self] in self?.refreshControls() },
+            // «Gå til»: ingen minispiller på TV-en – spilleren lukkes (posisjonen lagres) og siden åpnes bak den.
+            open: { [weak self] id in
+                guard let self else { return }
+                self.controller.model.openItem(id)
+                self.dismiss(animated: true)
+            }
+        )
         #else
         let menus = PlayerMenuBuilder.menus(for: controller)
         if supportsTransportBarMenus {
@@ -184,10 +193,19 @@ final class SkjoldPlayerViewController: AVPlayerViewController, AVPlayerViewCont
     }
 
     #if os(tvOS)
+    // MARK: Siri Remote
+
+    /// Alle knapper på fjernkontrollen betyr at noen ser på: telleren for «Neste episode» starter på null.
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        controller.noteUserActivity()
+        super.pressesBegan(presses, with: event)
+    }
+
     // MARK: «Se sammen» – the system transport bar seeks the AVPlayer directly
 
     func playerViewController(_ playerViewController: AVPlayerViewController,
                               timeToSeekAfterUserNavigatedFrom oldTime: CMTime, to targetTime: CMTime) -> CMTime {
+        controller.noteUserActivity()
         guard let sync = controller.partySync, targetTime.seconds.isFinite else { return targetTime }
         return sync.allowsSeek(to: targetTime.seconds) ? targetTime : oldTime
     }
