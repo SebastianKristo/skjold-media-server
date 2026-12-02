@@ -29,6 +29,8 @@ struct SystemInfo: Codable, Hashable, Sendable {
     var arr: ArrCapabilities?
     /// Household profiles (docs/PROFILES.md). nil on older servers.
     var profiles: ProfilesCapabilities?
+    /// Direkte-TV (docs/DIREKTE-TV.md): antall kanaler og opptak som feilet. nil på eldre servere.
+    var liveTv: LiveTVInfo?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -40,6 +42,7 @@ struct SystemInfo: Codable, Hashable, Sendable {
         auth = c.optional(.auth)
         arr = c.optional(.arr)
         profiles = c.optional(.profiles)
+        liveTv = c.optional(.liveTv)
     }
 }
 
@@ -119,10 +122,18 @@ struct Preferences: Codable, Hashable, Sendable {
     var autoSkipIntro: Bool = false
     var autoPlayNext: Bool = true
     var metadataLanguage: String = "nb-NO"
+    /// Reklamepauser i opptak: "ask" = knappen «Hopp over reklame», "auto" = hopper over selv, "off" = ingen knapp
+    var skipCommercials: String = "ask"
+
+    /// «Hopp automatisk over reklame» i avspillingsinnstillingene
+    var autoSkipCommercials: Bool {
+        get { skipCommercials == "auto" }
+        set { skipCommercials = newValue ? "auto" : "ask" }
+    }
 
     enum CodingKeys: String, CodingKey {
         case subtitleLanguage, subtitleMode, audioLanguage, qualityWifi, qualityCellular,
-             autoSkipIntro, autoPlayNext, metadataLanguage
+             autoSkipIntro, autoPlayNext, metadataLanguage, skipCommercials
     }
 
     init() {}
@@ -137,6 +148,7 @@ struct Preferences: Codable, Hashable, Sendable {
         autoSkipIntro = c.value(.autoSkipIntro, false)
         autoPlayNext = c.value(.autoPlayNext, true)
         metadataLanguage = c.value(.metadataLanguage, "nb-NO")
+        skipCommercials = c.value(.skipCommercials, "ask")
     }
 
     /// Encodes `nil` languages as explicit JSON `null` so PATCH can clear them.
@@ -150,6 +162,7 @@ struct Preferences: Codable, Hashable, Sendable {
         try c.encode(autoSkipIntro, forKey: .autoSkipIntro)
         try c.encode(autoPlayNext, forKey: .autoPlayNext)
         try c.encode(metadataLanguage, forKey: .metadataLanguage)
+        try c.encode(skipCommercials, forKey: .skipCommercials)
     }
 }
 
@@ -250,6 +263,8 @@ struct ItemSummary: Codable, Hashable, Sendable, Identifiable {
     var seasonNumber: Int?
     var episodeNumber: Int?
     var episodeEnd: Int?
+    /// Episoder: tittelen er bare «Episode 3» (serveren fant ikke noe ekte navn). nil fra eldre servere – se Format.episodeTitle.
+    var titleIsGeneric: Bool?
     var childCount: Int?
     var unplayedCount: Int?
     var premiereDate: String?
@@ -266,7 +281,9 @@ struct ItemSummary: Codable, Hashable, Sendable, Identifiable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
         type = c.value(.type, .unknown)
-        title = c.value(.title, "")
+        // «Season 1» → «Sesong 1» overalt (kort, rader, sesongvelgeren og sesongsiden)
+        let rawTitle: String = c.value(.title, "")
+        title = type == .season ? Format.seasonTitle(rawTitle) : rawTitle
         year = c.optional(.year)
         posterUrl = c.optional(.posterUrl)
         backdropUrl = c.optional(.backdropUrl)
@@ -283,6 +300,7 @@ struct ItemSummary: Codable, Hashable, Sendable, Identifiable {
         seasonNumber = c.optional(.seasonNumber)
         episodeNumber = c.optional(.episodeNumber)
         episodeEnd = c.optional(.episodeEnd)
+        titleIsGeneric = c.optional(.titleIsGeneric)
         childCount = c.optional(.childCount)
         unplayedCount = c.optional(.unplayedCount)
         premiereDate = c.optional(.premiereDate)
@@ -480,6 +498,8 @@ struct MediaSource: Codable, Hashable, Sendable, Identifiable {
 
 enum SegmentType: String, Codable, Hashable, Sendable, CaseIterable, Identifiable {
     case intro, recap, credits, preview
+    /// Reklamepause (opptak fra Direkte-TV, funnet med Comskip eller svart bilde + stillhet)
+    case commercial
 
     var id: String { rawValue }
 
@@ -494,6 +514,7 @@ enum SegmentType: String, Codable, Hashable, Sendable, CaseIterable, Identifiabl
         case .recap: "Sammendrag"
         case .credits: "Rulletekst"
         case .preview: "Forhåndsvisning"
+        case .commercial: "Reklame"
         }
     }
 }
@@ -611,6 +632,10 @@ struct HomeResponse: Codable, Hashable, Sendable {
     var nextUp: [ItemSummary]
     var recentMovies: [ItemSummary]
     var recentShows: [ItemSummary]
+    /// «Nylig utgitte episoder»: utgitt de siste 60 dagene, nyeste først, sette og usette (nyere servere).
+    var recentlyReleasedEpisodes: [ItemSummary]
+    /// «Nylig utgitte filmer»: samme utvalg for filmer (nyere servere).
+    var recentlyReleasedMovies: [ItemSummary]
     var featured: [ItemDetail]
     var rows: [HomeRow]
     /// «Populært på serveren» (optional; newer servers).
@@ -623,6 +648,8 @@ struct HomeResponse: Codable, Hashable, Sendable {
         nextUp = c.value(.nextUp, [])
         recentMovies = c.value(.recentMovies, [])
         recentShows = c.value(.recentShows, [])
+        recentlyReleasedEpisodes = c.value(.recentlyReleasedEpisodes, [])
+        recentlyReleasedMovies = c.value(.recentlyReleasedMovies, [])
         featured = c.value(.featured, [])
         rows = c.value(.rows, [])
     }
@@ -684,7 +711,47 @@ struct Genre: Codable, Hashable, Sendable, Identifiable {
     var name: String
     var count: Int?
     var backdropUrl: String?
+    /// Dempet farge til flisen i «Kategorier» («#386270»). Mangler hos eldre servere.
+    var color: String?
     var id: String { name }
+}
+
+/// En rad i «Anbefalt» på biblioteksidene (`GET /api/recommended?layout=extended`).
+struct LibraryRow: Decodable, Identifiable, Sendable {
+    var key: String
+    var title: String
+    /// Spørrestreng til «Se alle» («?tab=library&sort=added&order=desc»).
+    var seeAll: String?
+    var items: [ItemSummary]
+    var id: String { key }
+
+    enum CodingKeys: String, CodingKey { case key, title, seeAll, items }
+
+    init(key: String, title: String, seeAll: String? = nil, items: [ItemSummary]) {
+        self.key = key
+        self.title = title
+        self.seeAll = seeAll
+        self.items = items
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        title = c.value(.title, "")
+        key = c.value(.key, title)
+        seeAll = c.optional(.seeAll)
+        items = c.value(.items, [])
+    }
+}
+
+struct LibraryRowsResponse: Decodable, Sendable {
+    var rows: [LibraryRow]
+
+    enum CodingKeys: String, CodingKey { case rows }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        rows = c.value(.rows, [])
+    }
 }
 
 struct Person: Codable, Hashable, Sendable, Identifiable {
@@ -697,16 +764,129 @@ struct Person: Codable, Hashable, Sendable, Identifiable {
 struct PersonCreditItem: Decodable, Hashable, Sendable, Identifiable {
     var summary: ItemSummary
     var role: String
+    /// Biblioteket tittelen ligger i (personsiden: «Mediebiblioteker»).
+    var libraryId: String?
 
     var id: String { summary.id + "|" + role }
 
-    enum CodingKeys: String, CodingKey { case role }
+    enum CodingKeys: String, CodingKey { case role, libraryId }
 
     init(from decoder: Decoder) throws {
         summary = try ItemSummary(from: decoder)
         let c = try decoder.container(keyedBy: CodingKeys.self)
         role = c.value(.role, "")
+        libraryId = c.optional(.libraryId)
     }
+}
+
+/// Personsiden (docs/API.md «Personsiden»): en lenke til en profil (Instagram, X, IMDb …).
+struct PersonLink: Decodable, Hashable, Sendable {
+    var kind: String
+    var url: String
+}
+
+/// Et bibliotek personen finnes i («Mediebiblioteker»).
+struct PersonLibrary: Decodable, Hashable, Sendable, Identifiable {
+    var id: String
+    var name: String
+    var type: String
+    var count: Int
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        name = c.value(.name, "")
+        type = c.value(.type, "movies")
+        count = c.value(.count, 0)
+    }
+
+    enum CodingKeys: String, CodingKey { case id, name, type, count }
+}
+
+/// «Kjent for»: en kjent tittel fra TMDB, også titler som ikke finnes på serveren (`item` er satt når den gjør det).
+struct PersonKnownFor: Decodable, Hashable, Sendable, Identifiable {
+    var tmdbId: Int
+    var mediaType: String
+    var title: String
+    var year: Int?
+    var posterUrl: String?
+    var episodeCount: Int?
+    var seasonCount: Int?
+    var itemId: String?
+    var item: ItemSummary?
+
+    var id: String { "\(mediaType):\(tmdbId)" }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tmdbId = try c.decode(Int.self, forKey: .tmdbId)
+        mediaType = c.value(.mediaType, "movie")
+        title = c.value(.title, "")
+        year = c.optional(.year)
+        posterUrl = c.optional(.posterUrl)
+        episodeCount = c.optional(.episodeCount)
+        seasonCount = c.optional(.seasonCount)
+        itemId = c.optional(.itemId)
+        item = c.optional(.item)
+    }
+
+    enum CodingKeys: String, CodingKey { case tmdbId, mediaType, title, year, posterUrl, episodeCount, seasonCount, itemId, item }
+}
+
+/// «Utvalgte videoer»: en trailer eller et ekstramateriale fra en tittel personen er med i.
+struct PersonExtra: Decodable, Hashable, Sendable, Identifiable {
+    var id: String
+    var title: String
+    var kind: String
+    var runtime: Double?
+    var thumbUrl: String?
+    var premiereDate: String?
+    var parentId: String
+    var parentTitle: String
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        title = c.value(.title, "")
+        kind = c.value(.kind, "other")
+        runtime = c.optional(.runtime)
+        thumbUrl = c.optional(.thumbUrl)
+        premiereDate = c.optional(.premiereDate)
+        parentId = c.value(.parentId, "")
+        parentTitle = c.value(.parentTitle, "")
+    }
+
+    enum CodingKeys: String, CodingKey { case id, title, kind, runtime, thumbUrl, premiereDate, parentId, parentTitle }
+}
+
+/// Én rad i filmografien: skuespiller (`acting`), opptreden som seg selv (`self`) eller stab (`crew`, med avdeling).
+struct FilmographyEntry: Decodable, Hashable, Sendable, Identifiable {
+    var tmdbId: Int?
+    var mediaType: String
+    var title: String
+    var year: Int?
+    var kind: String
+    var role: String?
+    var department: String?
+    var episodeCount: Int?
+    var itemId: String?
+
+    var id: String { [kind, department ?? "", mediaType, tmdbId.map(String.init) ?? itemId ?? title].joined(separator: "|") }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        tmdbId = c.optional(.tmdbId)
+        mediaType = c.value(.mediaType, "movie")
+        title = c.value(.title, "")
+        year = c.optional(.year)
+        kind = c.value(.kind, "acting")
+        role = c.optional(.role)
+        department = c.optional(.department)
+        episodeCount = c.optional(.episodeCount)
+        itemId = c.optional(.itemId)
+    }
+
+    enum CodingKeys: String, CodingKey { case tmdbId, mediaType, title, year, kind, role, department, episodeCount, itemId }
 }
 
 struct PersonDetail: Decodable, Hashable, Sendable {
@@ -719,6 +899,15 @@ struct PersonDetail: Decodable, Hashable, Sendable {
     var deathday: String?
     var placeOfBirth: String?
     var items: [PersonCreditItem]
+    // Personsiden (docs/API.md «Personsiden»); tomme fra eldre servere.
+    var jobs: [String] = []
+    var links: [PersonLink] = []
+    var serverName: String?
+    var libraries: [PersonLibrary] = []
+    var knownForTitles: [PersonKnownFor] = []
+    var watched: [ItemSummary] = []
+    var extras: [PersonExtra] = []
+    var filmography: [FilmographyEntry] = []
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -730,11 +919,20 @@ struct PersonDetail: Decodable, Hashable, Sendable {
         birthday = c.optional(.birthday)
         deathday = c.optional(.deathday)
         placeOfBirth = c.optional(.placeOfBirth)
-        items = c.value(.items, [])
+        items = (c.optional(.items) as LenientList<PersonCreditItem>?)?.values ?? []
+        jobs = c.value(.jobs, [])
+        links = (c.optional(.links) as LenientList<PersonLink>?)?.values ?? []
+        serverName = c.optional(.serverName)
+        libraries = (c.optional(.libraries) as LenientList<PersonLibrary>?)?.values ?? []
+        knownForTitles = (c.optional(.knownForTitles) as LenientList<PersonKnownFor>?)?.values ?? []
+        watched = (c.optional(.watched) as LenientList<ItemSummary>?)?.values ?? []
+        extras = (c.optional(.extras) as LenientList<PersonExtra>?)?.values ?? []
+        filmography = (c.optional(.filmography) as LenientList<FilmographyEntry>?)?.values ?? []
     }
 
     enum CodingKeys: String, CodingKey {
         case id, name, profileUrl, knownFor, biography, birthday, deathday, placeOfBirth, items
+        case jobs, links, serverName, libraries, knownForTitles, watched, extras, filmography
     }
 }
 

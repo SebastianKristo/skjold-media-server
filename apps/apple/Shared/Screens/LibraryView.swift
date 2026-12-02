@@ -5,6 +5,8 @@ struct LibraryView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.layout) private var layout
     let kind: LibraryKind
+    /// Åpnet fra en annen side (iPad: ‹ i toppfeltet).
+    var pushed = false
 
     @State private var items: [ItemSummary] = []
     @State private var total = 0
@@ -17,8 +19,9 @@ struct LibraryView: View {
     @State private var isLoading = false
     @State private var errorMessage: String?
 
-    init(kind: LibraryKind, initialGenre: String? = nil) {
+    init(kind: LibraryKind, initialGenre: String? = nil, pushed: Bool = false) {
         self.kind = kind
+        self.pushed = pushed
         _genre = State(initialValue: initialGenre)
     }
 
@@ -37,12 +40,50 @@ struct LibraryView: View {
     }
 
     private var columns: [GridItem] {
-        [GridItem(.adaptive(minimum: layout.posterWidth, maximum: layout.posterWidth * 1.35), spacing: layout.cardSpacing, alignment: .top)]
+        #if os(iOS)
+        // iPad: samme rutenett som «Se alle»-arket (Plex: 157 pt brede plakater, 28 mellom kolonnene, 17 mellom radene)
+        if PhoneMetrics.regular {
+            return PadGrid.columns
+        }
+        #endif
+        return [GridItem(.adaptive(minimum: layout.posterWidth, maximum: layout.posterWidth * 1.35), spacing: layout.cardSpacing, alignment: .top)]
     }
 
+    /// Sidemargen: på iOS den samme som resten av appen (PhoneMetrics), så tittel, filtre og plakater står på linje.
+    private var gutter: CGFloat {
+        #if os(iOS)
+        PhoneMetrics.gutter
+        #else
+        layout.gutter
+        #endif
+    }
+
+    private var pageTitle: String { genre ?? kind.title }
+
     var body: some View {
+        #if os(iOS)
+        // iPad: som Plex – «Anbefalt / Bla gjennom / Kategorier» (PadLibrary.swift). iPhone har LibrariesView.
+        if PhoneMetrics.regular {
+            AnyView(PadLibraryView(kind: kind, genre: genre, pushed: pushed))
+        } else {
+            AnyView(standardBody)
+        }
+        #else
+        standardBody
+        #endif
+    }
+
+    private var standardBody: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
+                #if os(iOS)
+                // Egen tittel i stedet for systemets store tittel, som står med en annen marg enn innholdet
+                Text(pageTitle)
+                    .font(.system(size: 34, weight: .bold))
+                    .lineLimit(1)
+                    .padding(.horizontal, gutter)
+                    .accessibilityAddTraits(.isHeader)
+                #endif
                 filterBar
 
                 if let errorMessage, items.isEmpty {
@@ -53,15 +94,15 @@ struct LibraryView: View {
                                            description: Text("Prøv å endre filtrene."))
                         .padding(.top, 40)
                 } else {
-                    LazyVGrid(columns: columns, alignment: .leading, spacing: layout.cardSpacing * 1.6) {
+                    LazyVGrid(columns: columns, alignment: .leading, spacing: gridRowSpacing) {
                         StaggeredForEach(items) { item in
-                            PosterCard(item: item)
+                            card(item)
                                 .onAppear {
                                     if item.id == items.last?.id { Task { await loadMore() } }
                                 }
                         }
                     }
-                    .padding(.horizontal, layout.gutter)
+                    .padding(.horizontal, gutter)
                     #if os(tvOS)
                     .focusSection()
                     #endif
@@ -85,8 +126,14 @@ struct LibraryView: View {
         #else
         .background(Theme.background.ignoresSafeArea())
         #endif
-        .navigationTitle(genre ?? kind.title)
-        #if !os(tvOS)
+        .navigationTitle(pageTitle)
+        #if os(iOS)
+        // Tittelen står i innholdet; sorteringen er første knapp i filterraden (ikke oppe i toppen)
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .principal) { Color.clear.frame(width: 1, height: 1).accessibilityHidden(true) }
+        }
+        #elseif os(macOS)
         .toolbar {
             ToolbarItem(placement: .primaryAction) { sortMenu }
         }
@@ -94,6 +141,26 @@ struct LibraryView: View {
         .task { await loadGenres() }
         .task(id: filterKey) { await reload() }
         .skjoldRefreshable { await reload() }
+    }
+
+    @ViewBuilder
+    private func card(_ item: ItemSummary) -> some View {
+        #if os(iOS)
+        if PhoneMetrics.regular {
+            PadPosterCard(item: item)
+        } else {
+            PosterCard(item: item)
+        }
+        #else
+        PosterCard(item: item)
+        #endif
+    }
+
+    private var gridRowSpacing: CGFloat {
+        #if os(iOS)
+        if PhoneMetrics.regular { return PadGrid.rowSpacing }
+        #endif
+        return layout.cardSpacing * 1.6
     }
 
     private var emptyTitle: String {
@@ -109,6 +176,9 @@ struct LibraryView: View {
             HStack(spacing: 10) {
                 #if os(tvOS)
                 sortMenu
+                #elseif os(iOS)
+                sortChip
+                LibraryAdminChip(kind: kind)
                 #endif
                 FilterChip(title: "Usett", systemImage: "eye.slash", isOn: unplayedOnly) { unplayedOnly.toggle() }
                 FilterChip(title: "Favoritter", systemImage: "heart", isOn: favoritesOnly) { favoritesOnly.toggle() }
@@ -122,7 +192,7 @@ struct LibraryView: View {
                     }
                 }
             }
-            .padding(.horizontal, layout.gutter)
+            .padding(.horizontal, gutter)
             #if os(tvOS)
             .padding(.vertical, 20)
             #endif
@@ -132,6 +202,44 @@ struct LibraryView: View {
         #if os(tvOS)
         .focusSection()
         #endif
+    }
+
+    #if os(iOS)
+    /// Sorteringen som en brikke først i filterraden, med valgt rekkefølge som tekst («Tittel», «Nylig lagt til» …).
+    private var sortChip: some View {
+        Menu {
+            sortOptions
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.up.arrow.down")
+                Text(sort.label).lineLimit(1).fixedSize()
+            }
+            .font(.subheadline.weight(.medium))
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .foregroundStyle(Color.primary)
+            .contentShape(Capsule())
+            .skjoldGlass(in: Capsule(), interactive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Sorter: \(sort.label)")
+        .onChange(of: sort) { _, newValue in
+            ascending = newValue.defaultAscending
+        }
+    }
+    #endif
+
+    @ViewBuilder
+    private var sortOptions: some View {
+        Picker("Sorter etter", selection: $sort) {
+            ForEach(ItemSort.allCases) { option in
+                Text(option.label).tag(option)
+            }
+        }
+        Picker("Rekkefølge", selection: $ascending) {
+            Text("Stigende").tag(true)
+            Text("Synkende").tag(false)
+        }
     }
 
     private var sortMenu: some View {
@@ -210,7 +318,8 @@ struct FilterChip: View {
         Button(action: action) {
             HStack(spacing: 6) {
                 if let systemImage { Image(systemName: isOn ? systemImage + ".fill" : systemImage) }
-                Text(title)
+                // Hele teksten alltid («Usett», ikke «Us…»)
+                Text(title).lineLimit(1).fixedSize()
             }
             .font(.subheadline.weight(.medium))
             #if !os(tvOS)

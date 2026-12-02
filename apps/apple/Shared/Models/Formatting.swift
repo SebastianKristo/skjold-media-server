@@ -68,6 +68,39 @@ enum Format {
         }
     }
 
+    /// Jellyfin gir sesongtitlene på engelsk («Season 1», «Specials»). Vis «Sesong 1» og «Spesialepisoder».
+    /// Egne titler (for eksempel «Sesong 1» fra skanneren eller et navn som «Del 2») står som de er.
+    static func seasonTitle(_ title: String) -> String {
+        let trimmed = title.trimmingCharacters(in: .whitespaces)
+        if trimmed.compare("Specials", options: .caseInsensitive) == .orderedSame { return "Spesialepisoder" }
+        if let match = trimmed.wholeMatch(of: /[Ss]eason\s+(\d+)/), let number = Int(match.1) {
+            return number == 0 ? "Spesialepisoder" : "Sesong \(number)"
+        }
+        return title
+    }
+
+    /// Tittelen er bare «Episode 3», «Ep. 3», «Del 3», «Part 3» eller tom (samme regel som serveren og web).
+    static func isGenericEpisodeTitle(_ title: String) -> Bool {
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        return t.isEmpty || t.wholeMatch(of: /(?i)(episode|episod|ep\.?|del|part)\s*\d+/) != nil
+    }
+
+    /// Episodelister og episodekort: nummer først, så navnet – «3. Brevet». Er navnet generisk, bare «Episode 3»
+    /// (aldri «3. Episode 3»). Dobbeltepisoder: «3–4. Navn». Uten nummer: bare tittelen.
+    static func episodeTitle(_ title: String, number: Int?, end: Int? = nil, isGeneric: Bool? = nil) -> String {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let number else { return name.isEmpty ? "Episode" : name }
+        var n = "\(number)"
+        if let end, end > number { n += "–\(end)" }
+        let generic = (isGeneric ?? false) || isGenericEpisodeTitle(name)
+        return generic ? "Episode \(n)" : "\(n). \(name)"
+    }
+
+    /// Samme som over, for en episode fra API-et.
+    static func episodeTitle(_ item: ItemSummary) -> String {
+        episodeTitle(item.title, number: item.episodeNumber, end: item.episodeEnd, isGeneric: item.titleIsGeneric)
+    }
+
     /// "S1:E3"
     static func episodeCode(season: Int?, episode: Int?) -> String? {
         switch (season, episode) {
@@ -142,6 +175,16 @@ extension ItemSummary {
         return parts.joined(separator: " · ")
     }
 
+    /// Episodens ekte navn, eller nil når tittelen bare er «Episode 3» (kort med «S1:E3» viser da ikke tittelen).
+    var episodeName: String? {
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if titleIsGeneric == true || Format.isGenericEpisodeTitle(name) { return nil }
+        return name
+    }
+
+    /// Episodelister: «3. Brevet» (bare «Episode 3» når navnet er generisk).
+    var episodeListTitle: String { type == .episode ? Format.episodeTitle(self) : title }
+
     /// Title used on cards: show title for episodes.
     var cardTitle: String {
         if type == .episode, let showTitle { return showTitle }
@@ -166,7 +209,7 @@ extension ItemSummary {
         case .episode:
             let parsed = showTitle == nil ? fileNameEpisode : nil
             let code = Format.episodeCode(season: seasonNumber ?? parsed?.season, episode: episodeNumber ?? parsed?.episode)
-            let name = parsed.map { $0.name } ?? title
+            let name = parsed.map { $0.name } ?? episodeName
             // Ikke gjenta tittelen på kortet
             let shown = name == cardTitle ? nil : name
             let line = [code, shown].compactMap { $0 }.joined(separator: " · ")

@@ -12,10 +12,34 @@ struct PlayQueuePanel: View {
     var cardWidth: CGFloat
     /// Luft til venstre og høyre, lik resten av spilleren.
     var gutter: CGFloat
+    /// iPhone / iPad (som Plex, eierens ønske 1.12.2026): bare «Spillekø» i systemskrift over raden, ingen teller
+    /// eller lukkeknapp, kort med små hjørner og spill-symbol bare på den neste. Spilleren legger svart bak.
+    var plexStyle = false
     let onSelect: (ItemSummary) -> Void
     let onClose: () -> Void
 
     var body: some View {
+        if plexStyle { plexBody } else { standardBody }
+    }
+
+    /// Plex på iPad (målt i eierens skjermbilde, 1,653 px per pt): «Spillekø» 20 pt fet hvit 24 fra kanten, 12 ned til
+    /// kortene (157 × 88, 16 mellom, hjørner 5), tittel 15 og grå «S3 • E1 • Serie» 13 under, 48 fra bunnen.
+    private var plexBody: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Spillekø")
+                .font(.system(size: 20, weight: .bold))
+                .padding(.horizontal, gutter)
+                .accessibilityAddTraits(.isHeader)
+            row(spacing: 16, plex: true)
+        }
+        .padding(.bottom, 34)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .foregroundStyle(.white)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Spillekø")
+    }
+
+    private var standardBody: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .center, spacing: 10) {
                 Text("Spillekø")
@@ -30,29 +54,7 @@ struct PlayQueuePanel: View {
             }
             .padding(.horizontal, gutter)
 
-            ScrollViewReader { proxy in
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack(alignment: .top, spacing: 14) {
-                        ForEach(Array(controller.queue.enumerated()), id: \.element.id) { index, item in
-                            let isCurrent = item.id == controller.itemId
-                            PlayQueueCard(controller: controller, item: item, isCurrent: isCurrent,
-                                          isNext: !isCurrent && index == 1 && controller.queue.first?.id == controller.itemId,
-                                          width: cardWidth) {
-                                onSelect(item)
-                            }
-                            .id(item.id)
-                        }
-                    }
-                    .scrollTargetLayout()
-                }
-                .contentMargins(.horizontal, gutter, for: .scrollContent)
-                .scrollTargetBehavior(.viewAligned)
-                // Ny episode i gang: køen starter på den igjen – rull tilbake til starten.
-                .onChange(of: controller.queue.first?.id) { _, id in
-                    guard let id else { return }
-                    withAnimation(Motion.standard) { proxy.scrollTo(id, anchor: .leading) }
-                }
-            }
+            row(spacing: 14, plex: false)
         }
         .padding(.top, 18)
         .padding(.bottom, 14)
@@ -73,6 +75,35 @@ struct PlayQueuePanel: View {
         .accessibilityLabel("Spillekø")
     }
 
+    /// Raden med kort. En vannrett ScrollView tar all høyden den får; uten fixedSize fylte køen hele skjermen, så
+    /// overskriften havnet oppå tittelen øverst i spilleren (eierens skjermbilde 1.12.2026).
+    private func row(spacing: CGFloat, plex: Bool) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                LazyHStack(alignment: .top, spacing: spacing) {
+                    ForEach(Array(controller.queue.enumerated()), id: \.element.id) { index, item in
+                        let isCurrent = item.id == controller.itemId
+                        PlayQueueCard(controller: controller, item: item, isCurrent: isCurrent,
+                                      isNext: !isCurrent && index == 1 && controller.queue.first?.id == controller.itemId,
+                                      width: cardWidth, plex: plex) {
+                            onSelect(item)
+                        }
+                        .id(item.id)
+                    }
+                }
+                .scrollTargetLayout()
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .contentMargins(.horizontal, gutter, for: .scrollContent)
+            .scrollTargetBehavior(.viewAligned)
+            // Ny episode i gang: køen starter på den igjen – rull tilbake til starten.
+            .onChange(of: controller.queue.first?.id) { _, id in
+                guard let id else { return }
+                withAnimation(Motion.standard) { proxy.scrollTo(id, anchor: .leading) }
+            }
+        }
+    }
+
     private var countText: String {
         let count = controller.queue.count
         return count == 1 ? "1 episode" : "\(count) episoder"
@@ -88,30 +119,32 @@ private struct PlayQueueCard: View {
     let isCurrent: Bool
     let isNext: Bool
     let width: CGFloat
+    var plex = false
     let action: () -> Void
 
-    private static let radius: CGFloat = 11
+    private var radius: CGFloat { plex ? 5 : 11 }
 
     var body: some View {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: plex ? 4 : 7) {
                 ArtworkView(url: model.api.imageURL(item.thumbUrl ?? item.backdropUrl ?? item.posterUrl, width: ImageWidth.thumb),
-                            aspectRatio: 16 / 9, cornerRadius: Self.radius, placeholderSymbol: "tv")
-                    .overlay { if isCurrent || isNext { playGlyph } }
-                    .overlay(alignment: .topLeading) { if isCurrent { nowPlayingTag } }
+                            aspectRatio: 16 / 9, cornerRadius: radius, placeholderSymbol: "tv")
+                    .overlay { if plex ? isNext : (isCurrent || isNext) { playGlyph } }
+                    .overlay(alignment: .topLeading) { if isCurrent && !plex { nowPlayingTag } }
                     .overlay(alignment: .topTrailing) { if item.userData.played && !isCurrent { playedMark } }
                     .overlay(alignment: .bottom) { progressBar }
                     .overlay {
-                        if isCurrent {
-                            RoundedRectangle(cornerRadius: Self.radius, style: .continuous)
+                        if isCurrent && !plex {
+                            RoundedRectangle(cornerRadius: radius, style: .continuous)
                                 .strokeBorder(Brand.goldLight.opacity(0.85), lineWidth: 2)
                         }
                     }
-                Text(item.title)
-                    .font(.sora(15, .semibold, relativeTo: .subheadline))
+                Text(item.episodeListTitle)
+                    .font(plex ? .system(size: 15) : .sora(15, .semibold, relativeTo: .subheadline))
                     .lineLimit(1)
+                    .padding(.top, plex ? 6 : 0)
                 Text(subtitle)
-                    .font(.sora(13, relativeTo: .footnote))
+                    .font(plex ? .system(size: 13, weight: .medium) : .sora(13, relativeTo: .footnote))
                     .foregroundStyle(.white.opacity(0.6))
                     .lineLimit(1)
             }
@@ -120,7 +153,7 @@ private struct PlayQueueCard: View {
         }
         .buttonStyle(PressScaleStyle())
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([item.title, subtitle].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityLabel([item.episodeListTitle, subtitle].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityValue(isCurrent ? "Spilles nå" : (item.userData.played ? "Sett" : ""))
         .accessibilityHint(isCurrent ? "Lukker spillekøen" : "Spiller av episoden")
     }
@@ -134,10 +167,10 @@ private struct PlayQueueCard: View {
 
     private var playGlyph: some View {
         Image(systemName: "play.fill")
-            .font(.system(size: 17, weight: .bold))
+            .font(.system(size: plex ? 22 : 17, weight: .bold))
             .foregroundStyle(isCurrent ? Brand.goldLight : .white)
-            .frame(width: 44, height: 44)
-            .skjoldGlass(.clear, in: Circle(), tint: Color.black.opacity(0.4))
+            .frame(width: plex ? 46 : 44, height: plex ? 46 : 44)
+            .skjoldGlass(.clear, in: Circle(), tint: Color.black.opacity(plex ? 0.55 : 0.4))
             .shadow(color: .black.opacity(0.35), radius: 8)
     }
 
