@@ -386,6 +386,8 @@ struct LivePlayerView: View {
     private func poke() {
         controls = true
         hideTask?.cancel()
+        // Testkroken `-SkjoldOpen livetv:spill`: kontrollene blir stående, så skjermbildet viser dem
+        if LaunchHook.liveTVRequest == "spill" { return }
         hideTask = Task {
             #if os(tvOS)
             try? await Task.sleep(for: .seconds(5))
