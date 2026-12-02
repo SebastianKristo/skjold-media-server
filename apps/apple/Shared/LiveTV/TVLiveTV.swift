@@ -18,7 +18,8 @@ private enum TVLiveMode: String, CaseIterable, Identifiable {
 
 struct TVLiveTVView: View {
     @Environment(AppModel.self) private var model
-    @State private var mode: TVLiveMode = .now
+    /// Testkroken `-SkjoldOpen livetv:guide` leses uten å brukes opp: tvOS kan lage siden mer enn én gang.
+    @State private var mode: TVLiveMode = LaunchHook.liveTVRequest == "guide" ? .guide : .now
     @State private var channels: [LiveChannel]?
     @State private var error: String?
     @State private var playing: LivePlayRequest?
@@ -74,7 +75,6 @@ struct TVLiveTVView: View {
     private func openLaunchTarget() async {
         guard let target = LaunchHook.takeLiveTVTarget() else { return }
         switch target {
-        case "guide": mode = .guide
         case "spill":
             if let first = channels?.first { playing = LivePlayRequest(channelId: first.id) }
         case "program":
@@ -91,12 +91,7 @@ struct TVLiveTVView: View {
                 .font(.sora(52, .semibold))
                 .foregroundStyle(.white)
                 .accessibilityAddTraits(.isHeader)
-            if let name = model.serverInfo?.name {
-                Text(name)
-                    .font(.plexMono(20, medium: true))
-                    .foregroundStyle(Brand.goldLight.opacity(0.8))
-            }
-            Spacer()
+            // Valgene rett etter tittelen (oppe til høyre står «DEMO»-pillen i demoen)
             HStack(spacing: 6) {
                 ForEach(TVLiveMode.allCases) { option in
                     Button { mode = option } label: { Text(option.title) }
@@ -105,6 +100,13 @@ struct TVLiveTVView: View {
             }
             .padding(6)
             .skjoldGlass(in: Capsule())
+            Spacer()
+            if let name = model.serverInfo?.name {
+                Text(name)
+                    .font(.plexMono(20, medium: true))
+                    .foregroundStyle(Brand.goldLight.opacity(0.8))
+                    .padding(.trailing, model.isDemo ? 140 : 0)
+            }
         }
         .tvGutter()
         .focusSection()

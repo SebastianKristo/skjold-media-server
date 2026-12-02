@@ -309,6 +309,10 @@ struct LivePlayerView: View {
             hideTask?.cancel()
             player.stop()
         }
+        // Når bildet kommer (ny kanal): infolinjen vises noen sekunder, som på en TV-boks
+        .onChange(of: player.loading) { _, loading in
+            if !loading, player.error == nil { poke() }
+        }
         .sheet(isPresented: $recordSheet) {
             if let program = player.current {
                 LiveRecordSheet(program: program) { changed in

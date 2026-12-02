@@ -22,8 +22,10 @@ jobs:
     timeout-minutes: 60
     strategy:
       fail-fast: false
+      # Én om gangen: macOS-maskinene er få, og jobber som står i kø for lenge blir avbrutt
+      max-parallel: 1
       matrix:
-        familie: [iphone, ipad, tv]
+        familie: [iphone, tv, ipad]
     env:
       FAMILIE: ${{ matrix.familie }}
     defaults:
@@ -125,7 +127,8 @@ jobs:
           skudd 02-guide livetv:guide 14
           skudd 03-program livetv:program 14
           skudd 04-opptak livetv:opptak 12
-          skudd 05-spiller livetv:spill 22
+          skudd 05-spiller livetv:spill 9
+          skudd 06-spiller livetv:spill 15
           ls -la "$OUT"
 
       - name: Bildene i loggen (base64)

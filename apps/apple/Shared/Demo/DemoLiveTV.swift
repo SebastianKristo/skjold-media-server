@@ -181,7 +181,7 @@ final class DemoLiveTV: @unchecked Sendable {
     private func json(_ c: Channel, withNow: Bool) -> [String: Any] {
         var object: [String: Any] = [
             "id": c.id, "number": c.index + 1, "name": c.name,
-            "logoUrl": "/api/images/livetv/\(c.skjoldId)?v=1", "logoBackground": c.logoBackground, "color": c.color,
+            "logoUrl": "/api/images/livetv/\(c.skjoldId)?v=2", "logoBackground": c.logoBackground, "color": c.color,
             "skjoldId": c.skjoldId, "presetId": NSNull(), "geo": c.geoLabel == nil ? NSNull() as Any : "NO" as Any,
             "geoLabel": c.geoLabel.map { $0 as Any } ?? NSNull(), "kids": c.kids,
         ]
@@ -201,7 +201,7 @@ final class DemoLiveTV: @unchecked Sendable {
             "id": "demo-opptak-\(p.id)", "ruleId": ruleId.map { $0 as Any } ?? NSNull(),
             "kind": ruleId == nil ? "program" : "series",
             "channelId": p.channel.skjoldId, "channelName": p.channel.name,
-            "logoUrl": "/api/images/livetv/\(p.channel.skjoldId)?v=1", "logoBackground": p.channel.logoBackground, "color": NSNull(),
+            "logoUrl": "/api/images/livetv/\(p.channel.skjoldId)?v=2", "logoBackground": p.channel.logoBackground, "color": NSNull(),
             "programId": p.id, "title": p.show.title, "episodeTitle": p.show.episode.map { $0 as Any } ?? NSNull(),
             "overview": p.show.overview, "imageUrl": NSNull(), "isRepeat": false,
             "start": Self.iso.string(from: p.start), "end": Self.iso.string(from: p.end), "prePad": 1, "postPad": 5,
@@ -232,7 +232,7 @@ final class DemoLiveTV: @unchecked Sendable {
         let ruleId = "demo-serie-fjellstuen"
         rules.append([
             "id": ruleId, "kind": "series", "channelId": c[0].skjoldId, "channelName": c[0].name,
-            "logoUrl": "/api/images/livetv/\(c[0].skjoldId)?v=1", "logoBackground": c[0].logoBackground,
+            "logoUrl": "/api/images/livetv/\(c[0].skjoldId)?v=2", "logoBackground": c[0].logoBackground,
             "title": "Fjellstuen", "newOnly": true, "prePad": 1, "postPad": 5, "keepCount": 5, "keepDays": NSNull(),
             "enabled": true, "upcoming": 2, "recorded": 3, "createdBy": "demo-bruker",
         ])
@@ -319,7 +319,7 @@ final class DemoLiveTV: @unchecked Sendable {
             let ruleId = "demo-serie-\(p.id)"
             let rule: [String: Any] = [
                 "id": ruleId, "kind": "series", "channelId": p.channel.skjoldId, "channelName": p.channel.name,
-                "logoUrl": "/api/images/livetv/\(p.channel.skjoldId)?v=1", "logoBackground": p.channel.logoBackground,
+                "logoUrl": "/api/images/livetv/\(p.channel.skjoldId)?v=2", "logoBackground": p.channel.logoBackground,
                 "title": p.show.title, "newOnly": body["newOnly"] as? Bool ?? true, "prePad": 1, "postPad": 5,
                 "keepCount": body["keepCount"] ?? NSNull(), "keepDays": body["keepDays"] ?? NSNull(),
                 "enabled": true, "upcoming": 1, "recorded": 0, "createdBy": "demo-bruker",
@@ -340,11 +340,12 @@ final class DemoLiveTV: @unchecked Sendable {
 
     private static let logoCache = NSCache<NSString, NSData>()
 
-    /// `/api/images/livetv/<skjoldId>`: et enkelt merke og kanalnavnet, gjennomsiktig PNG.
+    /// `/api/images/livetv/<skjoldId>`: kanalnavnet i Sora (to linjer for navn med flere ord) og en kort stripe under,
+    /// gjennomsiktig PNG i brikkens format (1,6 : 1). Oppdiktet – ingen ekte kanallogoer.
     static func logo(_ skjoldId: String) -> Data? {
         if let hit = logoCache.object(forKey: skjoldId as NSString) { return hit as Data }
         guard let channel = channels.first(where: { $0.skjoldId == skjoldId }) else { return nil }
-        let size = CGSize(width: 480, height: 300)
+        let size = CGSize(width: 640, height: 400)
         let space = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
         guard let ctx = CGContext(data: nil, width: Int(size.width), height: Int(size.height), bitsPerComponent: 8, bytesPerRow: 0,
                                   space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
@@ -352,29 +353,32 @@ final class DemoLiveTV: @unchecked Sendable {
         let ink = channel.lightChip ? rgb(channel.color) : CGColor(red: 1, green: 1, blue: 1, alpha: 1)
         let accent = channel.lightChip ? CGColor(red: 0.08, green: 0.08, blue: 0.09, alpha: 1) : rgb("#F0C46A")
 
-        // Merket: en sirkel med en skrå stripe (ulikt per kanal), over navnet
-        let mark = CGRect(x: size.width / 2 - 58, y: 150, width: 116, height: 116)
-        ctx.setFillColor(ink)
-        ctx.fillEllipse(in: mark)
-        ctx.saveGState()
-        ctx.addEllipse(in: mark)
-        ctx.clip()
-        ctx.setFillColor(accent)
-        let shift = CGFloat(channel.index % 3) * 22
-        ctx.fill(CGRect(x: mark.minX + 30 + shift, y: mark.minY - 10, width: 26, height: mark.height + 20))
-        ctx.restoreGState()
-
-        // Navnet
-        let words = channel.name.uppercased()
-        var fontSize: CGFloat = 70
-        var line = makeLine(words, size: fontSize, color: ink)
-        while lineWidth(line) > size.width - 30, fontSize > 20 {
-            fontSize -= 4
-            line = makeLine(words, size: fontSize, color: ink)
+        let words = channel.name.uppercased().split(separator: " ").map(String.init)
+        let lines = words.count > 1 ? [words[0], words.dropFirst().joined(separator: " ")] : words
+        var fontSize: CGFloat = 190
+        func built(_ size: CGFloat) -> [CTLine] { lines.map { makeLine($0, size: size, color: ink) } }
+        var made = built(fontSize)
+        while fontSize > 30, made.map(lineWidth).max() ?? 0 > size.width - 60 || CGFloat(lines.count) * fontSize * 0.95 > 270 {
+            fontSize -= 6
+            made = built(fontSize)
         }
-        let w = lineWidth(line)
-        ctx.textPosition = CGPoint(x: (size.width - w) / 2, y: 50)
-        CTLineDraw(line, ctx)
+        let lineHeight = fontSize * 0.95
+        let stripe: CGFloat = 18
+        let content = lineHeight * CGFloat(made.count) + 26 + stripe
+        // CoreGraphics teller fra bunnen: første grunnlinje øverst i blokken, stripen nederst
+        var y = (size.height + content) / 2 - fontSize * 0.74
+        for line in made {
+            ctx.textPosition = CGPoint(x: (size.width - lineWidth(line)) / 2, y: y)
+            CTLineDraw(line, ctx)
+            y -= lineHeight
+        }
+        // Stripen under navnet (ulik bredde per kanal)
+        let w = 120 + CGFloat(channel.index % 3) * 50
+        let stripeY = (size.height - content) / 2
+        ctx.setFillColor(accent)
+        ctx.addPath(CGPath(roundedRect: CGRect(x: (size.width - w) / 2, y: stripeY, width: w, height: stripe),
+                           cornerWidth: stripe / 2, cornerHeight: stripe / 2, transform: nil))
+        ctx.fillPath()
 
         guard let image = ctx.makeImage() else { return nil }
         let data = NSMutableData()

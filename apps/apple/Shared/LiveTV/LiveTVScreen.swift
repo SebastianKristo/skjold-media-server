@@ -377,10 +377,10 @@ struct LiveGuideGrid: View {
                 .frame(width: sideW + width, height: height, alignment: .topLeading)
             }
             .modifier(LiveScrollOffsetReader(offset: $offset))
-            .task(id: scrollRequest) {
-                try? await Task.sleep(for: .milliseconds(60))
-                withAnimation(scrollRequest > 1 ? .snappy : nil) { proxy.scrollTo("anchor", anchor: .topLeading) }
-            }
+            .modifier(LiveGuideScroller(x: anchorX, request: scrollRequest) {
+                // iOS 17: via ScrollViewReader
+                proxy.scrollTo("anchor", anchor: .topLeading)
+            })
         }
     }
 
@@ -499,6 +499,40 @@ struct LiveGuideCell: View {
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .contentShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Ruller guiden til «nå» (eller kl. 18) når den åpnes og ved «Nå». iOS 18: `ScrollPosition`; iOS 17: ScrollViewReader.
+private struct LiveGuideScroller: ViewModifier {
+    let x: CGFloat
+    let request: Int
+    let fallback: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18, *) {
+            content.modifier(LiveGuideScrollPosition(x: x, request: request))
+        } else {
+            content.task(id: request) {
+                try? await Task.sleep(for: .milliseconds(300))
+                fallback()
+            }
+        }
+    }
+}
+
+@available(iOS 18, *)
+private struct LiveGuideScrollPosition: ViewModifier {
+    let x: CGFloat
+    let request: Int
+    @State private var position = ScrollPosition()
+
+    func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            .task(id: request) {
+                try? await Task.sleep(for: .milliseconds(150))
+                withAnimation(request > 1 ? .snappy : nil) { position.scrollTo(point: CGPoint(x: x, y: 0)) }
+            }
     }
 }
 
