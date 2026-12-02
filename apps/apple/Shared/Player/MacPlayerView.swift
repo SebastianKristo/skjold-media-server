@@ -59,7 +59,7 @@ struct MacPlayerScreen: View {
                 keyboardShortcuts(controller)
             }
         }
-        .background(MacWindowReader { window = $0; isFullScreen = $0?.styleMask.contains(.fullScreen) ?? false })
+        .background(MacWindowReader { window = $0; pip.window = $0; isFullScreen = $0?.styleMask.contains(.fullScreen) ?? false })
         .onContinuousHover { phase in
             switch phase {
             case .active: poke()
@@ -214,13 +214,30 @@ struct MacPlayerScreen: View {
         }
     }
 
-    /// Show title / «S1 · E5 — Episodetittel» / «36:23 / 42:36».
+    /// Show title / «S1 · E5 — Episodetittel» / «36:23 / 42:36». Serie/film, «S1» og «E5» er lenker
+    /// (PlayerTitleLinks.swift): understrek og pekerhånd når pekeren er over, og et klikk åpner siden i hovedvinduet.
     private func info(_ controller: PlayerController) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(controller.title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
-            if let line = episodeLine(controller) {
+        let links = controller.currentItemSummary.map(PlayerTitleLinks.init(item:))
+        return VStack(alignment: .leading, spacing: 3) {
+            Group {
+                if let links {
+                    PlayerTitleLinkButton(link: links.title, action: openFromTitle)
+                } else {
+                    Text(controller.title)
+                }
+            }
+            .font(.system(size: 13, weight: .semibold))
+            .foregroundStyle(.white)
+            if let item = controller.currentItemSummary, item.type == .episode, let links, links.season != nil || links.episode != nil {
+                HStack(spacing: 0) {
+                    if let season = links.season { PlayerTitleLinkButton(link: season, action: openFromTitle) }
+                    if links.season != nil && links.episode != nil { Text(" · ") }
+                    if let episode = links.episode { PlayerTitleLinkButton(link: episode, action: openFromTitle) }
+                    if let name = item.episodeName { Text(" — \(name)") }
+                }
+                .font(.system(size: 12))
+                .foregroundStyle(.white.opacity(0.6))
+            } else if let line = episodeLine(controller) {
                 Text(line)
                     .font(.system(size: 12))
                     .foregroundStyle(.white.opacity(0.6))
@@ -352,31 +369,10 @@ struct MacPlayerScreen: View {
         .allowsHitTesting(false)
     }
 
+    /// «Neste episode»: bilde, «S1 · E4 · Tittel», «Spill av om 10» med fyll og «Lukk» (NextEpisodeCard.swift).
     private func nextEpisodeCard(_ controller: PlayerController) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Neste episode").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            if let next = controller.nextEpisode {
-                Text(next.cardSubtitle ?? next.title)
-                    .font(.headline)
-                    .lineLimit(2)
-            }
-            HStack(spacing: 10) {
-                Button {
-                    controller.playNextEpisode()
-                } label: {
-                    Label(controller.nextCountdown.map { "Spill av om \($0) s" } ?? "Spill av", systemImage: "play.fill")
-                }
-                .skjoldPrimaryButton()
-                if controller.nextCountdown != nil {
-                    Button("Se rulletekst") { controller.cancelAutoplay() }
-                        .skjoldSecondaryButton()
-                }
-            }
-        }
-        .padding(16)
-        .frame(width: 300, alignment: .leading)
-        .skjoldGlass(cornerRadius: 16)
-        .transition(.opacity.combined(with: .move(edge: .trailing)))
+        NextEpisodeCard(controller: controller)
+            .transition(.opacity.combined(with: .move(edge: .trailing)))
     }
 
     // MARK: Keyboard
@@ -433,7 +429,20 @@ struct MacPlayerScreen: View {
     private func episodeLine(_ controller: PlayerController) -> String? {
         guard let item = controller.currentItemSummary, item.type == .episode else { return nil }
         let code = [item.seasonNumber.map { "S\($0)" }, item.episodeNumber.map { "E\($0)" }].compactMap { $0 }.joined(separator: " · ")
-        return [code.isEmpty ? nil : code, item.title].compactMap { $0 }.joined(separator: " — ")
+        return [code.isEmpty ? nil : code, item.episodeName].compactMap { $0 }.joined(separator: " — ")
+    }
+
+    /// Klikk på serie, sesong, episode eller film i tittelen: siden åpnes i hovedvinduet, som kommer fram
+    /// (MacWebShell). Avspillingen fortsetter i bilde-i-bilde når det går; ellers lukkes spilleren, og posisjonen
+    /// lagres som vanlig.
+    private func openFromTitle(_ id: String) {
+        model.openItem(id)
+        if pip.isActive { return }
+        if pip.isPossible {
+            pip.start()
+        } else {
+            dismiss()
+        }
     }
 
     private func bufferedEnd(_ controller: PlayerController) -> Double {
@@ -494,6 +503,15 @@ struct MacTimeline: View {
 
     static let introColor = Color(red: 139 / 255, green: 128 / 255, blue: 245 / 255)
     static let creditsColor = Color(red: 240 / 255, green: 110 / 255, blue: 136 / 255)
+    /// Reklamepauser i opptak (samme blågrønne som web)
+    static let commercialColor = Color(red: 38 / 255, green: 186 / 255, blue: 170 / 255)
+    static func zoneColor(_ type: SegmentType) -> Color {
+        switch type {
+        case .credits: creditsColor
+        case .commercial: commercialColor
+        default: introColor
+        }
+    }
 
     var body: some View {
         GeometryReader { geo in
@@ -565,11 +583,11 @@ struct MacTimeline: View {
     }
 
     private var zones: [MediaSegment] {
-        segments.filter { $0.end > $0.start && ($0.type == .intro || $0.type == .recap || $0.type == .credits) }
+        segments.filter { $0.end > $0.start && ($0.type == .intro || $0.type == .recap || $0.type == .credits || $0.type == .commercial) }
     }
 
     private func zone(_ segment: MediaSegment, x: (Double) -> CGFloat, shown: Double) -> some View {
-        let color = segment.type == .credits ? Self.creditsColor : Self.introColor
+        let color = Self.zoneColor(segment.type)
         let left = x(segment.start)
         let span = max(1, x(segment.end) - left)
         let played = CGFloat(min(max((shown - segment.start) / max(segment.end - segment.start, 0.001), 0), 1))
@@ -602,7 +620,7 @@ struct MacTimeline: View {
                         Text(Self.zoneName(segment.type))
                     }
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(segment.type == .credits ? Self.creditsColor : Self.introColor)
+                    .foregroundStyle(Self.zoneColor(segment.type))
                 }
                 Text(Format.clock(t))
                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
@@ -621,6 +639,7 @@ struct MacTimeline: View {
         case .recap: "Sammendrag"
         case .credits: "Rulletekst"
         case .preview: "Forhåndsvisning"
+        case .commercial: "Reklame"
         }
     }
 }
@@ -697,6 +716,16 @@ struct MacPlaybackSettingsPanel: View {
                     }
                     .disabled(!textSubtitle)
                 }
+                if controller.timelineSegments.contains(where: { $0.type == .commercial }) {
+                    row("Reklame") {
+                        Toggle(isOn: autoSkipCommercials) {
+                            Text("Hopp automatisk over reklame")
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(Theme.accent)
+                        }
+                        .toggleStyle(.checkbox)
+                    }
+                }
                 if controller.currentItemSummary?.type == .episode {
                     row("Automatisk avspilling") {
                         Toggle(isOn: autoPlayNext) {
@@ -723,6 +752,13 @@ struct MacPlaybackSettingsPanel: View {
     }
 
     private var textSubtitle: Bool { controller.selectedSubtitle?.textBased == true }
+
+    private var autoSkipCommercials: Binding<Bool> {
+        Binding(
+            get: { model.preferences.autoSkipCommercials },
+            set: { on in model.updatePreferences { $0.autoSkipCommercials = on } }
+        )
+    }
 
     private var autoPlayNext: Binding<Bool> {
         Binding(
@@ -934,19 +970,32 @@ struct MacPlayerSurface: NSViewRepresentable {
 
 /// Bilde-i-bilde for the player layer (AVPlayerView's own button is gone with the system controls).
 @MainActor
-final class MacPictureInPicture {
+final class MacPictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
     private var controller: AVPictureInPictureController?
+    /// Spillervinduet, så det kommer fram igjen når bildet går tilbake fra bilde-i-bilde.
+    weak var window: NSWindow?
 
     var isSupported: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
+    var isPossible: Bool { controller?.isPictureInPicturePossible == true }
+    var isActive: Bool { controller?.isPictureInPictureActive == true }
 
     func attach(_ layer: AVPlayerLayer) {
         guard controller == nil, isSupported else { return }
         controller = AVPictureInPictureController(playerLayer: layer)
+        controller?.delegate = self
     }
 
     func toggle() {
         guard let controller else { return }
         if controller.isPictureInPictureActive { controller.stopPictureInPicture() } else { controller.startPictureInPicture() }
+    }
+
+    func start() { controller?.startPictureInPicture() }
+
+    nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
+                                                restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
+        MainActor.assumeIsolated { window?.makeKeyAndOrderFront(nil) }
+        completionHandler(true)
     }
 }
 

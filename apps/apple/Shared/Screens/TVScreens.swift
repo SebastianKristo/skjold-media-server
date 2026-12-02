@@ -39,7 +39,7 @@ enum TVFormat {
 
     /// «S02E03 · Tittel»
     static func episodeLine(_ item: ItemSummary) -> String {
-        [code(item), item.title.isEmpty ? nil : item.title].compactMap { $0 }.joined(separator: " · ")
+        [code(item), item.episodeName].compactMap { $0 }.joined(separator: " · ")
     }
 
     static func resolution(_ video: VideoInfo) -> String {
