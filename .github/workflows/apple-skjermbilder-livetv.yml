@@ -1,0 +1,153 @@
+name: Apple-skjermbilder – Direkte-TV (iPhone, iPad og Apple TV)
+
+# Bygger appen for simulatoren og tar skjermbilder av Direkte-TV i demoen (Shared/Demo/DemoLiveTV.swift):
+# «Nå», TV-guiden, programdetaljene, opptakene og spilleren. Appen åpnes med testkroken i Shared/Demo/LaunchHook.swift:
+# -SkjoldDemo YES -SkjoldOpen livetv[:guide|:program|:opptak|:spill]. Bildene lastes opp som artifact og skrives også i
+# jobbloggen som JPEG i base64 (linjer «BILDE:<navn>:<data>»).
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['claude/livetv-apper-bygg']
+    paths: ['apps/apple/**', '.github/workflows/apple-skjermbilder-livetv.yml']
+
+concurrency:
+  group: apple-skjermbilder-livetv-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  skjermbilder:
+    name: Skjermbilder ${{ matrix.familie }}
+    runs-on: macos-26
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        familie: [iphone, ipad, tv]
+    env:
+      FAMILIE: ${{ matrix.familie }}
+    defaults:
+      run:
+        working-directory: apps/apple
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Velg nyeste Xcode 26
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
+          xcodebuild -version
+
+      - name: Lag Xcode-prosjektet
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Bygg for simulatoren
+        run: |
+          set -o pipefail
+          if [ "$FAMILIE" = "tv" ]; then SCHEME=SkjoldTV; SDK=appletvsimulator; DEST='generic/platform=tvOS Simulator'; DIR=Debug-appletvsimulator
+          else SCHEME=SkjoldiOS; SDK=iphonesimulator; DEST='generic/platform=iOS Simulator'; DIR=Debug-iphonesimulator; fi
+          echo "DIR=$DIR" >> "$GITHUB_ENV"
+          xcodebuild build -project Skjold.xcodeproj -scheme $SCHEME -configuration Debug -sdk $SDK -destination "$DEST" \
+            -derivedDataPath "$RUNNER_TEMP/dd" CODE_SIGNING_ALLOWED=NO \
+            | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Velg og start simulatoren
+        run: |
+          xcrun simctl list devices available
+          UDID=$(xcrun simctl list devices available -j | python3 -c '
+          import json, os, re, sys
+          data = json.load(sys.stdin)["devices"]
+          family = os.environ.get("FAMILIE")
+          if family == "iphone":
+              prefs, prefix, os_name = ["iPhone 17 Pro", "iPhone 16 Pro", "iPhone 17", "iPhone 16", "iPhone"], "iPhone", "iOS"
+          elif family == "ipad":
+              prefs, prefix, os_name = ["iPad Pro 11-inch", "iPad Air 11-inch", "iPad Pro 13-inch", "iPad Air 13-inch", "iPad"], "iPad", "iOS"
+          else:
+              prefs, prefix, os_name = ["Apple TV 4K (3rd generation)", "Apple TV 4K", "Apple TV"], "Apple TV", "tvOS"
+          def version(runtime):
+              return [int(x) for x in re.findall(r"\d+", runtime.split(os_name)[-1])]
+          found = []
+          for runtime, devices in data.items():
+              if os_name not in runtime: continue
+              for d in devices:
+                  if d["name"].startswith(prefix) and "Pro Max" not in d["name"] and "1080p" not in d["name"]: found.append((version(runtime), d))
+          found.sort(key=lambda x: x[0], reverse=True)
+          for p in prefs:
+              for _, d in found:
+                  if p in d["name"]:
+                      print(d["udid"]); sys.stderr.write("Valgt: " + d["name"] + "\n"); sys.exit(0)
+          sys.exit("Fant ingen simulator for " + family)
+          ')
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl boot "$UDID" || true
+          perl -e 'alarm 600; exec @ARGV' xcrun simctl bootstatus "$UDID" -b
+          if [ "$FAMILIE" != "tv" ]; then
+            xcrun simctl status_bar "$UDID" override --time "19:41" --batteryState discharging --batteryLevel 70 --wifiBars 3 --cellularMode notSupported || true
+          fi
+          open -a Simulator --args -CurrentDeviceUDID "$UDID" || true
+          sleep 12
+          if [ "$FAMILIE" = "ipad" ]; then
+            osascript -e 'tell application "Simulator" to activate' -e 'delay 2' \
+              -e 'tell application "System Events" to key code 123 using command down' || echo "Kunne ikke dreie simulatoren"
+            sleep 4
+          fi
+
+      - name: Installer appen
+        run: |
+          APP=$(ls -d "$RUNNER_TEMP"/dd/Build/Products/$DIR/*.app | head -1)
+          BID=$(/usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist")
+          echo "BID=$BID" >> "$GITHUB_ENV"
+          xcrun simctl install "$UDID" "$APP"
+
+      - name: Ta skjermbilder
+        run: |
+          OUT="$RUNNER_TEMP/skjermbilder"
+          mkdir -p "$OUT"
+          skudd() {
+            navn="$1"; rute="$2"; vent="${3:-12}"
+            ekstra=""
+            if [ "$FAMILIE" = "ipad" ]; then ekstra="-SkjoldLandscape YES"; fi
+            perl -e 'alarm 30; exec @ARGV' xcrun simctl terminate "$UDID" "$BID" 2>/dev/null || true
+            sleep 1
+            perl -e 'alarm 60; exec @ARGV' xcrun simctl launch --terminate-running-process "$UDID" "$BID" \
+              -SkjoldDemo YES -SkjoldOpen "$rute" -SkjoldScroll none $ekstra || true
+            sleep "$vent"
+            perl -e 'alarm 60; exec @ARGV' xcrun simctl io "$UDID" screenshot --type=png "$OUT/$FAMILIE-$navn.png" || true
+            echo "$(date +%T) tok $navn ($rute)"
+          }
+          # Første start tar lengre tid (bildene tegnes og bufres)
+          skudd 00-naa livetv 18
+          sleep 10
+          skudd 01-naa livetv 12
+          skudd 02-guide livetv:guide 14
+          skudd 03-program livetv:program 14
+          skudd 04-opptak livetv:opptak 12
+          skudd 05-spiller livetv:spill 22
+          ls -la "$OUT"
+
+      - name: Bildene i loggen (base64)
+        if: always()
+        run: |
+          OUT="$RUNNER_TEMP/skjermbilder"
+          for f in "$OUT"/*.png; do
+            [ -f "$f" ] || continue
+            n=$(basename "$f" .png)
+            sips -s format jpeg -s formatOptions 80 -Z 1600 "$f" --out "$RUNNER_TEMP/$n.jpg" >/dev/null
+            base64 -i "$RUNNER_TEMP/$n.jpg" | tr -d '\n' | fold -w 8000 | sed "s/^/BILDE:$n:/"
+            echo
+          done
+
+      - name: Logg fra appen ved feil
+        if: failure()
+        run: xcrun simctl spawn "$UDID" log show --last 5m --predicate 'process CONTAINS "Skjold"' | tail -200 || true
+
+      - name: Last opp skjermbildene
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: livetv-${{ matrix.familie }}
+          path: ${{ runner.temp }}/skjermbilder
+          if-no-files-found: warn
