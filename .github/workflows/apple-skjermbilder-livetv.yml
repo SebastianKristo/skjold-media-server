@@ -7,12 +7,14 @@ name: Apple-skjermbilder – Direkte-TV (iPhone, iPad og Apple TV)
 
 on:
   workflow_dispatch:
-  push:
-    branches: ['claude/livetv-apper-bygg']
-    paths: ['apps/apple/**', '.github/workflows/apple-skjermbilder-livetv.yml']
+    inputs:
+      familier:
+        description: 'JSON-liste: iphone, ipad, tv'
+        type: string
+        default: '["iphone","tv","ipad"]'
 
 concurrency:
-  group: apple-skjermbilder-livetv-${{ github.ref }}
+  group: apple-skjermbilder-livetv-${{ github.ref }}-${{ inputs.familier }}
   cancel-in-progress: true
 
 jobs:
@@ -25,7 +27,7 @@ jobs:
       # Én om gangen: macOS-maskinene er få, og jobber som står i kø for lenge blir avbrutt
       max-parallel: 1
       matrix:
-        familie: [iphone, tv, ipad]
+        familie: ${{ fromJSON(inputs.familier) }}
     env:
       FAMILIE: ${{ matrix.familie }}
     defaults:
