@@ -40,7 +40,8 @@ struct EpisodePickerSheet: View {
         }
         .foregroundStyle(.white)
         .background { if phone { Color.black.ignoresSafeArea() } }
-        .presentationDetents([.medium, .large])
+        // iPhone (Plex): arket åpnes høyt, toppen 169 pt ned på en 874 pt høy skjerm
+        .presentationDetents(phone ? [.fraction(0.8), .large] : [.medium, .large])
         .presentationDragIndicator(.visible)
         .environment(\.colorScheme, .dark)
         .task { await loadSeasons() }
