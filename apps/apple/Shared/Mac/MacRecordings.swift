@@ -162,10 +162,25 @@ private struct MacRulePatch: Encodable {
     var newOnly: Bool? = nil
     var keepCount: Int? = nil
     var keepDays: Int? = nil
-    var timeFrom: String? = nil
-    var timeTo: String? = nil
-    var prePad: Int? = nil
-    var postPad: Int? = nil
+    /// Fra redigeringen: kvalitet og behold / slett sendes også når de er nil (= standard, alle, aldri)
+    var full = false
+
+    private enum Keys: String, CodingKey { case enabled, quality, newOnly, keepCount, keepDays }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encodeIfPresent(enabled, forKey: .enabled)
+        try c.encodeIfPresent(newOnly, forKey: .newOnly)
+        if full {
+            try c.encode(quality, forKey: .quality)
+            try c.encode(keepCount, forKey: .keepCount)
+            try c.encode(keepDays, forKey: .keepDays)
+        } else {
+            try c.encodeIfPresent(quality, forKey: .quality)
+            try c.encodeIfPresent(keepCount, forKey: .keepCount)
+            try c.encodeIfPresent(keepDays, forKey: .keepDays)
+        }
+    }
 }
 private struct MacWatch: Decodable { var url: String?; var itemId: String? }
 
@@ -904,7 +919,15 @@ struct MacRecordingsView: View {
     }
 }
 
-private struct MacQualityPatch: Encodable { var quality: String? }
+/// nil = standardkvaliteten (sendes som null)
+private struct MacQualityPatch: Encodable {
+    var quality: String?
+    private enum Keys: String, CodingKey { case quality }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(quality, forKey: .quality)
+    }
+}
 
 /// Den røde, pulserende prikken («tar opp nå»).
 struct MacRecPulse: View {
@@ -1394,7 +1417,7 @@ struct MacRuleEditSheet: View {
     }
 
     private func save() {
-        var patch = MacRulePatch(quality: quality)
+        var patch = MacRulePatch(quality: quality, full: true)
         if rule.kind != "manual" {
             patch.newOnly = newOnly
             patch.keepCount = keepCount == 0 ? nil : keepCount
@@ -1441,7 +1464,7 @@ struct MacWatchFromStartSheet: View {
                     return
                 }
                 let p = AVPlayer(url: url)
-                await p.seek(to: .zero)
+                _ = await p.seek(to: .zero)
                 p.play()
                 player = p
             } catch {
