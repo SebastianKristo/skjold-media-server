@@ -298,6 +298,11 @@ struct LivePlayerView: View {
         .task {
             player.start()
             poke()
+            #if os(tvOS)
+            // Fokus på ⏯ (ikke forrige kanal) når spilleren åpnes
+            try? await Task.sleep(for: .milliseconds(200))
+            if showChrome { focus = .control("play") }
+            #endif
         }
         .task {
             while !Task.isCancelled {
