@@ -352,31 +352,10 @@ struct MacPlayerScreen: View {
         .allowsHitTesting(false)
     }
 
+    /// «Neste episode»: bilde, «S1 · E4 · Tittel», «Spill av om 10» med fyll og «Lukk» (NextEpisodeCard.swift).
     private func nextEpisodeCard(_ controller: PlayerController) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Neste episode").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            if let next = controller.nextEpisode {
-                Text(next.cardSubtitle ?? next.title)
-                    .font(.headline)
-                    .lineLimit(2)
-            }
-            HStack(spacing: 10) {
-                Button {
-                    controller.playNextEpisode()
-                } label: {
-                    Label(controller.nextCountdown.map { "Spill av om \($0) s" } ?? "Spill av", systemImage: "play.fill")
-                }
-                .skjoldPrimaryButton()
-                if controller.nextCountdown != nil {
-                    Button("Se rulletekst") { controller.cancelAutoplay() }
-                        .skjoldSecondaryButton()
-                }
-            }
-        }
-        .padding(16)
-        .frame(width: 300, alignment: .leading)
-        .skjoldGlass(cornerRadius: 16)
-        .transition(.opacity.combined(with: .move(edge: .trailing)))
+        NextEpisodeCard(controller: controller)
+            .transition(.opacity.combined(with: .move(edge: .trailing)))
     }
 
     // MARK: Keyboard
@@ -433,7 +412,7 @@ struct MacPlayerScreen: View {
     private func episodeLine(_ controller: PlayerController) -> String? {
         guard let item = controller.currentItemSummary, item.type == .episode else { return nil }
         let code = [item.seasonNumber.map { "S\($0)" }, item.episodeNumber.map { "E\($0)" }].compactMap { $0 }.joined(separator: " · ")
-        return [code.isEmpty ? nil : code, item.title].compactMap { $0 }.joined(separator: " — ")
+        return [code.isEmpty ? nil : code, item.episodeName].compactMap { $0 }.joined(separator: " — ")
     }
 
     private func bufferedEnd(_ controller: PlayerController) -> Double {

@@ -316,16 +316,16 @@ enum MacCaption {
         switch item.type {
         case .episode:
             if variant == .thumb {
+                // Sesongsiden: «3. Brevet» (bare «Episode 3» når navnet er generisk), så «39 min · ★ 7,3»
                 if inSeason {
-                    var number: String?
-                    if let e = item.episodeNumber {
-                        number = "Episode \(e)" + ((item.episodeEnd.map { $0 != e ? "–\($0)" : "" }) ?? "")
-                    }
-                    return (item.title, [join(number, Format.runtime(item.runtime), star)].filter { !$0.isEmpty })
+                    return (Format.episodeTitle(item), [join(Format.runtime(item.runtime), star)].filter { !$0.isEmpty })
                 }
-                return (item.title, [join(item.showTitle, code), join(Format.runtime(item.runtime), star)].filter { !$0.isEmpty })
+                // «Neste episode» / «Fortsett»: ekte navn, ellers serien (koden under har nummeret)
+                let name = item.episodeName
+                return (name ?? item.showTitle ?? item.title,
+                        [join(name != nil ? item.showTitle : nil, code), join(Format.runtime(item.runtime), star)].filter { !$0.isEmpty })
             }
-            return (item.showTitle ?? item.title, [item.showTitle != nil ? item.title : nil, join(code, star)]
+            return (item.showTitle ?? item.title, [item.showTitle != nil ? item.episodeName : nil, join(code, star)]
                 .compactMap { $0 }.filter { !$0.isEmpty })
         case .season:
             let name = item.title.isEmpty ? (item.seasonNumber.map { "Sesong \($0)" } ?? "Sesong") : item.title
