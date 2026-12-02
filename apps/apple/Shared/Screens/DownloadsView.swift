@@ -195,7 +195,7 @@ private struct DownloadRow: View {
     private var title: String {
         if entry.item.type == .episode {
             let code = Format.episodeCode(season: entry.item.seasonNumber, episode: entry.item.episodeNumber)
-            return [code, entry.item.title].compactMap { $0 }.joined(separator: " · ")
+            return [code, entry.item.episodeName].compactMap { $0 }.joined(separator: " · ")
         }
         return entry.item.title
     }

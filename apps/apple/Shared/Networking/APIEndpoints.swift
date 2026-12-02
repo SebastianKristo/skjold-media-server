@@ -25,6 +25,8 @@ struct ItemQuery: Hashable, Sendable {
     var libraryId: String?
     var types: [String] = []
     var genre: String?
+    /// «Mer fra <studio>» (iPhone-detaljsiden): bare titler fra dette studioet.
+    var studio: String?
     var search: String?
     var sort: ItemSort = .title
     var ascending = true
@@ -38,6 +40,7 @@ struct ItemQuery: Hashable, Sendable {
         if let libraryId { q.append(.init(name: "libraryId", value: libraryId)) }
         if !types.isEmpty { q.append(.init(name: "type", value: types.joined(separator: ","))) }
         if let genre { q.append(.init(name: "genre", value: genre)) }
+        if let studio, !studio.isEmpty { q.append(.init(name: "studio", value: studio)) }
         if let search, !search.isEmpty { q.append(.init(name: "search", value: search)) }
         q.append(.init(name: "sort", value: sort.rawValue))
         q.append(.init(name: "order", value: ascending ? "asc" : "desc"))
@@ -67,6 +70,30 @@ private struct ExchangeBody: Encodable { var code: String; var deviceName: Strin
 
 private struct PasswordBody: Encodable { var currentPassword: String; var newPassword: String }
 private struct IdentifyBody: Encodable { var tmdbId: Int }
+
+private struct UserRatingBody: Encodable { var rating: Int? }
+private struct UserRatingResponse: Decodable { var rating: Double? }
+
+/// Trailer eller ekstramateriale (`GET /api/items/:id/extras`). Spilles som et vanlig element (`model.play(id)`).
+struct ItemExtra: Decodable, Identifiable, Hashable, Sendable {
+    var id: String
+    var title: String
+    var kind: String
+    var runtime: Double?
+    var thumbUrl: String?
+
+    var kindLabel: String {
+        switch kind {
+        case "trailer": "Trailer"
+        case "behindTheScenes": "Bak kulissene"
+        case "deletedScene": "Slettet scene"
+        case "featurette": "Featurette"
+        case "interview": "Intervju"
+        case "short": "Kortfilm"
+        default: "Ekstra"
+        }
+    }
+}
 private struct SegmentBody: Encodable { var type: String; var start: Double; var end: Double }
 private struct SegmentsBody: Encodable { var segments: [SegmentBody] }
 private struct DownloadBody: Encodable { var itemId: String; var quality: String; var audioIndex: Int? }
@@ -178,7 +205,25 @@ extension APIClient {
     }
 
     func item(_ id: String) async throws -> ItemDetail {
-        try await get("/api/items/\(p(id))")
+        let detail: ItemDetail = try await get("/api/items/\(p(id))")
+        RecentDetails.shared.store(detail, key: recentKey(id))
+        return detail
+    }
+
+    /// Detaljen som sist ble hentet for `id` (detaljsiden, forhåndslastet neste episode), når den er yngre enn
+    /// `maxAge` sekunder. Spilleren starter med den i stedet for å vente på en ny `GET /api/items/:id`.
+    func recentItem(_ id: String, maxAge: TimeInterval = 600) -> ItemDetail? {
+        RecentDetails.shared.detail(key: recentKey(id), maxAge: maxAge)
+    }
+
+    /// Glemmer den lagrede detaljen (posisjonen eller «sett» har endret seg).
+    func forgetRecentItem(_ id: String) {
+        RecentDetails.shared.remove(key: recentKey(id))
+    }
+
+    /// Server + bruker + element: en annen profil har egen posisjon og eget «sett».
+    private func recentKey(_ id: String) -> String {
+        "\(baseURL.absoluteString)|\(token ?? "")|\(id)"
     }
 
     func children(_ id: String) async throws -> [ItemSummary] {
@@ -189,8 +234,34 @@ extension APIClient {
         try await get("/api/items/\(p(id))/similar")
     }
 
+    /// Trailere og ekstramateriale (`GET /api/items/:id/extras`), trailerne først.
+    func extras(_ id: String) async throws -> [ItemExtra] {
+        let list: LenientList<ItemExtra> = try await get("/api/items/\(p(id))/extras")
+        return list.values
+    }
+
+    /// Brukerens egen vurdering (1–10, klientene viser 1–5 stjerner), nil når den ikke er satt.
+    func userRating(_ id: String) async throws -> Int? {
+        let response: UserRatingResponse = try await get("/api/items/\(p(id))/rating")
+        return response.rating.map { Int($0.rounded()) }
+    }
+
+    /// Setter (1–10) eller fjerner (nil) brukerens vurdering.
+    func setUserRating(_ id: String, _ rating: Int?) async throws {
+        let _: UserRatingResponse = try await send("PUT", "/api/items/\(p(id))/rating", body: UserRatingBody(rating: rating))
+    }
+
     func genres(type: String) async throws -> [Genre] {
         try await get("/api/genres", query: [URLQueryItem(name: "type", value: type)])
+    }
+
+    /// «Anbefalt» på biblioteksiden i det utvidede oppsettet (Begynn å se, Gjenoppdag, Mer i <sjanger> …).
+    func libraryRows(type: String) async throws -> [LibraryRow] {
+        let response: LibraryRowsResponse = try await get("/api/recommended", query: [
+            URLQueryItem(name: "type", value: type),
+            URLQueryItem(name: "layout", value: "extended"),
+        ])
+        return response.rows
     }
 
     func search(_ text: String) async throws -> SearchResults {
@@ -202,7 +273,8 @@ extension APIClient {
     }
 
     func setPlayed(_ id: String, _ played: Bool) async throws -> UserData {
-        try await send(played ? "POST" : "DELETE", "/api/items/\(p(id))/played")
+        forgetRecentItem(id)
+        return try await send(played ? "POST" : "DELETE", "/api/items/\(p(id))/played")
     }
 
     func setFavorite(_ id: String, _ favorite: Bool) async throws -> UserData {
@@ -249,6 +321,7 @@ extension APIClient {
     }
 
     func reportProgress(_ report: ProgressReport) async throws {
+        forgetRecentItem(report.itemId)
         try await perform("POST", "/api/playback/progress", body: report)
     }
 
@@ -385,5 +458,36 @@ extension APIClient {
     /// Admin: new household profile without password.
     func createProfile(_ body: NewProfileBody) async throws {
         try await perform("POST", "/api/profiles", body: body)
+    }
+}
+
+/// Siste `ItemDetail` per element, i minnet. Gjør at «Spill av» fra detaljsiden og neste episode slipper en ekstra
+/// runde mot serveren før avspillingen kan bestilles. Fremdrift og «sett»/«usett» fjerner elementet, så en
+/// gjenopptakelse aldri starter fra en gammel posisjon.
+final class RecentDetails: @unchecked Sendable {
+    static let shared = RecentDetails()
+
+    private let lock = NSLock()
+    private var entries: [String: (detail: ItemDetail, at: Date)] = [:]
+
+    func store(_ detail: ItemDetail, key: String) {
+        lock.withLock {
+            if entries.count > 40 {
+                let cutoff = Date().addingTimeInterval(-600)
+                entries = entries.filter { $0.value.at > cutoff }
+            }
+            entries[key] = (detail, Date())
+        }
+    }
+
+    func detail(key: String, maxAge: TimeInterval) -> ItemDetail? {
+        lock.withLock {
+            guard let entry = entries[key], Date().timeIntervalSince(entry.at) <= maxAge else { return nil }
+            return entry.detail
+        }
+    }
+
+    func remove(key: String) {
+        lock.withLock { entries[key] = nil }
     }
 }

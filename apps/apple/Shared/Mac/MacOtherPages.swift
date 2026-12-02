@@ -434,7 +434,7 @@ struct MacCalendarPage: View {
                         if let release = entry.releaseLabel { WebQualityBadge(text: release) }
                     }
                     Text([Format.episodeCode(season: item.seasonNumber, episode: item.episodeNumber).map { $0.replacingOccurrences(of: ":", with: " · ") },
-                          item.type == .episode ? item.title : nil, entry.timeText].compactMap { $0 }.joined(separator: " · "))
+                          item.type == .episode ? item.episodeName : nil, entry.timeText].compactMap { $0 }.joined(separator: " · "))
                         .font(.web(WebUI.fsControl))
                         .foregroundStyle(WebUI.text2)
                         .lineLimit(1)
@@ -666,18 +666,27 @@ struct MacLiveTVPage: View {
     @Environment(AppModel.self) private var model
     @State private var channels: [MacLiveChannel]?
     @State private var playing: MacLiveChannel?
+    /// «Kanaler» eller «Opptak»
+    @State private var view = "now"
+    @State private var notice: String?
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                MacPageHeader(title: "Direkte-TV", subtitle: model.serverInfo?.name ?? "Skjold")
-                if let channels {
+                MacPageHeader(title: "Direkte-TV", subtitle: model.serverInfo?.name ?? "Skjold",
+                              tabs: [("now", "Kanaler"), ("rec", "Opptak")], selected: view, onTab: { view = $0 })
+                if let notice {
+                    Text(notice).font(.web(WebUI.fsControl)).foregroundStyle(WebUI.text2).padding(.horizontal, WebUI.gutter)
+                }
+                if view == "rec" {
+                    AnyView(MacRecordingsView())
+                } else if let channels {
                     if channels.isEmpty {
                         WebEmptyState(systemImage: "tv", title: "Ingen kanaler", message: "Legg til kanaler under Administrer server › Direkte-TV.")
                     } else {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 300), spacing: 16, alignment: .top)], spacing: 16) {
                             ForEach(channels) { channel in
-                                MacChannelCard(channel: channel) { playing = channel }
+                                MacChannelCard(channel: channel, onRecord: { series in record(channel, series: series) }) { playing = channel }
                             }
                         }
                         .padding(.horizontal, WebUI.gutter)
@@ -699,31 +708,40 @@ struct MacLiveTVPage: View {
             MacLivePlayerSheet(channel: channel).environment(model)
         }
     }
+
+    /// «Ta opp dette programmet» / «Ta opp serien» for programmet som går nå på kanalen.
+    private func record(_ channel: MacLiveChannel, series: Bool) {
+        guard let id = channel.now?.id, let title = channel.now?.title else { return }
+        Task {
+            do {
+                _ = try await model.api.macRecord(programId: id, series: series)
+                notice = series ? "«\(title)» tas opp som serie (bare nye episoder)." : "«\(title)» tas opp."
+                channels = (try? await model.api.macLiveChannels()) ?? channels
+            } catch {
+                notice = error.localizedDescription
+            }
+        }
+    }
 }
 
 private struct MacChannelCard: View {
     @Environment(AppModel.self) private var model
     let channel: MacLiveChannel
+    var onRecord: ((Bool) -> Void)? = nil
     let action: () -> Void
     @State private var hovering = false
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 14) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: WebUI.rMD, style: .continuous)
-                        .fill(color)
-                    if let logo = channel.logoUrl, let url = model.api.imageURL(logo, width: 160) {
-                        RemoteImage(url: url, contentMode: .fit, placeholderSymbol: nil).padding(10)
-                    } else {
-                        Text(channel.name).font(.web(WebUI.fsBody, .bold)).foregroundStyle(.white).minimumScaleFactor(0.6).padding(6)
-                    }
-                }
-                .frame(width: 84, height: 60)
+                MacChannelLogo(channel: channel, width: 84, height: 60)
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(spacing: 6) {
                         if let number = channel.number { Text("\(number)").font(.webMono(WebUI.fsSmall)).foregroundStyle(WebUI.text3) }
                         Text(channel.name).font(.web(WebUI.fsBody, .semibold))
+                        if channel.now?.recording != nil {
+                            Circle().fill(Color.red).frame(width: 8, height: 8).help("Tas opp")
+                        }
                     }
                     Text(channel.now?.title ?? "Ingen programinformasjon")
                         .font(.web(WebUI.fsControl))
@@ -745,11 +763,17 @@ private struct MacChannelCard: View {
         }
         .buttonStyle(PressScaleStyle())
         .onHover { hovering = $0 }
+        .contextMenu {
+            if let onRecord, canRecord {
+                Button { onRecord(false) } label: { Label("Ta opp dette programmet", systemImage: "record.circle") }
+                Button { onRecord(true) } label: { Label("Ta opp serien", systemImage: "square.stack") }
+            }
+        }
     }
 
-    private var color: Color {
-        guard let hex = channel.color, let value = UInt32(hex.replacingOccurrences(of: "#", with: ""), radix: 16) else { return WebUI.surface3 }
-        return Color(macHex: value)
+    private var canRecord: Bool {
+        guard let now = channel.now, now.id != nil, now.placeholder != true, now.recording == nil, model.user?.isKid != true else { return false }
+        return true
     }
 
     private var nowProgress: Double? {
@@ -759,10 +783,53 @@ private struct MacChannelCard: View {
     }
 }
 
-private struct MacLivePlayback: Decodable { var sessionId: String; var url: String }
-private struct MacLivePlayBody: Encodable { var quality: String }
+/// Kanalbrikken: kanalens egen logo på bakgrunnen serveren har valgt (lys brikke, kanalfargen eller logoens egen
+/// bakgrunn, så lyse logoer er lesbare), ellers kanalnavnet på kanalfargen – samme regel som web.
+struct MacChannelLogo: View {
+    @Environment(AppModel.self) private var model
+    let channel: MacLiveChannel
+    var width: CGFloat = 84
+    var height: CGFloat = 60
 
-/// Direkte-TV i et eget ark med systemets spiller (HLS fra serveren).
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: WebUI.rMD, style: .continuous)
+                .fill(logoURL != nil ? Self.color(channel.logoBackground) ?? WebUI.surface3 : Self.color(channel.color) ?? WebUI.surface3)
+            if let url = logoURL {
+                RemoteImage(url: url, contentMode: .fit, placeholderSymbol: nil).padding(height * 0.14)
+            } else {
+                Text(channel.name).font(.web(WebUI.fsBody, .bold)).foregroundStyle(.white).minimumScaleFactor(0.6).padding(6)
+            }
+        }
+        .frame(width: width, height: height)
+        .accessibilityLabel(channel.name)
+    }
+
+    private var logoURL: URL? {
+        guard let logo = channel.logoUrl else { return nil }
+        return model.api.imageURL(logo, width: 160)
+    }
+
+    static func color(_ hex: String?) -> Color? {
+        guard let hex, let value = UInt32(hex.replacingOccurrences(of: "#", with: ""), radix: 16) else { return nil }
+        return Color(macHex: value)
+    }
+}
+
+private struct MacLivePlayback: Decodable {
+    var sessionId: String?
+    var url: String
+    /// "direct" = kringkasterens HLS via Skjold (uten omkoding); "remux"/"transcode" = Jellyfin
+    var method: String?
+}
+private struct MacLivePlayBody: Encodable {
+    var quality: String
+    var direct: Bool?
+    var fallbackReason: String?
+}
+
+/// Direkte-TV i et eget ark med systemets spiller. Kanaler med H.264 + AAC spilles direkte via Skjold (AVPlayer klarer
+/// AES-128 og MPEG-TS selv); feiler det, eller kommer det ikke bilde innen 8 s, åpner Jellyfin strømmen som før.
 private struct MacLivePlayerSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -787,17 +854,16 @@ private struct MacLivePlayerSheet: View {
         .frame(minWidth: 960, minHeight: 540)
         .task {
             do {
-                let playback: MacLivePlayback = try await model.api.send(
-                    "POST", "/api/livetv/channels/\(APIClient.pathComponent(channel.id))/playback",
-                    body: MacLivePlayBody(quality: model.preferredQuality))
-                sessionId = playback.sessionId
-                if let url = model.api.mediaURL(playback.url) {
-                    let p = AVPlayer(url: url)
-                    p.play()
-                    player = p
+                let first = try await open(direct: true, fallbackReason: nil)
+                guard first.method == "direct" else { return }
+                // Direkte via Skjold: bilde innen 8 s, ellers Jellyfin
+                if let reason = await waitForPicture(), !Task.isCancelled {
+                    player?.pause()
+                    player = nil
+                    _ = try await open(direct: false, fallbackReason: reason)
                 }
             } catch {
-                self.error = error.localizedDescription
+                if !Task.isCancelled { self.error = error.localizedDescription }
             }
         }
         .onDisappear {
@@ -807,6 +873,36 @@ private struct MacLivePlayerSheet: View {
                 Task { try? await api.stopHLS(sessionId) }
             }
         }
+    }
+
+    /// Starter kanalen: `direct` = direkte via Skjold når kanalen kan det, ellers Jellyfin (med grunnen til at
+    /// direkte avspilling feilet, så den står i serverloggen).
+    private func open(direct: Bool, fallbackReason: String?) async throws -> MacLivePlayback {
+        let playback: MacLivePlayback = try await model.api.send(
+            "POST", "/api/livetv/channels/\(APIClient.pathComponent(channel.id))/playback",
+            body: MacLivePlayBody(quality: model.preferredQuality, direct: direct, fallbackReason: fallbackReason))
+        sessionId = playback.sessionId
+        if let url = model.api.mediaURL(playback.url) {
+            let p = AVPlayer(url: url)
+            p.play()
+            player = p
+        }
+        return playback
+    }
+
+    /// nil når bildet kom; ellers grunnen (spilleren feilet, eller ikke noe bilde etter 8 s).
+    private func waitForPicture() async -> String? {
+        let deadline = Date().addingTimeInterval(8)
+        while Date() < deadline {
+            if Task.isCancelled { return nil }
+            guard let item = player?.currentItem else { return "ingen spiller" }
+            if item.status == .failed {
+                return "AVPlayer: \(item.error?.localizedDescription ?? "ukjent feil")"
+            }
+            if item.status == .readyToPlay, item.presentationSize != .zero { return nil }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return "ingen bilde etter 8 s"
     }
 }
 

@@ -18,7 +18,7 @@ import SwiftUI
 //   Tilbake ut til Apple TV-hjemskjermen, som systemets sidemeny gjør.
 
 enum TVDestination: String, Hashable, CaseIterable, Identifiable {
-    case search, home, movies, shows, favorites, discover, calendar, party, settings
+    case search, home, livetv, recordings, movies, shows, favorites, discover, calendar, party, settings
 
     var id: String { rawValue }
 
@@ -26,6 +26,8 @@ enum TVDestination: String, Hashable, CaseIterable, Identifiable {
         switch self {
         case .search: "Søk"
         case .home: "Hjem"
+        case .livetv: "Direkte-TV"
+        case .recordings: "Opptak"
         case .movies: "Filmer"
         case .shows: "Serier"
         case .favorites: "Favoritter"
@@ -40,6 +42,8 @@ enum TVDestination: String, Hashable, CaseIterable, Identifiable {
         switch self {
         case .search: "magnifyingglass"
         case .home: "house"
+        case .livetv: "dot.radiowaves.left.and.right"
+        case .recordings: "record.circle"
         case .movies: "film"
         case .shows: "tv"
         case .favorites: "heart"
@@ -53,7 +57,7 @@ enum TVDestination: String, Hashable, CaseIterable, Identifiable {
     /// Filled variant for the selected entry.
     var selectedSymbol: String {
         switch self {
-        case .search, .discover: symbol
+        case .search, .discover, .livetv: symbol
         case .settings: "gearshape.fill"
         default: symbol + ".fill"
         }
@@ -117,6 +121,17 @@ struct TVSidebarRootView: View {
             Tab(TVDestination.home.title, systemImage: TVDestination.home.symbol, value: TVSidebarItem.page(.home)) {
                 page(.home)
             }
+            // Direkte-TV og Opptak som på web (bare når serveren har kanaler; Opptak ikke for barneprofiler)
+            if model.liveTVEnabled {
+                Tab(TVDestination.livetv.title, systemImage: TVDestination.livetv.symbol, value: TVSidebarItem.page(.livetv)) {
+                    page(.livetv)
+                }
+            }
+            if model.canRecordLiveTV {
+                Tab(TVDestination.recordings.title, systemImage: TVDestination.recordings.symbol, value: TVSidebarItem.page(.recordings)) {
+                    page(.recordings)
+                }
+            }
             TabSection("Bibliotek") {
                 Tab(TVDestination.movies.title, systemImage: TVDestination.movies.symbol, value: TVSidebarItem.page(.movies)) {
                     page(.movies)
@@ -145,8 +160,20 @@ struct TVSidebarRootView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .background(Brand.background.ignoresSafeArea())
+        // Testkroken `-SkjoldOpen livetv[:opptak]` (LaunchHook.swift)
+        .onAppear {
+            if let request = LaunchHook.liveTVRequest { selection = .page(request == "opptak" ? .recordings : .livetv) }
+        }
         // «Se sammen» fra en detaljside eller en kortmeny: gå til rommet.
         .onChange(of: PartySession.shared.showRequest) { _, _ in selection = .page(.party) }
+        // «Gå til» i spilleren (serie, sesong, episode eller film): åpnes på siden som vises bak spilleren.
+        .onChange(of: model.openItemRequest) { _, request in
+            guard let request, model.openItemRequest == request else { return }
+            model.openItemRequest = nil
+            let destination: TVDestination
+            if case .page(let current) = selection { destination = current } else { destination = .home; selection = .page(.home) }
+            paths[destination, default: NavigationPath()].append(Route.item(request.itemId))
+        }
     }
 
     private var profileName: String {
@@ -257,8 +284,17 @@ struct TVCustomMenuRootView: View {
         .background(Brand.background.ignoresSafeArea())
         .animation(.easeInOut(duration: 0.25), value: expanded)
         .onExitCommand(perform: exitAction)
+        .onAppear {
+            if let request = LaunchHook.liveTVRequest { destination = request == "opptak" ? .recordings : .livetv }
+        }
         // «Se sammen» from a detail page or a card menu: go to the room.
         .onChange(of: PartySession.shared.showRequest) { _, _ in select(.party) }
+        // «Gå til» i spilleren (serie, sesong, episode eller film): åpnes på siden som vises bak spilleren.
+        .onChange(of: model.openItemRequest) { _, request in
+            guard let request, model.openItemRequest == request else { return }
+            model.openItemRequest = nil
+            paths[destination, default: NavigationPath()].append(Route.item(request.itemId))
+        }
         .onChange(of: menuFocus) { old, new in
             guard new == .exit else { return }
             // Høyre fra en rad: vis den raden (om den ikke alt vises) og gå inn på siden.
@@ -346,15 +382,36 @@ private struct TVPlainFocusStyle: ButtonStyle {
 
 /// First page of a menu destination.
 struct TVDestinationRoot: View {
+    @Environment(AppModel.self) private var model
     let destination: TVDestination
 
     var body: some View {
+        page
+            // «Prøv uten server»: liten «DEMO»-pille øverst til høyre på alle sidene.
+            .overlay(alignment: .topTrailing) {
+                if model.isDemo {
+                    DemoPill(size: 22)
+                        .padding(.top, 24)
+                        .padding(.trailing, 64)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var page: some View {
         switch destination {
         case .search:
             // Navigasjonslinjen må være synlig her: systemets søkefelt (`.searchable`) bor i den på tvOS.
             TVSearchView()
         case .home:
             TVBrowseView(kind: nil).toolbar(.hidden, for: .navigationBar)
+        case .livetv:
+            TVLiveTVView().toolbar(.hidden, for: .navigationBar)
+        case .recordings:
+            LiveRecordingsView(tvHeader: true)
+                .toolbar(.hidden, for: .navigationBar)
+                .background(Brand.background.ignoresSafeArea())
         case .movies:
             TVBrowseView(kind: .movies).toolbar(.hidden, for: .navigationBar)
         case .shows:
@@ -366,7 +423,8 @@ struct TVDestinationRoot: View {
         case .calendar:
             TVCalendarView().toolbar(.hidden, for: .navigationBar)
         case .party:
-            TVPartyScreen().toolbar(.hidden, for: .navigationBar)
+            DemoGate(title: "Se sammen", systemImage: "person.2") { TVPartyScreen() }
+                .toolbar(.hidden, for: .navigationBar)
         case .settings:
             SettingsView()
                 .safeAreaPadding(.leading, TVChrome.rail)
@@ -394,6 +452,8 @@ struct TVSideMenu: View {
                 .padding(.bottom, 10)
             row(.search)
             row(.home)
+            if model.liveTVEnabled { row(.livetv) }
+            if model.canRecordLiveTV { row(.recordings) }
             section("Bibliotek")
             row(.movies)
             row(.shows)
