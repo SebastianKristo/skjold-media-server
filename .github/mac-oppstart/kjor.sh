@@ -98,11 +98,15 @@ forsok() {
   log show --start "$start" --style compact \
     --predicate 'process == "Skjold" OR subsystem == "no.kristo.skjold.media"' > "$OUT/$navn.logg" 2>&1 || true
   vis_fil "$OUT/$navn.logg" "$navn.logg"
+  vis_fil "$CONTAINER/Data/Library/Application Support/Skjold/oppstart.log" "$navn-oppstart.log"
   vis_krasj "$navn"
 }
 
 # Gamle rapporter fra før testen teller ikke.
 ls "$RAPPORTER" >/dev/null 2>&1 && for f in "$RAPPORTER"/Skjold*; do [ -f "$f" ] && echo "$f" >> "$OUT/.kjente-rapporter"; done
+
+# Ingen «Skjold avsluttet uventet»-dialog: den ble stående og blokkerte de neste forsøkene. Rapporten lagres likevel.
+defaults write com.apple.CrashReporter DialogType none
 
 # Lagrede vinduer skal gjenopprettes også etter vanlig avslutning (som når «Lukk vinduer ved avslutning» er av).
 defaults write -g NSQuitAlwaysKeepsWindows -bool true
@@ -120,20 +124,21 @@ stopp
 python3 -I "$HER/falsk-server.py" 7979 > "$OUT/falsk-server.txt" 2>&1 &
 SERVER_PID=$!
 sleep 1
-security add-generic-password -U -A -a "http://127.0.0.1:7979" -s no.skjold.token -w falsk-token 2>&1 || true
+# Token via testkroken -SkjoldTestToken (bare Debug): nøkkelringen spør om lov for et ad hoc-signert bygg.
+INN=(-serverURL "http://127.0.0.1:7979" -SkjoldTestToken falsk-token)
 defaults write "$CONTAINER/Data/Library/Preferences/$BID" serverURL "http://127.0.0.1:7979" 2>&1 || true
-forsok 3-innlogget -serverURL "http://127.0.0.1:7979" -ApplePersistenceIgnoreState NO
+forsok 3-innlogget "${INN[@]}" -ApplePersistenceIgnoreState NO
 echo "--- Det appen spurte den falske serveren om:"
-cat "$OUT/falsk-server.txt" | head -60
+head -40 "$OUT/falsk-server.txt"
 stopp
 
 # 4. Gjenoppretting av vinduer: start (innlogget), drep med kill -9 mens vinduet er åpent, start igjen.
 #    macOS prøver da å gjenopprette vinduene fra forrige gang.
-forsok 4a-for-drap -serverURL "http://127.0.0.1:7979" -ApplePersistenceIgnoreState NO
+forsok 4a-for-drap "${INN[@]}" -ApplePersistenceIgnoreState NO
 pkill -9 -x Skjold || true
 sleep 2
 lagret_tilstand
-forsok 4b-gjenopprett -serverURL "http://127.0.0.1:7979" -ApplePersistenceIgnoreState NO
+forsok 4b-gjenopprett "${INN[@]}" -ApplePersistenceIgnoreState NO
 stopp
 
 # 5. Samme med demoen.
@@ -144,19 +149,20 @@ lagret_tilstand
 forsok 5b-demo-gjenopprett -SkjoldDemo YES -ApplePersistenceIgnoreState NO
 stopp
 
-# 6. Spillervinduet gjenopprettes (krever testkroken -SkjoldPlay; uten den er dette bare en ny demostart).
+# 6. Spillervinduet: demoen spiller av en tittel (testkroken -SkjoldPlay), drepes, og startes igjen. Et spillervindu
+#    som macOS gjenoppretter fra forrige gang skal lukkes uten krasj (MacPlayerWindowGate).
 forsok 6a-spiller -SkjoldDemo YES -SkjoldPlay demo-sintel -ApplePersistenceIgnoreState NO
 pkill -9 -x Skjold || true
 sleep 2
 lagret_tilstand
-forsok 6b-spiller-gjenopprett -ApplePersistenceIgnoreState NO
+forsok 6b-spiller-gjenopprett -SkjoldDemo YES -ApplePersistenceIgnoreState NO
 stopp
 
 # 7. Åpnet med «open» (LaunchServices), slik eieren starter appen fra Finder/Dock.
 echo
 echo "################ FORSØK: 7-open ################"
 START7=$(date "+%Y-%m-%d %H:%M:%S")
-open -a "$APP" --args -serverURL "http://127.0.0.1:7979" || true
+open -a "$APP" --args "${INN[@]}" || true
 sleep "$VENT"
 pgrep -x Skjold >/dev/null && echo "RESULTAT 7-open: appen kjører fortsatt" || echo "RESULTAT 7-open: appen STOPPET"
 swift "$HER/vinduer.swift" 2>&1 | tail -20 || true
@@ -167,6 +173,22 @@ vis_fil "$OUT/7-open.logg" "7-open.logg"
 vis_krasj 7-open
 stopp
 
+# 8. Vakten mot krasjløkker: lat som forrige oppstart krasjet. Appen skal nullstille lagret tilstand og starte.
+PREFS="$CONTAINER/Data/Library/Preferences/$BID"
+defaults write "$PREFS" skjold.startup.unfinished -bool true
+forsok 8-etter-krasj "${INN[@]}" -ApplePersistenceIgnoreState NO
+stopp
+
+# 9. Ugyldige lagrede verdier (feil type, ødelagt bruker) skal ikke stoppe oppstarten.
+defaults write "$PREFS" skjold.posterSize -string tull
+defaults write "$PREFS" skjold.sidebarCollapsed -string tull
+defaults write "$PREFS" appearance -int 7
+defaults write "$PREFS" cachedUser -data 00ff00ff
+forsok 9-ugyldig "${INN[@]}" -ApplePersistenceIgnoreState NO
+stopp
+
+echo "--- Alt appen spurte den falske serveren om (siste 40):"
+tail -40 "$OUT/falsk-server.txt"
 kill "$SERVER_PID" 2>/dev/null || true
 echo
 echo "Ferdig. Krasjrapporter totalt:"

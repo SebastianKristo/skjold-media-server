@@ -64,6 +64,9 @@ final class AppModel {
     var libraryVersion = 0
     /// macOS: a play request the root view turns into a player window.
     var pendingPlayRequest: PlayRequest?
+    /// macOS: forespørslene som er laget i denne økten. Spillervinduer macOS gjenoppretter fra forrige gang har en
+    /// annen `nonce` og lukkes (MacPlayerWindowGate i SkjoldApp.swift).
+    @ObservationIgnored private var sessionPlayRequests: Set<UUID> = []
     /// Tittelen i spilleren (PlayerTitleLinks.swift): en side appen bak spilleren skal åpne. Navigasjonen som viser
     /// siden (TabRoot, TV-stakkene, Mac-ruteren) tar den og setter den tilbake til nil.
     var openItemRequest: OpenItemRequest?
@@ -96,8 +99,14 @@ final class AppModel {
     private static let userKey = "cachedUser"
 
     init() {
-        if let saved = UserDefaults.standard.string(forKey: Self.serverKey), let url = URL(string: saved) {
-            serverURL = url
+        if let saved = UserDefaults.standard.string(forKey: Self.serverKey) {
+            if let url = URL(string: saved), url.scheme != nil, url.host() != nil {
+                serverURL = url
+            } else {
+                // Ugyldig lagret adresse: nullstill, så appen viser oppsettet i stedet for å feile senere.
+                StartupLog.warning("Lagret serveradresse kunne ikke leses og ble fjernet")
+                UserDefaults.standard.removeObject(forKey: Self.serverKey)
+            }
         }
         network.onReconnect = { [weak self] in
             Task { await self?.refreshSession() }
@@ -170,30 +179,50 @@ final class AppModel {
 
     func bootstrap() async {
         guard phase == .launching else { return }
+        StartupLog.step("bootstrap: start")
         // Testkrok: `-SkjoldDemo YES` starter demoen med en gang (skjermbilder fra simulatoren i CI).
         if UserDefaults.standard.bool(forKey: "SkjoldDemo") {
+            StartupLog.step("bootstrap: demo (-SkjoldDemo)")
             LaunchHook.applyOrientation()
             startDemo()
             LaunchHook.openPostPlayIfAsked(model: self)
+            LaunchHook.playIfAsked(model: self)
             return
         }
         guard let serverURL else {
+            StartupLog.step("bootstrap: ingen server lagret → oppsettet")
             phase = .needsServer
             return
         }
+        StartupLog.step("bootstrap: leser token fra nøkkelringen")
         token = Keychain.token(for: serverURL.absoluteString)
+        #if DEBUG
+        // Testkrok (bare Debug): `-SkjoldTestToken <token>` logger inn uten nøkkelringen (oppstartstesten i CI, der et
+        // ad hoc-signert bygg ellers får spørsmål om tilgang til nøkkelringen).
+        if let testToken = UserDefaults.standard.string(forKey: "SkjoldTestToken"), !testToken.isEmpty {
+            token = testToken
+        }
+        #endif
         guard token != nil else {
+            StartupLog.step("bootstrap: ingen token → innlogging")
             phase = .needsLogin
             serverInfo = try? await api.systemInfo()
             return
         }
-        if let data = UserDefaults.standard.data(forKey: Self.userKey),
-           let cached = try? JSONDecoder().decode(User.self, from: data) {
-            user = cached
+        if let data = UserDefaults.standard.data(forKey: Self.userKey) {
+            if let cached = try? JSONDecoder().decode(User.self, from: data) {
+                user = cached
+            } else {
+                // Lagret bruker fra en eldre versjon som ikke kan leses: glem den, serveren sender den på nytt.
+                StartupLog.warning("Bufret bruker kunne ikke leses og ble fjernet")
+                UserDefaults.standard.removeObject(forKey: Self.userKey)
+            }
         }
+        StartupLog.step("bootstrap: innlogget → hovedvinduet")
         phase = .ready
         await refreshSession()
         await loadProfiles(presentIfHousehold: true)
+        StartupLog.step("bootstrap: økten er oppdatert")
     }
 
     /// Re-validates the token and refreshes user, server info and qualities. Silent when offline.
@@ -629,10 +658,16 @@ final class AppModel {
         let request = PlayRequest(itemId: itemId, startPosition: startPosition, subtitleChoice: subtitleChoice,
                                   audioIndex: audioIndex, mediaSourceId: mediaSourceId, partyCode: partyCode)
         #if os(macOS)
+        sessionPlayRequests.insert(request.nonce)
         pendingPlayRequest = request
         #else
         PlayerPresenter.shared.present(request, model: self)
         #endif
+    }
+
+    /// Om forespørselen ble laget i denne økten (ikke gjenopprettet av macOS fra forrige gang).
+    func isCurrentSession(_ request: PlayRequest) -> Bool {
+        sessionPlayRequests.contains(request.nonce)
     }
 
     /// Sends a progress report; queues it for later when offline.

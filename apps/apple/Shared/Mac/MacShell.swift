@@ -47,6 +47,11 @@ struct MacWebShell: View {
             MacSearchDropdownHost(anchor: anchor)
         }
         .overlay(alignment: .bottom) { MacToastView() }
+        // Tastatursnarveiene leser MacRouter fra miljøet og MÅ stå før `.environment(router)` under. Sto de etter
+        // (slik de gjorde), fantes ingen MacRouter der, og SwiftUI stoppet appen med «No Observable object of type
+        // MacRouter found» i det hovedvinduet ble vist (krasjet ved oppstart på Mac, se .github/workflows/mac-oppstart.yml
+        // i skjold-media-server).
+        .background { MacShortcuts() }
         .sheet(item: $router.collectionPickerItem) { item in
             MacCollectionPicker(item: item)
                 .environment(model)
@@ -59,7 +64,11 @@ struct MacWebShell: View {
         .environment(\.colorScheme, .dark)
         .foregroundStyle(WebUI.text)
         .tint(WebUI.accent)
-        .task { await data.load(model) }
+        .task {
+            StartupLog.step("Mac-skallet vises, laster bibliotekene")
+            await data.load(model)
+            StartupLog.step("Mac-skallet: bibliotekene er lastet")
+        }
         .onChange(of: model.libraryVersion) { _, _ in Task { await data.load(model) } }
         .onChange(of: model.user?.id) { _, _ in router.reset() }
         // Serie, sesong, episode eller film fra tittelen i spillervinduet: åpne siden her og ta vinduet fram.
@@ -88,7 +97,6 @@ struct MacWebShell: View {
             }
             model.selectedTab = .home
         }
-        .background { MacShortcuts() }
     }
 
     private var showsSidebar: Bool { !minimized && !router.current.isSettings }

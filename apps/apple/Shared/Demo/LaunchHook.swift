@@ -14,6 +14,8 @@ import UIKit
 //   -SkjoldPersonTab <navn>  personsiden: velger en fane i «Filmografi» (f.eks. «Opptredener»)
 //   -SkjoldLandscape YES     ber om liggende format (iPadOS med vinduer lar ikke appen bestemme; arbeidsflyten
 //                            dreier derfor simulatoren selv med ⌘←)
+//   -SkjoldPlay <demo-id>    starter avspilling av en tittel litt etter oppstart (Mac: spillervinduet; brukes av
+//                            .github/workflows/mac-oppstart.yml for å teste gjenoppretting av spillervinduet)
 //   -SkjoldScroll <merke>    iPhone-detaljsiden ruller til et merke etter oppstart: play (avspillingsknappen festet
 //                            øverst), seasons (sesongraden), cast (rollelisten), related (lignende titler) eller
 //                            episodes (episodelisten åpnes)
@@ -74,6 +76,17 @@ enum LaunchHook {
             await PostPlayPreviewController.present(itemId: id, model: model)
         }
         #endif
+    }
+
+    /// `-SkjoldPlay <id>`: spiller av tittelen 2 sekunder etter at demoen har startet.
+    @MainActor
+    static func playIfAsked(model: AppModel) {
+        guard let id = UserDefaults.standard.string(forKey: "SkjoldPlay"), !id.isEmpty else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            StartupLog.step("Testkrok: spiller av \(id)")
+            model.play(id)
+        }
     }
 
     /// `-SkjoldScrollY <pt>`: hvor langt personsiden rulles ned når den åpnes (0 = ikke).

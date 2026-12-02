@@ -17,7 +17,16 @@ struct RootView: View {
             .environment(\.layout, layout)
             .tint(Theme.accent)
             .preferredColorScheme(colorScheme)
-            .task { await model.bootstrap() }
+            .task {
+                StartupLog.step("RootView vises (fase: \(model.phase))")
+                await model.bootstrap()
+            }
+            .onChange(of: model.phase) { _, phase in StartupLog.step("Fase: \(phase)") }
+            // Har første skjerm stått i 5 sekunder uten krasj, er oppstarten vellykket (vakten i StartupLog.swift).
+            .task {
+                try? await Task.sleep(for: .seconds(5))
+                StartupLog.finishLaunch()
+            }
             // skjold://link?code=… («Koble til en enhet») and skjold://auth?code=… (browser sign-in).
             .onOpenURL { model.handleOpenURL($0) }
             #if os(macOS)
@@ -25,6 +34,7 @@ struct RootView: View {
             .frame(minWidth: 900, minHeight: 600)
             .onChange(of: model.pendingPlayRequest) { _, request in
                 guard let request else { return }
+                StartupLog.step("Åpner spillervinduet for \(request.itemId)")
                 openWindow(id: "player", value: request)
                 model.pendingPlayRequest = nil
             }
