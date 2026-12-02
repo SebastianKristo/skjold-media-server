@@ -434,7 +434,7 @@ struct MacCalendarPage: View {
                         if let release = entry.releaseLabel { WebQualityBadge(text: release) }
                     }
                     Text([Format.episodeCode(season: item.seasonNumber, episode: item.episodeNumber).map { $0.replacingOccurrences(of: ":", with: " · ") },
-                          item.type == .episode ? item.title : nil, entry.timeText].compactMap { $0 }.joined(separator: " · "))
+                          item.type == .episode ? item.episodeName : nil, entry.timeText].compactMap { $0 }.joined(separator: " · "))
                         .font(.web(WebUI.fsControl))
                         .foregroundStyle(WebUI.text2)
                         .lineLimit(1)

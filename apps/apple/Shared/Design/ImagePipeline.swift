@@ -48,6 +48,8 @@ final class ImagePipeline: @unchecked Sendable {
         config.urlCache = nil
         config.timeoutIntervalForRequest = 30
         config.httpMaximumConnectionsPerHost = 6
+        // Demoens bilder tegnes i appen (Shared/Demo/DemoArtwork.swift).
+        DemoURLProtocol.install(in: config)
         session = URLSession(configuration: config)
         // Dekodede byte: en 1920 bred bakgrunn er ca. 8 MB, en plakat i 500 bredde ca. 1,5 MB.
         #if os(tvOS)

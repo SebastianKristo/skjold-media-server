@@ -147,6 +147,14 @@ struct TVSidebarRootView: View {
         .background(Brand.background.ignoresSafeArea())
         // «Se sammen» fra en detaljside eller en kortmeny: gå til rommet.
         .onChange(of: PartySession.shared.showRequest) { _, _ in selection = .page(.party) }
+        // «Gå til» i spilleren (serie, sesong, episode eller film): åpnes på siden som vises bak spilleren.
+        .onChange(of: model.openItemRequest) { _, request in
+            guard let request, model.openItemRequest == request else { return }
+            model.openItemRequest = nil
+            let destination: TVDestination
+            if case .page(let current) = selection { destination = current } else { destination = .home; selection = .page(.home) }
+            paths[destination, default: NavigationPath()].append(Route.item(request.itemId))
+        }
     }
 
     private var profileName: String {
@@ -259,6 +267,12 @@ struct TVCustomMenuRootView: View {
         .onExitCommand(perform: exitAction)
         // «Se sammen» from a detail page or a card menu: go to the room.
         .onChange(of: PartySession.shared.showRequest) { _, _ in select(.party) }
+        // «Gå til» i spilleren (serie, sesong, episode eller film): åpnes på siden som vises bak spilleren.
+        .onChange(of: model.openItemRequest) { _, request in
+            guard let request, model.openItemRequest == request else { return }
+            model.openItemRequest = nil
+            paths[destination, default: NavigationPath()].append(Route.item(request.itemId))
+        }
         .onChange(of: menuFocus) { old, new in
             guard new == .exit else { return }
             // Høyre fra en rad: vis den raden (om den ikke alt vises) og gå inn på siden.
@@ -346,9 +360,24 @@ private struct TVPlainFocusStyle: ButtonStyle {
 
 /// First page of a menu destination.
 struct TVDestinationRoot: View {
+    @Environment(AppModel.self) private var model
     let destination: TVDestination
 
     var body: some View {
+        page
+            // «Prøv uten server»: liten «DEMO»-pille øverst til høyre på alle sidene.
+            .overlay(alignment: .topTrailing) {
+                if model.isDemo {
+                    DemoPill(size: 22)
+                        .padding(.top, 24)
+                        .padding(.trailing, 64)
+                        .allowsHitTesting(false)
+                }
+            }
+    }
+
+    @ViewBuilder
+    private var page: some View {
         switch destination {
         case .search:
             // Navigasjonslinjen må være synlig her: systemets søkefelt (`.searchable`) bor i den på tvOS.
@@ -366,7 +395,8 @@ struct TVDestinationRoot: View {
         case .calendar:
             TVCalendarView().toolbar(.hidden, for: .navigationBar)
         case .party:
-            TVPartyScreen().toolbar(.hidden, for: .navigationBar)
+            DemoGate(title: "Se sammen", systemImage: "person.2") { TVPartyScreen() }
+                .toolbar(.hidden, for: .navigationBar)
         case .settings:
             SettingsView()
                 .safeAreaPadding(.leading, TVChrome.rail)

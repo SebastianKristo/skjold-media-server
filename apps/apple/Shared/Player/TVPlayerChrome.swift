@@ -8,11 +8,15 @@ import UIKit
 //  • menyene i transportlinjen: «Undertekster» (radioliste med språk og format, «Av») og «Innstillinger» (Kvalitet,
 //    Undertekster, Lyd, Avspillingsalternativer med gjeldende verdi under hver). På tvOS 26 glir de inn fra høyre.
 //  • infokortet øverst til høyre for neste episode når rulleteksten begynner.
+//  • «Gå til» i transportlinjen: serien, sesongen og episoden (eller filmen), som tittelen i de andre spillerne
+//    (PlayerTitleLinks.swift). TV-en har ingen minispiller, så spilleren lukkes (posisjonen lagres) og siden åpnes.
 
 @MainActor
 enum TVPlayerMenuBuilder {
-    static func menus(for controller: PlayerController, refresh: @escaping () -> Void) -> [UIMenuElement] {
+    static func menus(for controller: PlayerController, refresh: @escaping () -> Void,
+                      open: @escaping (String) -> Void) -> [UIMenuElement] {
         var menus: [UIMenuElement] = []
+        if let goTo = goToMenu(controller, open: open) { menus.append(goTo) }
         menus.append(menu("Undertekster", symbol: "captions.bubble", value: subtitleValue(controller),
                           children: subtitleChildren(controller)))
 
@@ -31,6 +35,25 @@ enum TVPlayerMenuBuilder {
                              children: optionItems(controller, refresh: refresh)))
         menus.append(UIMenu(title: "Innstillinger", image: UIImage(systemName: "gearshape"), children: settings))
         return menus
+    }
+
+    /// «Gå til»: «Serien Doc», «Sesong 3», «Episode 9» – eller «Filmen …».
+    private static func goToMenu(_ controller: PlayerController, open: @escaping (String) -> Void) -> UIMenu? {
+        guard !controller.isOffline, let item = controller.currentItemSummary else { return nil }
+        let links = PlayerTitleLinks(item: item).all
+        guard !links.isEmpty else { return nil }
+        let actions: [UIMenuElement] = links.compactMap { link in
+            guard let id = link.itemId else { return nil }
+            return UIAction(title: link.menuTitle, image: UIImage(systemName: symbol(for: link, in: item))) { _ in open(id) }
+        }
+        return UIMenu(title: "Gå til", image: UIImage(systemName: "arrow.up.forward.square"), children: actions)
+    }
+
+    private static func symbol(for link: PlayerTitleLink, in item: ItemSummary) -> String {
+        if item.type != .episode { return "film" }
+        if link.itemId == item.showId { return "tv" }
+        if link.itemId == item.seasonId { return "square.stack" }
+        return "play.rectangle"
     }
 
     // MARK: Building blocks
@@ -208,17 +231,15 @@ struct TVPlayerInfoCard: View {
                     .font(.plexMono(17, medium: true))
                     .tracking(1.4)
                     .foregroundStyle(Brand.goldLight)
-                Text(next.title.isEmpty ? (next.showTitle ?? "Neste episode") : next.title)
+                Text(NextEpisodeText.line(next))
                     .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(2)
-                Text([TVFormat.dotCode(next), next.showTitle, Format.runtime(next.runtime)].compactMap { $0 }.joined(separator: " · "))
+                Text([next.showTitle, Format.runtime(next.runtime)].compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 21, weight: .medium))
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)
-                Text(countdownText)
-                    .font(.system(size: 21, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.9))
+                TVNextCountdownLine(text: countdownText, progress: controller.nextCountdownProgress)
                     .padding(.top, 4)
             }
             .frame(width: 400, alignment: .leading)
@@ -229,11 +250,39 @@ struct TVPlayerInfoCard: View {
         .accessibilityElement(children: .combine)
     }
 
+    /// The buttons are the system contextual actions («Spill av om 10» / «Spill av neste», «Lukk»).
     private var countdownText: String {
         if let seconds = controller.nextCountdown {
-            return seconds <= 0 ? "Starter nå …" : "Starter om \(seconds) s"
+            return seconds <= 0 ? "Starter nå …" : "Spill av om \(seconds)"
         }
-        return "Velg «Neste episode» for å fortsette"
+        if controller.nextWaitsForUser { return "Spill av neste når du er klar" }
+        return "Velg «Spill av nå» for å fortsette"
+    }
+}
+
+/// «Spill av om 10» with a gold bar that fills as the countdown runs (no bar without a countdown).
+private struct TVNextCountdownLine: View {
+    let text: String
+    let progress: Double?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(text)
+                .font(.system(size: 21, weight: .semibold))
+                .monospacedDigit()
+                .foregroundStyle(.white.opacity(0.9))
+            if let progress {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(Color.white.opacity(0.2))
+                        Capsule().fill(Brand.gold)
+                            .frame(width: geo.size.width * progress)
+                            .animation(.linear(duration: 1), value: progress)
+                    }
+                }
+                .frame(height: 5)
+            }
+        }
     }
 }
 #endif
