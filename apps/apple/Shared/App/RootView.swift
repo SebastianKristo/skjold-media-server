@@ -56,6 +56,10 @@ struct RootView: View {
                         .environment(model)
                 }
                 .modifier(ProfilePickerPresenter())
+                #if !os(macOS)
+                // Aktivitet og «noe nytt i biblioteket» (Shared/Activity): ringen, meldingene og libraryVersion
+                .modifier(ActivityWatcher())
+                #endif
                 #if !os(tvOS)
                 // «Se sammen»: the sheet on iPhone and invitation links (skjold://party?code=…).
                 .modifier(PartyPresenter())

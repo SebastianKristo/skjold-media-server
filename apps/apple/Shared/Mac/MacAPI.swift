@@ -30,13 +30,18 @@ struct MacHomeResponse: Decodable, Sendable {
     var nextUp: [ItemSummary]
     var rows: [HomeRow]
     var sectionOrder: [String]?
+    /// «Nylig utgitte episoder» og «Nylig utgitte filmer» (nyere servere; tomme ellers).
+    var recentlyReleasedEpisodes: [ItemSummary]
+    var recentlyReleasedMovies: [ItemSummary]
 
-    enum CodingKeys: String, CodingKey { case continueWatching, nextUp, rows, sectionOrder }
+    enum CodingKeys: String, CodingKey { case continueWatching, nextUp, rows, sectionOrder, recentlyReleasedEpisodes, recentlyReleasedMovies }
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         continueWatching = c.value(.continueWatching, [])
         nextUp = c.value(.nextUp, [])
+        recentlyReleasedEpisodes = c.value(.recentlyReleasedEpisodes, [])
+        recentlyReleasedMovies = c.value(.recentlyReleasedMovies, [])
         rows = c.value(.rows, [])
         sectionOrder = c.optional(.sectionOrder)
     }

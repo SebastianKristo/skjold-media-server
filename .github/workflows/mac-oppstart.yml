@@ -1,0 +1,83 @@
+name: Mac-oppstart
+
+# Bygger Mac-appen (Debug, usignert, så ad hoc-signert med sandkassen som i project.yml), starter den på flere måter
+# (fersk, demo, innlogget mot en falsk server, gjenoppretting av vinduer etter kill -9, spillervinduet, «open») og
+# skriver krasjrapportene (.ips), stdout/stderr, loggen fra appen og skjermbilder til jobbloggen.
+# Skriptene ligger i .github/mac-oppstart/. Skjermbildene står som linjer «BILDE:<navn>:<base64>» (JPEG),
+# store filer som «FIL:<navn>:<base64>» (gzip).
+
+on:
+  workflow_dispatch:
+    inputs:
+      vent:
+        description: 'Sekunder per forsøk'
+        type: string
+        default: '25'
+  push:
+    branches: ['claude/mac-oppstart']
+    paths: ['apps/apple/**', '.github/workflows/mac-oppstart.yml', '.github/mac-oppstart/**']
+
+concurrency:
+  group: mac-oppstart-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  oppstart:
+    name: Mac-oppstart
+    runs-on: macos-26
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: apps/apple
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Velg nyeste Xcode 26
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -n "$XC" ]; then sudo xcode-select -s "$XC"; fi
+          xcodebuild -version
+          sw_vers
+
+      - name: Lag Xcode-prosjektet
+        run: |
+          brew install xcodegen
+          xcodegen generate
+
+      - name: Bygg Mac-appen (Debug)
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Skjold.xcodeproj -scheme SkjoldMac -configuration Debug \
+            -destination 'platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd" \
+            DEBUG_INFORMATION_FORMAT=dwarf-with-dsym \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+
+      - name: Signer ad hoc med sandkassen
+        run: |
+          APP="$RUNNER_TEMP/dd/Build/Products/Debug/Skjold.app"
+          ls -la "$APP/Contents/MacOS" "$RUNNER_TEMP/dd/Build/Products/Debug"
+          find "$APP/Contents" \( -name "*.dylib" -o -name "*.framework" \) -print -exec codesign --force --sign - {} \; || true
+          codesign --force --sign - --entitlements Generated/SkjoldMac.entitlements "$APP"
+          codesign --verify --verbose "$APP"
+          echo "APP=$APP" >> "$GITHUB_ENV"
+
+      - name: Start appen og samle krasjrapporter
+        env:
+          VENT: ${{ inputs.vent || '25' }}
+          DSYM_DIR: ${{ runner.temp }}/dd/Build/Products/Debug
+        run: bash ../../.github/mac-oppstart/kjor.sh "$APP" "$RUNNER_TEMP/oppstart"
+
+      - name: Skjermbildene i loggen (base64)
+        if: always()
+        run: |
+          for f in "$RUNNER_TEMP"/oppstart/*.png; do
+            [ -f "$f" ] || continue
+            n=$(basename "$f" .png)
+            sips -Z 1600 -s format jpeg -s formatOptions 80 "$f" --out "$RUNNER_TEMP/$n.jpg" >/dev/null
+            base64 -i "$RUNNER_TEMP/$n.jpg" | tr -d '\n' | fold -w 8000 | sed "s/^/BILDE:$n:/"
+            echo
+          done

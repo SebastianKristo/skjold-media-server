@@ -434,7 +434,7 @@ struct MacCalendarPage: View {
                         if let release = entry.releaseLabel { WebQualityBadge(text: release) }
                     }
                     Text([Format.episodeCode(season: item.seasonNumber, episode: item.episodeNumber).map { $0.replacingOccurrences(of: ":", with: " · ") },
-                          item.type == .episode ? item.title : nil, entry.timeText].compactMap { $0 }.joined(separator: " · "))
+                          item.type == .episode ? item.episodeName : nil, entry.timeText].compactMap { $0 }.joined(separator: " · "))
                         .font(.web(WebUI.fsControl))
                         .foregroundStyle(WebUI.text2)
                         .lineLimit(1)
@@ -759,10 +759,20 @@ private struct MacChannelCard: View {
     }
 }
 
-private struct MacLivePlayback: Decodable { var sessionId: String; var url: String }
-private struct MacLivePlayBody: Encodable { var quality: String }
+private struct MacLivePlayback: Decodable {
+    var sessionId: String?
+    var url: String
+    /// "direct" = kringkasterens HLS via Skjold (uten omkoding); "remux"/"transcode" = Jellyfin
+    var method: String?
+}
+private struct MacLivePlayBody: Encodable {
+    var quality: String
+    var direct: Bool?
+    var fallbackReason: String?
+}
 
-/// Direkte-TV i et eget ark med systemets spiller (HLS fra serveren).
+/// Direkte-TV i et eget ark med systemets spiller. Kanaler med H.264 + AAC spilles direkte via Skjold (AVPlayer klarer
+/// AES-128 og MPEG-TS selv); feiler det, eller kommer det ikke bilde innen 8 s, åpner Jellyfin strømmen som før.
 private struct MacLivePlayerSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
@@ -787,17 +797,16 @@ private struct MacLivePlayerSheet: View {
         .frame(minWidth: 960, minHeight: 540)
         .task {
             do {
-                let playback: MacLivePlayback = try await model.api.send(
-                    "POST", "/api/livetv/channels/\(APIClient.pathComponent(channel.id))/playback",
-                    body: MacLivePlayBody(quality: model.preferredQuality))
-                sessionId = playback.sessionId
-                if let url = model.api.mediaURL(playback.url) {
-                    let p = AVPlayer(url: url)
-                    p.play()
-                    player = p
+                let first = try await open(direct: true, fallbackReason: nil)
+                guard first.method == "direct" else { return }
+                // Direkte via Skjold: bilde innen 8 s, ellers Jellyfin
+                if let reason = await waitForPicture(), !Task.isCancelled {
+                    player?.pause()
+                    player = nil
+                    _ = try await open(direct: false, fallbackReason: reason)
                 }
             } catch {
-                self.error = error.localizedDescription
+                if !Task.isCancelled { self.error = error.localizedDescription }
             }
         }
         .onDisappear {
@@ -807,6 +816,36 @@ private struct MacLivePlayerSheet: View {
                 Task { try? await api.stopHLS(sessionId) }
             }
         }
+    }
+
+    /// Starter kanalen: `direct` = direkte via Skjold når kanalen kan det, ellers Jellyfin (med grunnen til at
+    /// direkte avspilling feilet, så den står i serverloggen).
+    private func open(direct: Bool, fallbackReason: String?) async throws -> MacLivePlayback {
+        let playback: MacLivePlayback = try await model.api.send(
+            "POST", "/api/livetv/channels/\(APIClient.pathComponent(channel.id))/playback",
+            body: MacLivePlayBody(quality: model.preferredQuality, direct: direct, fallbackReason: fallbackReason))
+        sessionId = playback.sessionId
+        if let url = model.api.mediaURL(playback.url) {
+            let p = AVPlayer(url: url)
+            p.play()
+            player = p
+        }
+        return playback
+    }
+
+    /// nil når bildet kom; ellers grunnen (spilleren feilet, eller ikke noe bilde etter 8 s).
+    private func waitForPicture() async -> String? {
+        let deadline = Date().addingTimeInterval(8)
+        while Date() < deadline {
+            if Task.isCancelled { return nil }
+            guard let item = player?.currentItem else { return "ingen spiller" }
+            if item.status == .failed {
+                return "AVPlayer: \(item.error?.localizedDescription ?? "ukjent feil")"
+            }
+            if item.status == .readyToPlay, item.presentationSize != .zero { return nil }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
+        return "ingen bilde etter 8 s"
     }
 }
 

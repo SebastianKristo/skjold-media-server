@@ -35,6 +35,8 @@ struct APIClient: Sendable {
         config.timeoutIntervalForRequest = 20
         config.waitsForConnectivity = false
         config.requestCachePolicy = .useProtocolCachePolicy
+        // «Prøv uten server»: forespørsler til demoverten besvares i appen (Shared/Demo).
+        DemoURLProtocol.install(in: config)
         return URLSession(configuration: config)
     }()
 
