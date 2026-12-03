@@ -599,6 +599,11 @@ struct PhoneHeaderActions: View {
     enum Part { case all, icons, avatar, padRow }
 
     @Environment(AppModel.self) private var model
+    #if os(iOS)
+    @Environment(\.padNarrowBar) private var narrowBar
+    #else
+    private let narrowBar = false
+    #endif
     @Binding var sheet: PhoneSheet?
     var part: Part = .all
 
@@ -663,7 +668,7 @@ struct PhoneHeaderActions: View {
     /// fanelinje. Søk er en egen fane (forstørrelsesglasset i fanelinjen), så det står ikke her.
     private var padIcons: some View {
         HStack(alignment: .center, spacing: 2) {
-            if model.isDemo {
+            if model.isDemo, !narrowBar || part == .padRow {
                 DemoPill().padding(.horizontal, 6)
             }
             #if os(iOS)
@@ -813,27 +818,44 @@ extension View {
 extension View {
     /// iPad (3.12.2026): systemets fanelinje står øverst (PadTabs.swift), og navigasjonslinjen deler raden med den:
     /// Skjold-logoen til venstre, og til høyre aktivitet, Cast og favoritter i én glasskapsel og profilbildet for seg.
-    /// iPadOS 26 legger glasset selv; logoen og profilbildet står uten glassboble.
+    /// iPadOS 26 legger glasset selv; logoen og profilbildet står uten glassboble. Stående (smal skjerm) er logoen og
+    /// DEMO-merket borte, ellers flytter systemet alt inn i en «⋯»-meny (simulatorbildene 3.12.2026).
     @ViewBuilder
     fileprivate func padTopRow(_ show: Bool, sheet: Binding<PhoneSheet?>) -> some View {
-        if !show {
+        if show {
+            modifier(PadTopRow(sheet: sheet))
+        } else {
             self
-        } else if #available(iOS 26, *) {
-            toolbar {
-                ToolbarItem(placement: .topBarLeading) { padWordmark }
-                    .sharedBackgroundVisibility(.hidden)
-                ToolbarItem(placement: .topBarTrailing) { PhoneHeaderActions(sheet: sheet, part: .icons) }
+        }
+    }
+
+}
+
+private struct PadTopRow: ViewModifier {
+    @Binding var sheet: PhoneSheet?
+    @Environment(\.padNarrowBar) private var narrow
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.toolbar {
+                if !narrow {
+                    ToolbarItem(placement: .topBarLeading) { wordmark }
+                        .sharedBackgroundVisibility(.hidden)
+                }
+                ToolbarItem(placement: .topBarTrailing) { PhoneHeaderActions(sheet: $sheet, part: .icons) }
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                ToolbarItem(placement: .topBarTrailing) { PhoneHeaderActions(sheet: sheet, part: .avatar) }
+                ToolbarItem(placement: .topBarTrailing) { PhoneHeaderActions(sheet: $sheet, part: .avatar) }
                     .sharedBackgroundVisibility(.hidden)
             }
         } else {
-            toolbar {
-                ToolbarItem(placement: .topBarLeading) { padWordmark }
+            content.toolbar {
+                if !narrow {
+                    ToolbarItem(placement: .topBarLeading) { wordmark }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     HStack(spacing: 8) {
-                        PhoneHeaderActions(sheet: sheet, part: .icons)
-                        PhoneHeaderActions(sheet: sheet, part: .avatar)
+                        PhoneHeaderActions(sheet: $sheet, part: .icons)
+                        PhoneHeaderActions(sheet: $sheet, part: .avatar)
                     }
                 }
             }
@@ -842,7 +864,7 @@ extension View {
 
     /// Logoen står på linje med overskriftene («Fortsett å se»): systemet setter elementet ~12 pt fra kanten,
     /// sidene bruker PhoneMetrics.gutter (48 pt på iPad) – resten tas med innrykk (eierens ønske 30.11.2026).
-    private var padWordmark: some View {
+    private var wordmark: some View {
         BrandWordmark(height: 20)
             .padding(.leading, max(0, PhoneMetrics.gutter - 20))
             .accessibilityLabel("Skjold Media")

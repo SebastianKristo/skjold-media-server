@@ -5,7 +5,8 @@ import SwiftUI
 // `.sidebarAdaptable` tegner den flytende fanelinjen øverst i Liquid Glass på iPadOS 26: sidepanelknappen helt til
 // venstre, fanene som tekst, den valgte i en mørk pille med Skjold-gull tekst (`.tint`), søk (forstørrelsesglasset) og
 // en «›» når fanene ikke får plass. Sidepanelknappen gjør linjen om til et sidepanel med de samme fanene og «Mer»
-// (Nedlastinger, Se sammen og Innstillinger). Appen åpner alltid med fanelinjen.
+// (Nedlastinger, Se sammen og Innstillinger). Appen åpner alltid med fanelinjen: iPadOS 26 viser ellers sidepanelet
+// når skjermen er bred nok (liggende), så det skjules én gang ved oppstart (PadSidebarAtLaunch).
 //
 // Hver fane har sin egen navigasjonsstakk (TabRoot i MainView.swift). Detaljsidene, personsiden og biblioteksidene
 // åpnet fra en sjanger skjuler fanelinjen selv (`.toolbar(.hidden, for: .tabBar)`), som systemet gjør i Apples apper.
@@ -31,6 +32,8 @@ enum PadTabItems {
 /// Alle fanene på iPad.
 struct PadTabsView: View {
     @Environment(AppModel.self) private var model
+    /// Smal iPad (stående): fanelinjen tar det meste av raden, så navigasjonslinjen viser færre ting (padTopRow).
+    @State private var narrow = false
 
     var body: some View {
         Group {
@@ -41,6 +44,8 @@ struct PadTabsView: View {
             }
         }
         .tint(PadPlexColor.highlight)
+        .environment(\.padNarrowBar, narrow)
+        .onGeometryChange(for: Bool.self) { $0.size.width < 1100 } action: { narrow = $0 }
         .onAppear { resolveSelection() }
         .onChange(of: model.selectedTab) { _, _ in resolveSelection() }
         .onChange(of: model.liveTVEnabled) { _, _ in resolveSelection() }
@@ -140,6 +145,12 @@ private struct PadTabPage: View {
         TabRoot(routeTab: tab) {
             page
         }
+        .background {
+            PadSidebarAtLaunch()
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 
     @ViewBuilder
@@ -157,6 +168,54 @@ private struct PadTabPage: View {
         case .settings: SettingsView().modifier(PadTabChrome())
         default: PhoneHomeView()
         }
+    }
+}
+
+/// Appen åpner med fanelinjen, ikke sidepanelet (eierens ønske 3.12.2026). SwiftUI-ens TabView er en
+/// UITabBarController under panseret; første gang en fane vises, skjules sidepanelet der. Senere bestemmer brukeren selv
+/// med sidepanelknappen.
+private struct PadSidebarAtLaunch: UIViewControllerRepresentable {
+    @MainActor static var done = false
+
+    func makeUIViewController(context: Context) -> Controller { Controller() }
+    func updateUIViewController(_ controller: Controller, context: Context) {}
+
+    final class Controller: UIViewController {
+        override func loadView() {
+            let view = UIView()
+            view.isUserInteractionEnabled = false
+            self.view = view
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            hideSidebarOnce()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            hideSidebarOnce()
+        }
+
+        private func hideSidebarOnce() {
+            guard !PadSidebarAtLaunch.done, let tabs = tabBarController else { return }
+            PadSidebarAtLaunch.done = true
+            if #available(iOS 18, *) {
+                tabs.sidebar.isHidden = true
+            }
+        }
+    }
+}
+
+private struct PadNarrowBarKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
+extension EnvironmentValues {
+    /// iPad: skjermen er smal (stående), så navigasjonslinjen ved siden av fanelinjen viser bare ikonene og profilbildet.
+    var padNarrowBar: Bool {
+        get { self[PadNarrowBarKey.self] }
+        set { self[PadNarrowBarKey.self] = newValue }
     }
 }
 
