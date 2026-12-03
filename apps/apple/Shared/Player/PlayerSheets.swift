@@ -165,6 +165,12 @@ struct PlayerSheetCard: View {
             } else if controller.isOffline {
                 valueRow("Avspilling", value: "Nedlastet fil")
             }
+            // Opptak med reklamepauser: «Hopp automatisk over reklame»
+            if controller.timelineSegments.contains(where: { $0.type == .commercial }) {
+                navRow("Hopp automatisk over reklame", value: model.preferences.autoSkipCommercials ? "På" : "Av", chevron: false) {
+                    model.updatePreferences { $0.autoSkipCommercials.toggle() }
+                }
+            }
             if controller.selectedSubtitle?.textBased == true {
                 offsetRow
                 if !controller.isOffline, controller.subtitleOffset != 0 {

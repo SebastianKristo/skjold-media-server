@@ -11,7 +11,8 @@ import UIKit
 /// Apple TV (`isDisplayCriteriaMatchingEnabled`). Kriteriet bygges fra det vi allerede vet fra API-et (bildefrekvens og
 /// HDR-format på kilden) når videoen kopieres uendret (direkte / remux). Ved omkoding leses det fra strømmen selv
 /// (HLS-spillelisten har `VIDEO-RANGE` og `FRAME-RATE`), for da kan serveren ha gjort HDR om til SDR.
-/// Avspillingen venter til byttet er ferdig (høyst noen sekunder), så TV-en ikke svartner midt i åpningsscenen.
+/// Avspillingen venter til byttet er ferdig (høyst noen sekunder), så TV-en ikke svartner midt i åpningsscenen. Strømmen
+/// laster imens (PlayerController legger elementet i spilleren før byttet), så ventetiden går ikke på toppen av lastingen.
 @MainActor
 final class DisplayModeMatcher {
     /// Hva vi sist ba om (bildefrekvens + område) – samme modus to ganger gir ikke noe nytt bytte å vente på.
@@ -27,8 +28,9 @@ final class DisplayModeMatcher {
     var isEnabled: Bool { manager?.isDisplayCriteriaMatchingEnabled == true }
 
     /// Ber om skjermmodusen for avspillingen og venter til TV-en har byttet.
-    /// `video` er kilden fra API-et; `method` er serverens avspillingsmåte («direct», «remux», «transcode»).
-    func prepare(video: VideoInfo?, method: String, url: URL) async {
+    /// `video` er kilden fra API-et; `method` er serverens avspillingsmåte («direct», «remux», «transcode»);
+    /// `asset` er den samme som spilleren laster (spillelisten hentes bare én gang).
+    func prepare(video: VideoInfo?, method: String, asset: AVURLAsset) async {
         guard let manager, manager.isDisplayCriteriaMatchingEnabled else { return }
         var wanted: (criteria: AVDisplayCriteria, key: String)?
         if method != "transcode", let video, let fps = video.fps, fps > 1 {
@@ -36,8 +38,8 @@ final class DisplayModeMatcher {
                 wanted = (criteria: criteria, key: "\(fps)|\(video.hdr.rawValue)")
             }
         }
-        if wanted == nil, let fromStream = await Self.criteria(fromStreamAt: url, timeout: 3) {
-            wanted = (criteria: fromStream, key: "strøm|\(url.path)")
+        if wanted == nil, let fromStream = await Self.criteria(from: asset, timeout: 3) {
+            wanted = (criteria: fromStream, key: "strøm|\(asset.url.path)")
         }
         guard let wanted, wanted.key != current else { return }
         current = wanted.key
@@ -111,8 +113,8 @@ final class DisplayModeMatcher {
     }
 
     /// Kriteriet strømmen selv oppgir (HLS: `VIDEO-RANGE` / `FRAME-RATE` i spillelisten). nil etter `timeout` sekunder.
-    nonisolated static func criteria(fromStreamAt url: URL, timeout: Double) async -> AVDisplayCriteria? {
-        let asset = AVURLAsset(url: url)
+    /// Lastingen avbrytes ikke ved tidsavbrudd – spilleren bruker den samme ressursen.
+    nonisolated static func criteria(from asset: AVURLAsset, timeout: Double) async -> AVDisplayCriteria? {
         let key = "preferredDisplayCriteria"
         return await withCheckedContinuation { (continuation: CheckedContinuation<AVDisplayCriteria?, Never>) in
             let once = ResumeOnce(continuation)
@@ -123,7 +125,6 @@ final class DisplayModeMatcher {
             }
             DispatchQueue.global().asyncAfter(deadline: .now() + timeout) {
                 once.resume(nil)
-                asset.cancelLoading()
             }
         }
     }

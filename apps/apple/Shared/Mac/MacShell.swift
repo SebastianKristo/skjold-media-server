@@ -16,6 +16,8 @@ struct MacWebShell: View {
     /// «Kompakt visning»: sidepanelet skjules helt (`skjold.compactLayout`).
     @AppStorage("skjold.compactLayout") private var minimized = false
     @State private var isFullScreen = false
+    /// Hovedvinduet, så tittelen i spilleren (et eget vindu) kan ta det fram.
+    @State private var shellWindow: NSWindow?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,6 +39,7 @@ struct MacWebShell: View {
         }
         .background(WebUI.bg)
         .background(MacWindowChrome(isFullScreen: $isFullScreen))
+        .background(MacWindowReader { shellWindow = $0 })
         .ignoresSafeArea()
         .animation(.easeOut(duration: 0.2), value: collapsed)
         .animation(.easeOut(duration: 0.22), value: showsSidebar)
@@ -44,6 +47,11 @@ struct MacWebShell: View {
             MacSearchDropdownHost(anchor: anchor)
         }
         .overlay(alignment: .bottom) { MacToastView() }
+        // Tastatursnarveiene leser MacRouter fra miljøet og MÅ stå før `.environment(router)` under. Sto de etter
+        // (slik de gjorde), fantes ingen MacRouter der, og SwiftUI stoppet appen med «No Observable object of type
+        // MacRouter found» i det hovedvinduet ble vist (krasjet ved oppstart på Mac, se .github/workflows/mac-oppstart.yml
+        // i skjold-media-server).
+        .background { MacShortcuts() }
         .sheet(item: $router.collectionPickerItem) { item in
             MacCollectionPicker(item: item)
                 .environment(model)
@@ -56,9 +64,23 @@ struct MacWebShell: View {
         .environment(\.colorScheme, .dark)
         .foregroundStyle(WebUI.text)
         .tint(WebUI.accent)
-        .task { await data.load(model) }
+        .task {
+            StartupLog.step("Mac-skallet vises, laster bibliotekene")
+            await data.load(model)
+            StartupLog.step("Mac-skallet: bibliotekene er lastet")
+        }
         .onChange(of: model.libraryVersion) { _, _ in Task { await data.load(model) } }
         .onChange(of: model.user?.id) { _, _ in router.reset() }
+        // Serie, sesong, episode eller film fra tittelen i spillervinduet: åpne siden her og ta vinduet fram.
+        .onChange(of: model.openItemRequest) { _, request in
+            guard let request, model.openItemRequest == request else { return }
+            model.openItemRequest = nil
+            router.go(.item(request.itemId))
+            if let shellWindow {
+                if shellWindow.isMiniaturized { shellWindow.deminiaturize(nil) }
+                shellWindow.makeKeyAndOrderFront(nil)
+            }
+        }
         // Felles kode som ber om en fane (PartySession.show(), «Nedlastinger»-knappen) åpner tilsvarende side.
         .onChange(of: model.selectedTab) { _, tab in
             guard tab != .home else { return }
@@ -75,7 +97,6 @@ struct MacWebShell: View {
             }
             model.selectedTab = .home
         }
-        .background { MacShortcuts() }
     }
 
     private var showsSidebar: Bool { !minimized && !router.current.isSettings }
@@ -142,12 +163,12 @@ struct MacPageHost: View {
         case .collection(let id): MacCollectionPage(collectionId: id)
         case .discover: MacForYouPage()
         case .favorites: MacFavoritesPage()
-        case .downloads: MacDownloadsPage()
+        case .downloads: DemoGate(title: "Nedlastinger", systemImage: "arrow.down.circle") { MacDownloadsPage() }
         case .calendar: MacCalendarPage()
-        case .request: MacRequestPage()
-        case .party: MacPartyPage()
-        case .liveTV: MacLiveTVPage()
-        case .freeFilms: MacFreeFilmsPage()
+        case .request: DemoGate(title: "Søk og last ned", systemImage: "magnifyingglass.circle") { MacRequestPage() }
+        case .party: DemoGate(title: "Se sammen", systemImage: "person.2") { MacPartyPage() }
+        case .liveTV: DemoGate(title: "Direkte-TV", systemImage: "dot.radiowaves.left.and.right") { MacLiveTVPage() }
+        case .freeFilms: DemoGate(title: "Gratis filmer", systemImage: "film.stack") { MacFreeFilmsPage() }
         case .settings(let page): MacSettingsScreen(page: page)
         }
     }
@@ -181,6 +202,11 @@ struct MacTopBar: View {
                 .buttonStyle(.plain)
                 .help("Skjold Media – hjem")
                 .accessibilityLabel("Skjold Media – hjem")
+                if model.isDemo {
+                    DemoPill(size: 10)
+                        .padding(.trailing, 10)
+                        .help("Demo med eksempelinnhold – avslutt i Innstillinger")
+                }
                 WebIconButton(systemImage: "arrow.left", label: "Tilbake", iconSize: 18) {
                     if router.canGoBack { router.goBack() } else { router.go(.start) }
                 }
