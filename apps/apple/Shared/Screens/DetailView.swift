@@ -105,12 +105,12 @@ struct DetailView: View {
         .inlineNavigationTitle()
         #if os(iOS)
         .toolbar(pad || phone ? .hidden : .automatic, for: .tabBar)
-        // iPhone: ingen navigasjonslinje – kortet har sine egne runde knapper (✕ / ‹ og Cast), og sveip fra kanten går tilbake
+        // iPhone: ingen navigasjonslinje – kortet har sine egne runde knapper (✕ / ‹ og Cast). Sveip fra kanten går
+        // tilbake likevel (skjoldSwipeBack i RouteDestination, EdgeSwipeBack.swift).
         .toolbar(phone ? .hidden : .automatic, for: .navigationBar)
-        .skjoldEdgeSwipeBack(enabled: phone)
         .onAppear { if openedAtDepth == nil { openedAtDepth = navigationDepth } }
         // iPad: bare en rund tilbakeknapp med hvit ‹ og Cast øverst, som i Plex. Systemets tilbakeknapp fulgte
-        // appens gullfarge; den skjules, og sveip tilbake tas av skjoldEdgeSwipeBack (RouteDestination).
+        // appens gullfarge; den skjules, og sveip tilbake holdes på av skjoldSwipeBack (RouteDestination).
         .navigationBarBackButtonHidden(pad || phone)
         .toolbar {
             if pad {

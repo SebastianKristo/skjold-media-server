@@ -16,6 +16,11 @@ import UIKit
 //                            dreier derfor simulatoren selv med ⌘←)
 //   -SkjoldPlay <demo-id>    starter avspilling av en tittel litt etter oppstart (Mac: spillervinduet; brukes av
 //                            .github/workflows/mac-oppstart.yml for å teste gjenoppretting av spillervinduet)
+//   -SkjoldMinimize YES      iPhone/iPad, sammen med -SkjoldPlay: minimerer spilleren etter 9 sekunder (minispilleren,
+//                            MiniPlayer.swift)
+//   -SkjoldPause YES         iPhone/iPad, sammen med -SkjoldPlay: setter avspillingen på pause etter 6 sekunder, så
+//                            kontrollene i spilleren står fremme (skjermbilder)
+//   -SkjoldSidebar YES       iPad: åpner sidepanelet i systemets fanelinje (PadTabs.swift) etter oppstart
 //   -SkjoldOpen livetv[:guide|:opptak|:spill|:program]
 //                            Direkte-TV (iPad: fanen, iPhone: arket, Apple TV: sidemenyen) med «Nå», TV-guiden,
 //                            opptakene, spilleren på første kanal eller programdetaljene for det som går nå
@@ -121,8 +126,50 @@ enum LaunchHook {
             try? await Task.sleep(for: .seconds(2))
             StartupLog.step("Testkrok: spiller av \(id)")
             model.play(id)
+            #if os(iOS)
+            if UserDefaults.standard.bool(forKey: "SkjoldPause") {
+                try? await Task.sleep(for: .seconds(6))
+                PlayerController.active?.pause()
+            }
+            if UserDefaults.standard.bool(forKey: "SkjoldMinimize") {
+                try? await Task.sleep(for: .seconds(9))
+                PlayerPresenter.shared.minimizePresentedPlayer()
+            }
+            #endif
         }
     }
+
+    /// `-SkjoldSidebar YES`: åpner sidepanelet (iPadOS 18+) litt etter oppstart. SwiftUI-ens TabView er en
+    /// UITabBarController under panseret; sidepanelet åpnes der.
+    @MainActor
+    static func openSidebarIfAsked() {
+        #if os(iOS)
+        guard UserDefaults.standard.bool(forKey: "SkjoldSidebar") else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(3))
+            guard #available(iOS 18, *) else { return }
+            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+            for window in scenes.flatMap(\.windows) {
+                if let tabs = findTabBarController(window.rootViewController) {
+                    tabs.sidebar.isHidden = false
+                    return
+                }
+            }
+        }
+        #endif
+    }
+
+    #if os(iOS)
+    @MainActor
+    private static func findTabBarController(_ controller: UIViewController?) -> UITabBarController? {
+        guard let controller else { return nil }
+        if let tabs = controller as? UITabBarController { return tabs }
+        for child in controller.children {
+            if let found = findTabBarController(child) { return found }
+        }
+        return findTabBarController(controller.presentedViewController)
+    }
+    #endif
 
     /// `-SkjoldScrollY <pt>`: hvor langt personsiden rulles ned når den åpnes (0 = ikke).
     static var scrollY: CGFloat { CGFloat(UserDefaults.standard.double(forKey: "SkjoldScrollY")) }

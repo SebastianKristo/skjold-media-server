@@ -338,7 +338,7 @@ struct GlassGroup<Content: View>: View {
 enum PadPlexColor {
     /// Fremdriften i plakatene, «Av» i tabellen og «Slett historikk»: (229, 160, 13).
     static let yellow = Color(red: 229 / 255, green: 160 / 255, blue: 13 / 255)
-    /// Valgt fane i kapselen nederst: (236, 170, 32) midt i bokstavene.
+    /// Valgt fane i fanelinjen (iPad og iPhone): (236, 170, 32) midt i bokstavene.
     static let highlight = Color(red: 236 / 255, green: 170 / 255, blue: 32 / 255)
     /// iPhone: det samme gule målt i eierens skjermbilder fra telefonen (219, 163, 58) – fremdriften og «Av» i tabellen.
     static let phoneYellow = Color(red: 219 / 255, green: 163 / 255, blue: 58 / 255)

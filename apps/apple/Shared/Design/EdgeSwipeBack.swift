@@ -2,105 +2,104 @@
 import SwiftUI
 import UIKit
 
-/// iPad: et sveip fra venstre kant på en side lenger inn i stakken (detaljsiden) går tilbake (eierens ønske 1.12.2026).
-///
-/// Detaljsiden på iPad har sin egen runde tilbakeknapp (som Plex) og skjuler systemets, og da slår systemet av
-/// tilbake-sveipet. Vi legger et eget kantsveip på vinduet mens siden vises, og ber andre gester vente på at vårt
-/// feiler. Et sveip som ikke starter ved kanten feiler med en gang, så rulling og knapper merker ingenting.
+// Sveip tilbake fra venstre kant skal alltid virke på iPad og iPhone, unntatt i spilleren (eierens ønske 3.12.2026).
+//
+// Systemets tilbake-sveip (`interactivePopGestureRecognizer`) slås av av UIKit når en side skjuler tilbakeknappen
+// (`.navigationBarBackButtonHidden`, f.eks. detaljsiden og personsiden med den runde ‹) eller hele navigasjonslinjen
+// (`.toolbar(.hidden, for: .navigationBar)`, f.eks. detaljsiden på iPhone og biblioteksiden åpnet fra en sjanger).
+// Rader som ruller sidelengs helt ut til kanten tar også sveipet før det.
+//
+// `skjoldSwipeBack()` legger en usynlig UIKit-kontroller i siden. Den finner stakken siden ligger i
+// (UINavigationController) og gir tilbake-sveipet en egen delegat: sveipet starter når stakken har mer enn én side og
+// ingen overgang pågår, og rullefelt og andre drag venter til det har feilet (det feiler med en gang når fingeren ikke
+// starter ved kanten, så rulling merker ingenting).
+//
+// Sveipet hører til stakken, ikke vinduet (slik den gamle løsningen gjorde): spilleren vises modalt over alt og
+// merker ingenting, og sider i faner som ikke vises kan ikke lukkes ved et uhell.
 extension View {
-    func skjoldEdgeSwipeBack(enabled: Bool = true) -> some View {
-        modifier(EdgeSwipeBackModifier(enabled: enabled))
+    /// Brukes på alle sider som legges på en stakk (RouteDestination i MainView.swift).
+    func skjoldSwipeBack() -> some View {
+        background {
+            SwipeBackEnabler()
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
     }
 }
 
-private struct EdgeSwipeBackModifier: ViewModifier {
-    let enabled: Bool
-    @Environment(\.dismiss) private var dismiss
-    @State private var visible = false
+private struct SwipeBackEnabler: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Controller { Controller() }
 
-    func body(content: Content) -> some View {
-        content
-            .background {
-                EdgeSwipeInstaller(active: enabled && visible) { dismiss() }
-                    .frame(width: 0, height: 0)
-                    .allowsHitTesting(false)
-            }
-            .onAppear { visible = true }
-            .onDisappear { visible = false }
+    func updateUIViewController(_ controller: Controller, context: Context) {
+        controller.install()
+    }
+
+    final class Controller: UIViewController {
+        override func loadView() {
+            let view = UIView()
+            view.isUserInteractionEnabled = false
+            view.backgroundColor = .clear
+            self.view = view
+        }
+
+        override func didMove(toParent parent: UIViewController?) {
+            super.didMove(toParent: parent)
+            install()
+        }
+
+        override func viewWillAppear(_ animated: Bool) {
+            super.viewWillAppear(animated)
+            install()
+        }
+
+        // UIKit kan slå sveipet av igjen når navigasjonslinjen endres; det settes på hver gang siden vises.
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            install()
+        }
+
+        func install() {
+            SwipeBackDelegate.shared.install(on: navigationController)
+        }
     }
 }
 
-private struct EdgeSwipeInstaller: UIViewRepresentable {
-    let active: Bool
-    let onBack: () -> Void
+/// Delegaten til tilbake-sveipet i alle stakkene som har en side med `skjoldSwipeBack()`.
+@MainActor
+final class SwipeBackDelegate: NSObject, UIGestureRecognizerDelegate {
+    static let shared = SwipeBackDelegate()
 
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> HostView {
-        let v = HostView()
-        v.coordinator = context.coordinator
-        return v
+    func install(on navigation: UINavigationController?) {
+        guard let navigation, let pop = navigation.interactivePopGestureRecognizer else { return }
+        if pop.delegate !== self { pop.delegate = self }
+        if !pop.isEnabled { pop.isEnabled = true }
     }
 
-    func updateUIView(_ view: HostView, context: Context) {
-        context.coordinator.onBack = onBack
-        context.coordinator.active = active
-        view.refresh()
+    private func navigation(of gesture: UIGestureRecognizer) -> UINavigationController? {
+        var responder: UIResponder? = gesture.view
+        while let current = responder {
+            if let navigation = current as? UINavigationController { return navigation }
+            responder = current.next
+        }
+        return nil
     }
 
-    static func dismantleUIView(_ view: HostView, coordinator: Coordinator) {
-        coordinator.detach()
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard let navigation = navigation(of: gestureRecognizer) else { return false }
+        // Bare når det finnes en side å gå tilbake til, og ikke midt i en overgang (da kan stakken låse seg).
+        return navigation.viewControllers.count > 1 && navigation.transitionCoordinator == nil
     }
 
-    final class HostView: UIView {
-        weak var coordinator: Coordinator?
-        override func didMoveToWindow() {
-            super.didMoveToWindow()
-            refresh()
-        }
-        func refresh() {
-            guard let coordinator else { return }
-            if coordinator.active, let window { coordinator.attach(to: window) } else { coordinator.detach() }
-        }
+    // Rullefelt (rader som går ut til kanten) og andre drag venter på at kantsveipet feiler.
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+        other is UIPanGestureRecognizer && other !== gestureRecognizer
     }
 
-    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
-        var onBack: () -> Void = {}
-        var active = false
-        private var pan: UIScreenEdgePanGestureRecognizer?
-
-        func attach(to window: UIWindow) {
-            if let pan, pan.view === window { return }
-            detach()
-            let g = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handle(_:)))
-            g.edges = .left
-            g.delegate = self
-            g.name = "skjold.edgeSwipeBack"
-            window.addGestureRecognizer(g)
-            pan = g
-        }
-
-        func detach() {
-            if let pan { pan.view?.removeGestureRecognizer(pan) }
-            pan = nil
-        }
-
-        @objc private func handle(_ g: UIScreenEdgePanGestureRecognizer) {
-            guard g.state == .ended, let view = g.view else { return }
-            let dx = g.translation(in: view).x
-            let vx = g.velocity(in: view).x
-            // Langt nok eller raskt nok mot høyre: tilbake. Et kort, nølende drag gjør ingenting.
-            if dx > 70 || (dx > 24 && vx > 450) { onBack() }
-        }
-
-        // Sidepanelet og andre gester venter på at kantsveipet vårt feiler (det feiler straks utenfor kanten)
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
-            true
-        }
-
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
-            false
-        }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        false
     }
 }
 #endif

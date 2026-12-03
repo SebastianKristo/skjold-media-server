@@ -591,17 +591,41 @@ struct PhoneHeader<Leading: View>: View {
     }
 }
 
-/// Search, AirPlay, Cast, (iPad: Favoritter) and the profile picture with the Skjold ring. Used in the header on
-/// iPhone and in the navigation bar on iPad, where it shares the row with the floating tab bar.
+/// Search, AirPlay, Cast, favoritter and the profile picture with the Skjold ring. iPhone: the whole row in the header.
+/// iPad: two items in the navigation bar next to the system tab bar (padTopRow) – the icons (`.icons`, without search:
+/// search is a tab there) and the profile picture (`.avatar`).
 struct PhoneHeaderActions: View {
+    /// `.padRow`: hele raden på iPad der fanelinjen er skjult (biblioteksiden åpnet fra en sjanger), med søk.
+    enum Part { case all, icons, avatar, padRow }
+
     @Environment(AppModel.self) private var model
+    #if os(iOS)
+    @Environment(\.padNarrowBar) private var narrowBar
+    #else
+    private let narrowBar = false
+    #endif
     @Binding var sheet: PhoneSheet?
+    var part: Part = .all
 
     var body: some View {
-        if PhoneMetrics.regular {
-            padBody
-        } else {
-            phoneBody
+        switch part {
+        case .all: phoneBody
+        case .icons: padIcons
+        case .avatar: avatar
+        case .padRow:
+            HStack(alignment: .center, spacing: 4) {
+                Button { sheet = .search } label: {
+                    Image(systemName: "magnifyingglass")
+                        .font(.system(size: 19, weight: .regular))
+                        .frame(width: 44, height: 44)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Søk")
+                padIcons
+                avatar.padding(.leading, 6)
+            }
+            .foregroundStyle(.white)
         }
     }
 
@@ -634,38 +658,21 @@ struct PhoneHeaderActions: View {
             }
             .frame(width: 44, height: 44)
             #endif
-            Button {
-                UserDefaults.standard.set(DiscoverView.Mode.favorites.rawValue, forKey: "discover.mode")
-                model.selectedTab = .discover
-            } label: {
-                Image(systemName: "bookmark.fill")
-                    .font(.system(size: 20, weight: .regular))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Favoritter")
+            favoritesButton(size: 20)
             avatar.padding(.leading, 10)
         }
         .foregroundStyle(.white)
     }
 
-    /// iPad (Plex, 85.webp): søk, Cast og favoritter som tynne ikoner på 20 pt med 44 mellom sentrene, og profilbildet
-    /// (40 pt) 52 til høyre for favorittene. Uten Chromecast står AirPlay der Cast står.
-    private var padBody: some View {
-        HStack(alignment: .center, spacing: 0) {
-            if model.isDemo {
-                DemoPill().padding(.trailing, 12)
+    /// iPad (iPadOS 26): aktivitet, Cast (eller AirPlay) og favoritter i én glasskapsel til høyre for systemets
+    /// fanelinje. Søk er en egen fane (forstørrelsesglasset i fanelinjen), så det står ikke her.
+    private var padIcons: some View {
+        HStack(alignment: .center, spacing: 2) {
+            if model.isDemo, !narrowBar || part == .padRow {
+                DemoPill().padding(.horizontal, 6)
             }
-            Button { sheet = .search } label: {
-                Image(systemName: "magnifyingglass")
-                    .font(.system(size: 19, weight: .regular))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Søk")
             #if os(iOS)
+            ActivityRingButton()
             Group {
                 if CastManager.shared.isSupported {
                     CastButton(tint: .white)
@@ -673,25 +680,25 @@ struct PhoneHeaderActions: View {
                     AirPlayButton().accessibilityLabel("AirPlay")
                 }
             }
-            .frame(width: 44, height: 44)
+            .frame(width: 40, height: 40)
             #endif
-            Button {
-                UserDefaults.standard.set(DiscoverView.Mode.favorites.rawValue, forKey: "discover.mode")
-                model.selectedTab = .discover
-            } label: {
-                Image(systemName: "bookmark.fill")
-                    .font(.system(size: 19, weight: .regular))
-                    .frame(width: 44, height: 44)
-                    .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Favoritter")
-            avatar
+            favoritesButton(size: 18)
         }
         .foregroundStyle(.white)
-        // Simulatorbildene mot Plex (1.12.2026): profilbildet slutter 53 fra høyre kant og raden står 57 ned (midten)
-        .padding(.trailing, 29)
-        .offset(y: 3)
+    }
+
+    private func favoritesButton(size: CGFloat) -> some View {
+        Button {
+            UserDefaults.standard.set(DiscoverView.Mode.favorites.rawValue, forKey: "discover.mode")
+            model.selectedTab = .discover
+        } label: {
+            Image(systemName: "bookmark.fill")
+                .font(.system(size: size, weight: .regular))
+                .frame(width: PhoneMetrics.regular ? 40 : 44, height: PhoneMetrics.regular ? 40 : 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Favoritter")
     }
 
     private var avatar: some View {
@@ -809,54 +816,58 @@ extension View {
 
 #if os(iOS)
 extension View {
-    /// iPad (owner's choice 30.11.2026): the same top row on every tab as on Hjem – the written logo at the left and
-    /// search / AirPlay / Cast / Favoritter / profile at the right, in the row the floating tab bar sits in.
+    /// iPad (3.12.2026): systemets fanelinje står øverst (PadTabs.swift), og navigasjonslinjen deler raden med den:
+    /// Skjold-logoen til venstre, og til høyre aktivitet, Cast og favoritter i én glasskapsel og profilbildet for seg.
+    /// iPadOS 26 legger glasset selv; logoen og profilbildet står uten glassboble. Stående (smal skjerm) er logoen og
+    /// DEMO-merket borte, ellers flytter systemet alt inn i en «⋯»-meny (simulatorbildene 3.12.2026).
     @ViewBuilder
     fileprivate func padTopRow(_ show: Bool, sheet: Binding<PhoneSheet?>) -> some View {
         if show {
-            // Plex: ikonene står fritt, uten glassboblen systemet ellers legger rundt verktøylinjeelementer
-            if #available(iOS 26, *) {
-                padLogoToolbar(true)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) { PhoneHeaderActions(sheet: sheet) }
-                            .sharedBackgroundVisibility(.hidden)
-                    }
-            } else {
-                padLogoToolbar(true)
-                    .toolbar {
-                        ToolbarItem(placement: .topBarTrailing) { PhoneHeaderActions(sheet: sheet) }
-                    }
-            }
+            modifier(PadTopRow(sheet: sheet))
         } else {
             self
         }
     }
 
-    /// iPad: the written logo at the left of the row the floating tab bar sits in – on iOS 26 without the glass
-    /// bubble the system otherwise puts around toolbar items (owner's choice 30.11.2026).
-    @ViewBuilder
-    fileprivate func padLogoToolbar(_ show: Bool) -> some View {
-        if !show {
-            self
-        } else if #available(iOS 26, *) {
-            toolbar {
-                ToolbarItem(placement: .topBarLeading) { padWordmark }
+}
+
+private struct PadTopRow: ViewModifier {
+    @Binding var sheet: PhoneSheet?
+    @Environment(\.padNarrowBar) private var narrow
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26, *) {
+            content.toolbar {
+                if !narrow {
+                    ToolbarItem(placement: .topBarLeading) { wordmark }
+                        .sharedBackgroundVisibility(.hidden)
+                }
+                ToolbarItem(placement: .topBarTrailing) { PhoneHeaderActions(sheet: $sheet, part: .icons) }
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) { PhoneHeaderActions(sheet: $sheet, part: .avatar) }
                     .sharedBackgroundVisibility(.hidden)
             }
         } else {
-            toolbar {
-                ToolbarItem(placement: .topBarLeading) { padWordmark }
+            content.toolbar {
+                if !narrow {
+                    ToolbarItem(placement: .topBarLeading) { wordmark }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    HStack(spacing: 8) {
+                        PhoneHeaderActions(sheet: $sheet, part: .icons)
+                        PhoneHeaderActions(sheet: $sheet, part: .avatar)
+                    }
+                }
             }
         }
     }
 
     /// Logoen står på linje med overskriftene («Fortsett å se»): systemet setter elementet ~12 pt fra kanten,
-    /// sidene bruker PhoneMetrics.gutter (44 pt på iPad) – resten tas med innrykk (eierens ønske 30.11.2026).
-    private var padWordmark: some View {
-        // Plex-logoen er 65 × 30 pt med venstrekant 53 og midten 57 ned: merket 22 høyt (ikonet 26)
-        BrandWordmark(height: 22)
-            .padding(.leading, max(0, PhoneMetrics.gutter - 12))
-            .offset(y: 3)
+    /// sidene bruker PhoneMetrics.gutter (48 pt på iPad) – resten tas med innrykk (eierens ønske 30.11.2026).
+    private var wordmark: some View {
+        BrandWordmark(height: 20)
+            .padding(.leading, max(0, PhoneMetrics.gutter - 20))
+            .accessibilityLabel("Skjold Media")
     }
 }
 
@@ -957,7 +968,9 @@ struct PhoneHomeView: View {
         case .home: break
         case .item(let id): navigate(.item(id))
         case .person(let id): navigate(.person(id))
-        case .search: sheet = .search
+        case .search:
+            // iPad: søk er en fane i systemets fanelinje; iPhone: arket fra forstørrelsesglasset
+            if PhoneMetrics.regular { model.selectedTab = .search } else { sheet = .search }
         case .seeAll(let shows):
             #if os(iOS)
             seeAll = shows ? .shows : .movies

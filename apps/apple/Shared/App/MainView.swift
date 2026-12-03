@@ -37,8 +37,9 @@ struct RouteDestination: View {
 
     var body: some View {
         #if os(iOS)
-        // iPad: kantsveip går tilbake også når systemets tilbakeknapp er skjult (EdgeSwipeBack.swift)
-        destination.skjoldEdgeSwipeBack(enabled: PhoneMetrics.regular)
+        // iPad og iPhone: sveip fra venstre kant går tilbake også når tilbakeknappen eller navigasjonslinjen er skjult
+        // (EdgeSwipeBack.swift). Spilleren vises modalt over stakken og merker ingenting.
+        destination.skjoldSwipeBack()
         #else
         destination
         #endif
@@ -75,8 +76,6 @@ struct RouteDestination: View {
 struct TabRoot<Content: View>: View {
     @Environment(AppModel.self) private var model
     private let content: Content
-    /// iPad: fanen stakken hører til, så kapselen nederst kan skjules når en side er lagt på (PadTabs.swift).
-    private let tab: AppTab?
     /// Fanen stakken hører til når spilleren ber om en side (`AppModel.openItemRequest`). Bare fanenes egne stakker
     /// har den; stakker i ark og lignende lar forespørselen være.
     private let routeTab: AppTab?
@@ -84,9 +83,8 @@ struct TabRoot<Content: View>: View {
     /// Poster → detail zoom transition (iOS 18+) within this stack.
     @Namespace private var zoomNamespace
 
-    init(tab: AppTab? = nil, routeTab: AppTab? = nil, @ViewBuilder content: () -> Content) {
-        self.tab = tab
-        self.routeTab = routeTab ?? tab
+    init(routeTab: AppTab? = nil, @ViewBuilder content: () -> Content) {
+        self.routeTab = routeTab
         self.content = content()
     }
 
@@ -96,26 +94,20 @@ struct TabRoot<Content: View>: View {
                 .navigationDestination(for: Route.self) { route in
                     RouteDestination(route: route)
                 }
-                // iPad: når roten vises igjen, skal kapselen nederst alltid tilbake. onChange(path.count) alene
-                // bommet av og til (kapselen ble borte på Hjem, 1.12.2026), f.eks. når en side ble lukket med sveip
-                // eller zoom mens fanen byttet.
-                .onAppear { if let tab { model.setPadPushed(tab, !path.isEmpty) } }
-                .onDisappear { if let tab, !path.isEmpty { model.setPadPushed(tab, true) } }
-        }
-        .onChange(of: path.count) { _, depth in
-            if let tab { model.setPadPushed(tab, depth > 0) }
         }
         #if os(iOS)
         // Serie, sesong, episode eller film fra tittelen i spilleren: åpnes i fanen som vises bak spilleren.
         .onChange(of: model.openItemRequest) { _, request in
             guard let request, model.openItemRequest == request, let routeTab,
-                  routeTab == model.selectedTab || (routeTab == .home && model.selectedTab == .search) else { return }
+                  routeTab == model.selectedTab else { return }
             model.openItemRequest = nil
             path.append(Route.item(request.itemId))
         }
-        // Chromecast mini-controller / «Fortsett på telefonen» above the tab bar. A safe-area inset (rather than
-        // .tabViewBottomAccessory) so it can come and go without rebuilding the TabView and its navigation stacks.
-        .safeAreaInset(edge: .bottom, spacing: 0) { CastMiniPlayerSlot() }
+        // Minispilleren (spilleren lukket uten å stoppe, MiniPlayer.swift) eller Chromecast-minikontrollen / «Fortsett
+        // på telefonen» – aldri begge. Over fanelinjen på iPhone, nederst på iPad (fanelinjen står øverst der).
+        // En safe-area-innfelling (ikke .tabViewBottomAccessory), så den kan komme og gå uten at TabView-en og
+        // navigasjonsstakkene bygges på nytt.
+        .safeAreaInset(edge: .bottom, spacing: 0) { BottomPlayerSlot() }
         #endif
         .environment(\.navigate, NavigateAction { route in path.append(route) })
         .environment(\.skjoldZoomNamespace, zoomNamespace)
@@ -246,8 +238,7 @@ private struct CompactTabs: View {
     }
 }
 
-/// iPad (eierens ønske 1.12.2026): som Plex – ingen sidepanel og ingen fanelinje øverst, bare den flytende kapselen
-/// nederst (PadTabs.swift).
+/// iPad: systemets flytende fanelinje i Liquid Glass øverst, med sidepanelknappen og søk (PadTabs.swift).
 private struct RegularTabs: View {
     var body: some View {
         PadTabsView()

@@ -28,7 +28,7 @@ struct PersonView: View {
             .navigationTitle("")
             .inlineNavigationTitle()
             .toolbar(pad ? .hidden : .automatic, for: .tabBar)
-            // iPad: bare den runde tilbakeknappen med hvit ‹, som på detaljsiden (sveip tilbake: RouteDestination)
+            // iPad: bare den runde tilbakeknappen med hvit ‹, som på detaljsiden (sveip tilbake: skjoldSwipeBack i RouteDestination)
             .navigationBarBackButtonHidden(pad)
             .toolbar {
                 if pad {

@@ -6,7 +6,7 @@ import SwiftUI
 // Målene er tatt med PIL fra eierens skjermbilder av Plex på samme iPad (2420 × 1668 px = 1210 × 834 pt).
 // Bare oppsett, mål og farger er tatt med – ingen logoer, navn eller grafikk.
 //
-// Siden følger safe area og vet ikke hvor fanekapselen står (øverst i navigasjonsraden fra 1.12.2026).
+// Siden følger safe area og vet ikke hvor fanelinjen står (systemets fanelinje øverst fra 3.12.2026).
 
 // MARK: - Fanene
 
@@ -226,14 +226,16 @@ struct PadLibraryView: View {
             AnyView(
                 page
                     .toolbar(.hidden, for: .navigationBar)
+                    // Fanelinjen øverst skjules på sider lenger inn (som detaljsiden), ellers ligger den over hodet
+                    .toolbar(.hidden, for: .tabBar)
                     .modifier(PadLibraryBar {
                         PadLibraryHeader(title: genre ?? kind.title, showsBack: true, sheet: $sheet)
                     })
                     .modifier(PhoneSheetHost(sheet: $sheet))
             )
         } else {
-            // Fanen selv: appens felles navigasjonsrad (PadTabChrome – logoen, fanekapselen og ikonene), som på Hjem.
-            // Siden følger safe area og vet ikke hvor kapselen står.
+            // Fanen selv: appens felles navigasjonsrad (PadTabChrome – logoen og ikonene ved systemets fanelinje), som på
+            // Hjem. Siden følger safe area og vet ikke hvor fanelinjen står.
             AnyView(page.modifier(PadHardScrollEdge()))
         }
     }
@@ -332,7 +334,7 @@ private struct PadLibraryHeader: View {
         .frame(height: PadLibraryMetrics.barHeight)
         .overlay(alignment: .trailing) {
             // PhoneHeaderActions er målt i navigasjonslinjen, som har 24 pt marg til høyre
-            PhoneHeaderActions(sheet: $sheet)
+            PhoneHeaderActions(sheet: $sheet, part: .padRow)
                 .padding(.trailing, 24)
                 .offset(y: -0.5)
         }

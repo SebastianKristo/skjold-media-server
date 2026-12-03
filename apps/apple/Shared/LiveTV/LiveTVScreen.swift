@@ -7,7 +7,7 @@ import SwiftUI
 // • «TV-guide»: kanalene som rader og tiden bortover i halvtimer, «nå»-strek, dagvelger for i dag + 6 dager, og
 //   programdetaljer med «Se nå» og «Ta opp» når man trykker på et program.
 // • «Opptak»: Planlagt / Tar opp nå / Ferdige og seriene (ikke for barneprofiler).
-// iPad: egen fane i kapselen øverst (PadTabs.swift). iPhone: «Direkte-TV» i profilmenyen åpner siden som et ark.
+// iPad: egen fane i systemets fanelinje øverst (PadTabs.swift). iPhone: «Direkte-TV» i profilmenyen åpner siden som et ark.
 
 enum LiveTVMode: String, CaseIterable, Identifiable {
     case now, guide, rec

@@ -312,6 +312,20 @@ struct PadSearchSheet: View {
     }
 }
 
+/// Søk som fane på iPad (forstørrelsesglasset i systemets fanelinje, `Tab(role: .search)` i PadTabs.swift): det samme
+/// innholdet som arket, i fanens egen stakk, så treffene åpnes i søkefanen og ‹ / sveip går tilbake til søket.
+struct PadSearchTab: View {
+    var body: some View {
+        TabRoot(routeTab: .search) {
+            PadSearchContent()
+                .navigationTitle("Søk")
+                .navigationBarTitleDisplayMode(.inline)
+                .padScrolledTitle("Søk", visible: true)
+        }
+        .environment(\.colorScheme, .dark)
+    }
+}
+
 private enum PadSearchHistory {
     static let key = "pad.search.recent"
 

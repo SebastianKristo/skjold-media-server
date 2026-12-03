@@ -62,8 +62,6 @@ final class AppModel {
     var selectedTab: AppTab = .home
     /// iPhone: Direkte-TV som ark (åpnes fra profilmenyen; fanelinjen har ikke plass til en sjette fane).
     var showLiveTV = false
-    /// iPad: fanene der en side er lagt på stakken (da er fanekapselen nederst skjult, som hos Plex).
-    private(set) var padPushedTabs: Set<AppTab> = []
     /// Bumped whenever watched state / metadata changes so screens reload.
     var libraryVersion = 0
     /// macOS: a play request the root view turns into a player window.
@@ -192,6 +190,7 @@ final class AppModel {
             LaunchHook.openPostPlayIfAsked(model: self)
             LaunchHook.playIfAsked(model: self)
             LaunchHook.openLiveTVIfAsked(model: self)
+            LaunchHook.openSidebarIfAsked()
             return
         }
         guard let serverURL else {
@@ -523,10 +522,6 @@ final class AppModel {
         openItemRequest = OpenItemRequest(itemId: id)
     }
 
-    func setPadPushed(_ tab: AppTab, _ pushed: Bool) {
-        if pushed { padPushedTabs.insert(tab) } else { padPushedTabs.remove(tab) }
-    }
-
     /// Ruten fra `-SkjoldOpen` (bare første gang); nil uten startargumentet.
     func takeLaunchRoute() -> LaunchHook.Route? {
         defer { launchRoute = nil }
@@ -656,6 +651,8 @@ final class AppModel {
         #if os(iOS)
         // A Chromecast is connected: play on the TV (the phone is the remote). «Se sammen» always plays here.
         if CastManager.shared.isConnected, partyCode == nil, !isDemo {
+            // Bare én avspilling: minispilleren stoppes når TV-en tar over (Cast-minikontrollen vises i stedet)
+            MiniPlayer.shared.close()
             CastManager.shared.cast(itemId: itemId, startPosition: startPosition, subtitleChoice: subtitleChoice)
             return
         }

@@ -12,8 +12,13 @@ final class PlayerPresenter {
     /// Kept alive while Picture in Picture runs without a presented player UI.
     fileprivate var pictureInPictureController: SkjoldPlayerViewController?
     #if os(iOS)
-    /// iPhone/iPad custom player kept alive during Picture in Picture.
+    /// iPhone/iPad custom player kept alive during Picture in Picture or while it is minimized (MiniPlayer.swift).
     var activeCustomPlayer: CustomPlayerHostingController?
+
+    /// Testkrok (`-SkjoldMinimize`, LaunchHook.swift): minimerer spilleren som vises.
+    func minimizePresentedPlayer() {
+        (Self.topViewController() as? CustomPlayerHostingController)?.minimize()
+    }
     #endif
 
     func present(_ request: PlayRequest, model: AppModel) {
@@ -21,10 +26,12 @@ final class PlayerPresenter {
         let controller = PlayerController(model: model, request: request)
         #if os(iOS)
         // iPhone / iPad: Skjold's own player UI (see CustomPlayerView).
+        // En ny avspilling tar over: den i bilde-i-bilde eller minispilleren stoppes (posisjonen rapporteres).
         if let previous = activeCustomPlayer {
-            previous.controller.stop()
+            previous.close()
             activeCustomPlayer = nil
         }
+        MiniPlayer.shared.close()
         let viewController = CustomPlayerHostingController(controller: controller)
         #else
         // Apple TV: the system player (Siri Remote, transport bar menus, contextual actions).
