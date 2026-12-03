@@ -668,11 +668,12 @@ struct PhoneHeaderActions: View {
     /// legges i PadTopRowBar). Søk er en egen fane (forstørrelsesglasset i fanelinjen), så det står ikke her.
     private var padIcons: some View {
         HStack(alignment: .center, spacing: 2) {
-            if model.isDemo, !narrowBar || part == .padRow {
+            if model.isDemo, !compactRow {
                 DemoPill().padding(.horizontal, 6)
             }
             #if os(iOS)
             ActivityRingButton()
+                .frame(width: compactRow ? 36 : nil)
             Group {
                 if CastManager.shared.isSupported {
                     CastButton(tint: .white)
@@ -680,18 +681,26 @@ struct PhoneHeaderActions: View {
                     AirPlayButton().accessibilityLabel("AirPlay")
                 }
             }
-            .frame(width: 40, height: 40)
+            .frame(width: compactRow ? 36 : 40, height: 40)
             #endif
-            favoritesButton(size: 18)
+            // Stående iPad: favorittene ligger i profilmenyen, så raden ikke når inn i fanelinjen
+            if !compactRow {
+                favoritesButton(size: 18)
+            }
         }
         .foregroundStyle(.white)
     }
 
+    /// iPad stående (smal skjerm): raden ved siden av fanelinjen er mindre (ikke biblioteksiden med egen rad, `.padRow`).
+    private var compactRow: Bool { narrowBar && part != .padRow }
+
+    private func openFavorites() {
+        UserDefaults.standard.set(DiscoverView.Mode.favorites.rawValue, forKey: "discover.mode")
+        model.selectedTab = .discover
+    }
+
     private func favoritesButton(size: CGFloat) -> some View {
-        Button {
-            UserDefaults.standard.set(DiscoverView.Mode.favorites.rawValue, forKey: "discover.mode")
-            model.selectedTab = .discover
-        } label: {
+        Button { openFavorites() } label: {
             Image(systemName: "bookmark.fill")
                 .font(.system(size: size, weight: .regular))
                 .frame(width: PhoneMetrics.regular ? 40 : 44, height: PhoneMetrics.regular ? 40 : 44)
@@ -715,11 +724,14 @@ struct PhoneHeaderActions: View {
                     Label("Direkte-TV", systemImage: AppTab.livetv.symbol)
                 }
             }
+            if compactRow {
+                Button { openFavorites() } label: { Label("Favoritter", systemImage: "bookmark") }
+            }
             Button { PartySession.shared.show() } label: { Label("Se sammen", systemImage: "person.2") }
             Button { sheet = .downloads } label: { Label("Nedlastinger", systemImage: "arrow.down.circle") }
             Button { sheet = .settings } label: { Label("Innstillinger", systemImage: "gearshape") }
         } label: {
-            CurrentProfileAvatar(size: 40)
+            CurrentProfileAvatar(size: compactRow ? 36 : 40)
                 .overlay(alignment: .topTrailing) {
                     if !model.network.isConnected {
                         Circle().fill(Theme.accent).frame(width: 9, height: 9)
@@ -853,8 +865,9 @@ private struct PadTopRow: ViewModifier {
 
 /// Raden ved siden av systemets fanelinje: logoen til venstre, ikonkapselen i Liquid Glass og profilbildet til høyre.
 /// Den ligger over innholdet (utenfor safe area øverst), med midten på samme høyde som fanelinjens kapsel (44 pt høy,
-/// 8 pt under statuslinjen, målt i simulatoren 3.12.2026). En myk mørk overgang bak raden holder logoen og ikonene
-/// lesbare når innholdet rulles under dem.
+/// rett under vinduets safe area øverst, målt i simulatoren 3.12.2026). En myk mørk overgang bak raden holder logoen og
+/// ikonene lesbare når innholdet rulles under dem. Stående (smal skjerm) er raden mindre og favorittene ligger i
+/// profilmenyen, ellers når den inn i fanelinjen (fanelinjen tar da 156–678 av 834 pt).
 struct PadTopRowBar: View {
     @Environment(\.padNarrowBar) private var narrow
     @Binding var sheet: PhoneSheet?
@@ -862,7 +875,7 @@ struct PadTopRowBar: View {
     static let height: CGFloat = 44
 
     var body: some View {
-        let top = PadTopRowBar.statusBarHeight + 8
+        let top = PadTopRowBar.statusBarHeight
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 0) {
                 logo
@@ -876,7 +889,7 @@ struct PadTopRowBar: View {
             }
             .frame(height: PadTopRowBar.height)
             .padding(.leading, PhoneMetrics.gutter - 6)
-            .padding(.trailing, narrow ? 20 : 24)
+            .padding(.trailing, narrow ? 16 : 24)
             .padding(.top, top)
             .background(alignment: .top) {
                 LinearGradient(colors: [.black.opacity(0.7), .black.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom)
@@ -901,7 +914,7 @@ struct PadTopRowBar: View {
         }
     }
 
-    /// Statuslinjens høyde (vinduets safe area øverst, 24 pt på iPad uten hjemknapp). Fanelinjen står 8 pt under den.
+    /// Vinduets safe area øverst (statuslinjen). Fanelinjens kapsel starter der (32 pt på iPad Pro 11 tommer).
     @MainActor
     static var statusBarHeight: CGFloat {
         let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
@@ -981,8 +994,9 @@ struct PhoneHomeView: View {
                     LoadingView().frame(height: 320)
                 }
             }
-            // iPad: 17 under navigasjonslinjen, så «Fortsett å se» står 105 ned og plakatene 143 ned (Plex, målt i simulatoren)
-            .padding(.top, PhoneMetrics.regular ? 17 : 0)
+            // iPad: rett under raden med fanelinjen (systemet gir innholdet plass ned til 94), så «Fortsett å se» står
+            // omtrent 105 ned som før (Plex, målt i simulatoren)
+            .padding(.top, 0)
             .padding(.bottom, 24)
         }
         .phoneRoot(sheet: $sheet)

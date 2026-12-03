@@ -125,7 +125,12 @@ jobs:
           skudd 03-sok search 12
           skudd 04-detalj item:demo-open-movies 12
           skudd 05-minispiller home 30 -SkjoldPlay demo-sintel -SkjoldMinimize YES
-          skudd 06-nedlastinger downloads 12
+          skudd 06-nedlastinger downloads 14
+          sleep 10
+          perl -e 'alarm 60; exec @ARGV' xcrun simctl io "$UDID" screenshot --type=png "$OUT/06b-nedlastinger-senere.png" || true
+          perl -e 'alarm 60; exec @ARGV' xcrun simctl spawn "$UDID" log show --last 1m --style compact \
+            --predicate 'process == "SkjoldiOS" AND (messageType == error OR messageType == fault)' | tail -40 || true
+          skudd 06c-innstillinger settings 14
           skudd 07-direkte-tv livetv 14
           # Stående: dreier tilbake med ⌘→ (Rotate Right)
           osascript -e 'tell application "Simulator" to activate' -e 'delay 2' \

@@ -157,9 +157,9 @@ enum PadLibraryMetrics {
     /// Plassen ikonene til høyre tar (søk, Cast, favoritter og profilbildet).
     static let trailing: CGFloat = 225
     /// «Anbefalt / Bla gjennom / Kategorier»: 8,5 under Plex-hodet (åpnet fra en annen side); på fanen selv står
-    /// kapselen 98 fra skjermkanten, under appens navigasjonsrad.
+    /// kapselen 98 fra skjermkanten, rett under raden med fanelinjen (systemet gir innholdet plass ned til 94).
     static let tabsTop: CGFloat = 8.5
-    static let rootTabsTop: CGFloat = 12.5
+    static let rootTabsTop: CGFloat = 4
     static let tabHeight: CGFloat = 37.5
     /// Fra fanene til første radoverskrift (versalene 191,5 ned), til filterpillene og til flisene (184 ned). Justert mot
     /// simulatorbildene 1.12.2026.
