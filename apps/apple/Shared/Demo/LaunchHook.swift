@@ -18,6 +18,8 @@ import UIKit
 //                            .github/workflows/mac-oppstart.yml for å teste gjenoppretting av spillervinduet)
 //   -SkjoldMinimize YES      iPhone/iPad, sammen med -SkjoldPlay: minimerer spilleren etter 9 sekunder (minispilleren,
 //                            MiniPlayer.swift)
+//   -SkjoldPause YES         iPhone/iPad, sammen med -SkjoldPlay: setter avspillingen på pause etter 6 sekunder, så
+//                            kontrollene i spilleren står fremme (skjermbilder)
 //   -SkjoldSidebar YES       iPad: åpner sidepanelet i systemets fanelinje (PadTabs.swift) etter oppstart
 //   -SkjoldOpen livetv[:guide|:opptak|:spill|:program]
 //                            Direkte-TV (iPad: fanen, iPhone: arket, Apple TV: sidemenyen) med «Nå», TV-guiden,
@@ -125,6 +127,10 @@ enum LaunchHook {
             StartupLog.step("Testkrok: spiller av \(id)")
             model.play(id)
             #if os(iOS)
+            if UserDefaults.standard.bool(forKey: "SkjoldPause") {
+                try? await Task.sleep(for: .seconds(6))
+                PlayerController.active?.pause()
+            }
             if UserDefaults.standard.bool(forKey: "SkjoldMinimize") {
                 try? await Task.sleep(for: .seconds(9))
                 PlayerPresenter.shared.minimizePresentedPlayer()

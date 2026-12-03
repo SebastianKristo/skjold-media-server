@@ -124,7 +124,7 @@ jobs:
           skudd 02-serier library:shows 12
           skudd 03-sidepanel home 12 -SkjoldSidebar YES
           skudd 04-detalj item:demo-open-movies 12
-          skudd 05-spiller home 7 -SkjoldPlay demo-sintel
+          skudd 05-spiller home 14 -SkjoldPlay demo-sintel -SkjoldPause YES
           skudd 06-minispiller home 30 -SkjoldPlay demo-sintel -SkjoldMinimize YES
           skudd 07-minispiller-detalj item:demo-sintel 30 -SkjoldPlay demo-open-movies-s1e2 -SkjoldMinimize YES
           # Stående: dreier tilbake med ⌘→ (Rotate Right)
@@ -133,6 +133,8 @@ jobs:
           sleep 4
           skudd 08-hjem-staende home 12
           skudd 09-minispiller-staende home 30 -SkjoldPlay demo-sintel -SkjoldMinimize YES
+          skudd 10-serier-staende library:shows 12
+          skudd 11-sidepanel-staende home 12 -SkjoldSidebar YES
           ls -la "$OUT"
 
       - name: Bildene i loggen (base64)
