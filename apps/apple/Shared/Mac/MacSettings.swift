@@ -49,7 +49,9 @@ struct MacSettingsScreen: View {
                 }
                 .buttonStyle(.plain)
                 .padding(.bottom, 6)
-                group(model.user?.displayName ?? "Konto", [.konto, .innlogging, .enheter] + (model.profilesEnabled ? [.profiler] : []))
+                // Demoen («Prøv uten server») har bare kontosiden med «Avslutt demo».
+                group(model.user?.displayName ?? "Konto",
+                      model.isDemo ? [.konto] : [.konto, .innlogging, .enheter] + (model.profilesEnabled ? [.profiler] : []))
                 group("Skjold for Mac", [.generelt, .avspilling, .undertekster, .nedlastinger])
                 if model.isAdmin {
                     group(model.serverInfo?.name ?? "Server", [.server])
@@ -126,6 +128,8 @@ struct MacSettingsScreen: View {
     private var content: some View {
         switch page {
         case .konto: MacAccountSettings()
+        case _ where model.isDemo && [MacSettingsPage.innlogging, .enheter, .profiler, .server].contains(page):
+            DemoUnavailableView(title: page.title, systemImage: page.symbol).frame(minHeight: 360)
         case .innlogging: MacSignInSettings()
         case .enheter: DevicesView().frame(minHeight: 360).scrollContentBackground(.hidden)
         case .profiler: MacProfilesSettings()
@@ -261,17 +265,21 @@ private struct MacAccountSettings: View {
                         Button("Bytt profil …") { model.showProfilePicker = true }.buttonStyle(.web)
                     }
                 }
-                MacSettingsRow(title: "Passord") {
-                    Button("Endre passord …") { password = true }.buttonStyle(.web)
+                if !model.isDemo {
+                    MacSettingsRow(title: "Passord") {
+                        Button("Endre passord …") { password = true }.buttonStyle(.web)
+                    }
                 }
             }
-            MacSettingsGroup(title: "Server") {
-                MacSettingsRow(title: model.serverInfo?.name ?? "Server", detail: model.serverURL?.absoluteString) {
-                    Button("Bytt server") { model.changeServer() }.buttonStyle(.web)
+            if model.isDemo {
+                MacSettingsGroup(title: "Demo") {
+                    MacSettingsRow(title: "Du prøver Skjold Media uten server",
+                                   detail: "Blender Foundations åpne filmer (CC BY). Fremdrift og favoritter huskes bare mens appen er åpen.") {
+                        Button("Avslutt demo") { model.exitDemo() }.buttonStyle(WebButtonStyle(kind: .danger))
+                    }
                 }
-                MacSettingsRow(title: "Logg ut", detail: "Logger ut av \(model.serverInfo?.name ?? "serveren") på denne Macen.") {
-                    Button("Logg ut") { confirmLogout = true }.buttonStyle(WebButtonStyle(kind: .danger))
-                }
+            } else {
+                serverGroup
             }
         }
         .sheet(isPresented: $password) {
@@ -283,6 +291,19 @@ private struct MacAccountSettings: View {
         .confirmationDialog("Logge ut av \(model.serverInfo?.name ?? "serveren")?", isPresented: $confirmLogout, titleVisibility: .visible) {
             Button("Logg ut", role: .destructive) { Task { await model.logout() } }
             Button("Avbryt", role: .cancel) {}
+        }
+    }
+
+    private var serverGroup: some View {
+        VStack(alignment: .leading, spacing: 24) {
+            MacSettingsGroup(title: "Server") {
+                MacSettingsRow(title: model.serverInfo?.name ?? "Server", detail: model.serverURL?.absoluteString) {
+                    Button("Bytt server") { model.changeServer() }.buttonStyle(.web)
+                }
+                MacSettingsRow(title: "Logg ut", detail: "Logger ut av \(model.serverInfo?.name ?? "serveren") på denne Macen.") {
+                    Button("Logg ut") { confirmLogout = true }.buttonStyle(WebButtonStyle(kind: .danger))
+                }
+            }
         }
     }
 }
@@ -424,6 +445,7 @@ private struct MacPlaybackSettings: View {
                     .macMenuPicker()
                 }
                 MacSettingsRow(title: "Hopp over intro automatisk") { MacSwitch(isOn: macPreference(model, \.autoSkipIntro)) }
+                MacSettingsRow(title: "Hopp automatisk over reklame") { MacSwitch(isOn: macPreference(model, \.autoSkipCommercials)) }
                 MacSettingsRow(title: "Spill av neste episode automatisk") { MacSwitch(isOn: macPreference(model, \.autoPlayNext)) }
             }
             MacSettingsGroup(title: "Temamusikk", footer: "Seriens eller filmens temasang lavt i bakgrunnen på detaljsiden.") {
@@ -508,6 +530,7 @@ private struct MacServerAdminLinks: View {
         ("server/nedlastere", "Nedlastere", "icloud.and.arrow.down", 0x14B8A6),
         ("server/direkte-tv", "Direkte-TV", "tv", 0xE53935),
         ("server/gratis-filmer", "Gratis filmer", "film.stack", 0x10B981),
+        ("server/plex-synk", "Plex-synk", "arrow.left.arrow.right", 0x22B8CF),
         ("server/metadata", "Metadata og plugins", "puzzlepiece", 0xEC4899),
         ("server/oppgaver", "Planlagte oppgaver", "clock", 0xF97316),
         ("server/avansert", "Avansert", "slider.horizontal.3", 0x94A3B8),

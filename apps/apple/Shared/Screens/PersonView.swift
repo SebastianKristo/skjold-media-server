@@ -1,28 +1,64 @@
 import SwiftUI
 
+/// Personsiden. iPhone og iPad: som Plex-appens personside på iPad (PersonPage.swift). Apple TV: den enkle siden under.
 struct PersonView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.layout) private var layout
+    #if os(iOS)
+    @Environment(\.dismiss) private var dismiss
+    /// Navnet vises midt i toppen når navnet på siden er rullet bort.
+    @State private var scrolled = false
+    #endif
     let personId: String
 
     @State private var person: PersonDetail?
     @State private var errorMessage: String?
     @State private var expandedBio = false
 
+    #if os(iOS)
+    /// iPad (regular width): Plex-målene; iPhone: samme oppsett, mindre.
+    private var pad: Bool { layout.gutter > 16 }
+    #endif
+
     var body: some View {
-        Group {
-            if let person {
-                content(person)
-            } else if let errorMessage {
-                ErrorStateView(message: errorMessage) { Task { await load() } }
-            } else {
-                LoadingView()
+        #if os(iOS)
+        page
+            .background { PhoneCanvas() }
+            .environment(\.colorScheme, .dark)
+            .navigationTitle("")
+            .inlineNavigationTitle()
+            .toolbar(pad ? .hidden : .automatic, for: .tabBar)
+            // iPad: bare den runde tilbakeknappen med hvit ‹, som på detaljsiden (sveip tilbake: skjoldSwipeBack i RouteDestination)
+            .navigationBarBackButtonHidden(pad)
+            .toolbar {
+                if pad {
+                    ToolbarItem(placement: .topBarLeading) { PadBackButton { dismiss() } }
+                }
             }
+            .padScrolledTitle(person?.name ?? "", visible: scrolled)
+            .task { await load() }
+        #else
+        page
+            .background(Theme.background.ignoresSafeArea())
+            .navigationTitle(person?.name ?? "")
+            .inlineNavigationTitle()
+            .task { await load() }
+        #endif
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        if let person {
+            #if os(iOS)
+            PersonPage(person: person, metrics: pad ? .pad : .phone, scrolled: $scrolled)
+            #else
+            content(person)
+            #endif
+        } else if let errorMessage {
+            ErrorStateView(message: errorMessage) { Task { await load() } }
+        } else {
+            LoadingView()
         }
-        .background(Theme.background.ignoresSafeArea())
-        .navigationTitle(person?.name ?? "")
-        .inlineNavigationTitle()
-        .task { await load() }
     }
 
     private func load() async {

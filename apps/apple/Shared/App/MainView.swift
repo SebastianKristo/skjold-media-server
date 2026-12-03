@@ -36,6 +36,17 @@ struct RouteDestination: View {
     let route: Route
 
     var body: some View {
+        #if os(iOS)
+        // iPad og iPhone: sveip fra venstre kant går tilbake også når tilbakeknappen eller navigasjonslinjen er skjult
+        // (EdgeSwipeBack.swift). Spilleren vises modalt over stakken og merker ingenting.
+        destination.skjoldSwipeBack()
+        #else
+        destination
+        #endif
+    }
+
+    @ViewBuilder
+    private var destination: some View {
         switch route {
         case .item(let id):
             #if os(tvOS)
@@ -55,7 +66,7 @@ struct RouteDestination: View {
             #if os(tvOS)
             LibraryView(kind: kind, initialGenre: genre).safeAreaPadding(.leading, TVChrome.rail - TVChrome.gutter)
             #else
-            LibraryView(kind: kind, initialGenre: genre)
+            LibraryView(kind: kind, initialGenre: genre, pushed: true)
             #endif
         }
     }
@@ -63,12 +74,17 @@ struct RouteDestination: View {
 
 /// One NavigationStack per tab, with its own path and route destinations.
 struct TabRoot<Content: View>: View {
+    @Environment(AppModel.self) private var model
     private let content: Content
+    /// Fanen stakken hører til når spilleren ber om en side (`AppModel.openItemRequest`). Bare fanenes egne stakker
+    /// har den; stakker i ark og lignende lar forespørselen være.
+    private let routeTab: AppTab?
     @State private var path = NavigationPath()
     /// Poster → detail zoom transition (iOS 18+) within this stack.
     @Namespace private var zoomNamespace
 
-    init(@ViewBuilder content: () -> Content) {
+    init(routeTab: AppTab? = nil, @ViewBuilder content: () -> Content) {
+        self.routeTab = routeTab
         self.content = content()
     }
 
@@ -80,12 +96,25 @@ struct TabRoot<Content: View>: View {
                 }
         }
         #if os(iOS)
-        // Chromecast mini-controller / «Fortsett på telefonen» above the tab bar. A safe-area inset (rather than
-        // .tabViewBottomAccessory) so it can come and go without rebuilding the TabView and its navigation stacks.
-        .safeAreaInset(edge: .bottom, spacing: 0) { CastMiniPlayerSlot() }
+        // Serie, sesong, episode eller film fra tittelen i spilleren: åpnes i fanen som vises bak spilleren.
+        .onChange(of: model.openItemRequest) { _, request in
+            guard let request, model.openItemRequest == request, let routeTab,
+                  routeTab == model.selectedTab else { return }
+            model.openItemRequest = nil
+            path.append(Route.item(request.itemId))
+        }
+        // Minispilleren (spilleren lukket uten å stoppe, MiniPlayer.swift) eller Chromecast-minikontrollen / «Fortsett
+        // på telefonen» – aldri begge. Over fanelinjen på iPhone, nederst på iPad (fanelinjen står øverst der).
+        // En safe-area-innfelling (ikke .tabViewBottomAccessory), så den kan komme og gå uten at TabView-en og
+        // navigasjonsstakkene bygges på nytt.
+        .safeAreaInset(edge: .bottom, spacing: 0) { BottomPlayerSlot() }
         #endif
         .environment(\.navigate, NavigateAction { route in path.append(route) })
         .environment(\.skjoldZoomNamespace, zoomNamespace)
+        #if os(iOS)
+        // iPhone-detaljsiden: ✕ på den første siden over fanen, ‹ lenger inn (som Plex)
+        .environment(\.navigationDepth, path.count)
+        #endif
     }
 }
 
@@ -130,120 +159,89 @@ private struct PhoneMainView: View {
     }
 }
 
-/// iPhone: Plex-structure + Silo-style – Hjem / Biblioteker / For deg / Kalender in the floating glass tab bar.
-/// Search, AirPlay and the profile (downloads, settings) live in each screen's header.
+/// iPhone som Plex (eierens ønske 1.12.2026): systemets flytende fanelinje i Liquid Glass nederst (iOS 26), med de samme
+/// fanene som iPad – Hjem, Filmer, Serier, For deg og Kalender. Valgt fane står i den mørke pillen med gult ikon og
+/// gul tekst (Plex-gult, målt i eierens skjermbilde: 236, 170, 32). Søk, Cast, favoritter og profilen (Se sammen,
+/// nedlastinger, innstillinger) ligger oppe til høyre på hver side.
 private struct CompactTabs: View {
     @Environment(AppModel.self) private var model
+
+    static let tabs: [AppTab] = [.home, .movies, .shows, .discover, .calendar]
 
     var body: some View {
         @Bindable var model = model
         Group {
             if #available(iOS 18, *) {
                 TabView(selection: $model.selectedTab) {
-                    Tab(AppTab.home.title, systemImage: AppTab.home.symbol, value: AppTab.home) {
-                        TabRoot { PhoneHomeView() }
-                    }
-                    Tab(AppTab.libraries.title, systemImage: AppTab.libraries.symbol, value: AppTab.libraries) {
-                        TabRoot { LibrariesView() }
-                    }
-                    Tab(AppTab.discover.title, systemImage: AppTab.discover.symbol, value: AppTab.discover) {
-                        TabRoot { DiscoverView() }
-                    }
-                    Tab(AppTab.calendar.title, systemImage: AppTab.calendar.symbol, value: AppTab.calendar) {
-                        TabRoot { CalendarView() }
+                    ForEach(Self.tabs) { tab in
+                        Tab(value: tab) {
+                            TabRoot(routeTab: tab) { page(tab) }
+                        } label: {
+                            // Tynne ikoner som Plex, ikke de fylte systemet ellers bruker i fanelinjen
+                            Label {
+                                Text(tab.title)
+                            } icon: {
+                                Image(systemName: tab.padSymbol).environment(\.symbolVariants, .none)
+                            }
+                        }
                     }
                 }
             } else {
                 TabView(selection: $model.selectedTab) {
-                    legacyTab(.home) { PhoneHomeView() }
-                    legacyTab(.libraries) { LibrariesView() }
-                    legacyTab(.discover) { DiscoverView() }
-                    legacyTab(.calendar) { CalendarView() }
+                    ForEach(Self.tabs) { tab in
+                        TabRoot(routeTab: tab) { page(tab) }
+                            .tabItem { Label(tab.title, systemImage: tab.padSymbol) }
+                            .tag(tab)
+                    }
                 }
             }
         }
-        .onAppear {
-            if ![AppTab.home, .libraries, .discover, .calendar].contains(model.selectedTab) { model.selectedTab = .home }
+        .tint(PadPlexColor.highlight)
+        // Direkte-TV fra profilmenyen (fanelinjen har ikke plass til en sjette fane)
+        .sheet(isPresented: $model.showLiveTV) {
+            TabRoot {
+                LiveTVScreen()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Ferdig") { model.showLiveTV = false }
+                        }
+                    }
+                    .inlineNavigationTitle()
+            }
+            .environment(model)
+        }
+        .onAppear { model.selectedTab = Self.resolve(model.selectedTab) }
+        .onChange(of: model.selectedTab) { _, tab in
+            let resolved = Self.resolve(tab)
+            if resolved != tab { model.selectedTab = resolved }
         }
     }
 
-    private func legacyTab<Content: View>(_ tab: AppTab, @ViewBuilder content: () -> Content) -> some View {
-        TabRoot { content() }
-            .tabItem { Label(tab.title, systemImage: tab.symbol) }
-            .tag(tab)
+    /// «Biblioteker» (eldre lagrede valg) er Filmer; søk, nedlastinger og innstillinger åpnes fra toppen av Hjem.
+    static func resolve(_ tab: AppTab) -> AppTab {
+        switch tab {
+        case .home, .movies, .shows, .discover, .calendar: tab
+        case .libraries: .movies
+        default: .home
+        }
+    }
+
+    @ViewBuilder
+    private func page(_ tab: AppTab) -> some View {
+        switch tab {
+        case .movies: LibraryView(kind: .movies).modifier(PhoneTabChrome())
+        case .shows: LibraryView(kind: .shows).modifier(PhoneTabChrome())
+        case .discover: DiscoverView()
+        case .calendar: CalendarView()
+        default: PhoneHomeView()
+        }
     }
 }
 
-/// iPad: the same tabs become a floating glass sidebar with sections; artwork extends underneath it.
+/// iPad: systemets flytende fanelinje i Liquid Glass øverst, med sidepanelknappen og søk (PadTabs.swift).
 private struct RegularTabs: View {
-    @Environment(AppModel.self) private var model
-
     var body: some View {
-        @Bindable var model = model
-        if #available(iOS 18, *) {
-            TabView(selection: $model.selectedTab) {
-                // Plex-like home (large posters, «Fortsett å se», «Nylig lagt til i …») under the floating glass tab bar
-                Tab(AppTab.home.title, systemImage: AppTab.home.symbol, value: AppTab.home) {
-                    TabRoot { PhoneHomeView() }
-                }
-                TabSection("Bibliotek") {
-                    Tab(AppTab.movies.title, systemImage: AppTab.movies.symbol, value: AppTab.movies) {
-                        TabRoot { LibraryView(kind: .movies).modifier(PadTabChrome()) }
-                    }
-                    Tab(AppTab.shows.title, systemImage: AppTab.shows.symbol, value: AppTab.shows) {
-                        TabRoot { LibraryView(kind: .shows).modifier(PadTabChrome()) }
-                    }
-                }
-                TabSection("Oppdag") {
-                    Tab(AppTab.discover.title, systemImage: AppTab.discover.symbol, value: AppTab.discover) {
-                        TabRoot { DiscoverView() }
-                    }
-                    Tab(AppTab.calendar.title, systemImage: AppTab.calendar.symbol, value: AppTab.calendar) {
-                        TabRoot { CalendarView() }
-                    }
-                }
-                // «Se sammen» (watch party): start or join a room, then watch together.
-                Tab(AppTab.party.title, systemImage: AppTab.party.symbol, value: AppTab.party) {
-                    TabRoot { PartyScreen() }
-                }
-                Tab(AppTab.downloads.title, systemImage: AppTab.downloads.symbol, value: AppTab.downloads) {
-                    TabRoot { DownloadsView().modifier(PadTabChrome()) }
-                }
-                Tab(AppTab.settings.title, systemImage: AppTab.settings.symbol, value: AppTab.settings) {
-                    TabRoot { SettingsView().modifier(PadTabChrome()) }
-                }
-                .defaultVisibility(.hidden, for: .tabBar)
-                Tab(value: AppTab.search, role: .search) {
-                    TabRoot { SearchView() }
-                }
-            }
-            .tabViewStyle(.sidebarAdaptable)
-            .tabViewSidebarHeader {
-                // The sidebar header is hosted on its own by UIKit (and rebuilt on rotation) – it does not inherit the
-                // environment, so pass the model explicitly (TestFlight crash 30.11.2026: rotating the iPad)
-                SidebarHeader(liftsIntoBar: true)
-                    .environment(model)
-            }
-            .skjoldTabBarMinimizesOnScroll()
-        } else {
-            TabView(selection: $model.selectedTab) {
-                TabRoot { PhoneHomeView() }
-                    .tabItem { Label(AppTab.home.title, systemImage: AppTab.home.symbol) }
-                    .tag(AppTab.home)
-                TabRoot { LibraryView(kind: .movies) }
-                    .tabItem { Label(AppTab.movies.title, systemImage: AppTab.movies.symbol) }
-                    .tag(AppTab.movies)
-                TabRoot { LibraryView(kind: .shows) }
-                    .tabItem { Label(AppTab.shows.title, systemImage: AppTab.shows.symbol) }
-                    .tag(AppTab.shows)
-                TabRoot { DownloadsView() }
-                    .tabItem { Label(AppTab.downloads.title, systemImage: AppTab.downloads.symbol) }
-                    .tag(AppTab.downloads)
-                TabRoot { SearchView() }
-                    .tabItem { Label(AppTab.search.title, systemImage: AppTab.search.symbol) }
-                    .tag(AppTab.search)
-            }
-        }
+        PadTabsView()
     }
 }
 #endif
@@ -265,33 +263,3 @@ private struct MacMainView: View {
     }
 }
 #endif
-
-// MARK: - Sidebar header (iPad + Mac)
-
-/// Logo + server name at the top of the glass sidebar.
-struct SidebarHeader: View {
-    @Environment(AppModel.self) private var model
-
-    /// iPad (eierens ønske 30.11.2026): det skrevne merket (Vifte + SKJOLD) står på samme linje som knappen som
-    /// skjuler sidepanelet. Overskriften ligger under navigasjonslinjen, så den løftes opp dit og tar ikke plass.
-    var liftsIntoBar = false
-    private var lift: CGFloat { liftsIntoBar ? 58 : 0 }
-
-    var body: some View {
-        HStack(spacing: 10) {
-            BrandWordmark(height: 19)
-                .accessibilityLabel("Skjold Media – \(model.serverInfo?.name ?? "medieserver")")
-            Spacer(minLength: 0)
-            if !model.network.isConnected {
-                Image(systemName: "wifi.slash")
-                    .foregroundStyle(.secondary)
-                    .accessibilityLabel("Frakoblet")
-            }
-        }
-        .padding(.horizontal, 8)
-        .frame(height: 44)
-        .offset(y: -lift)
-        .padding(.bottom, liftsIntoBar ? -lift + 8 : 0)
-        .accessibilityElement(children: .combine)
-    }
-}

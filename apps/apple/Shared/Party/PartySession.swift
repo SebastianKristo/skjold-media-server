@@ -46,6 +46,7 @@ final class PartySession {
         config.timeoutIntervalForResource = 60 * 60 * 24
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.waitsForConnectivity = false
+        DemoURLProtocol.install(in: config)
         return URLSession(configuration: config)
     }()
 
@@ -75,6 +76,11 @@ final class PartySession {
 
     /// Viser «Se sammen»: ark på iPhone, egen side i sidepanelet på iPad, Mac og Apple TV.
     func show() {
+        // Demoen («Prøv uten server») har ingen rom å vise.
+        if DemoMode.isActive {
+            DemoMode.presentUnavailableNotice()
+            return
+        }
         #if os(iOS)
         if PhoneMetrics.regular, #available(iOS 18, *) {
             model?.selectedTab = .party
@@ -97,6 +103,7 @@ final class PartySession {
 
     /// Åpner et nytt rom (eventuelt med en tittel) og går inn i det.
     func create(mode: PartyMode, itemId: String? = nil) async throws {
+        if DemoMode.isActive { throw DemoMode.unavailableError }
         guard let api else { return }
         let room = try await api.partyCreate(mode: mode, itemId: itemId)
         enter(room)
@@ -104,6 +111,10 @@ final class PartySession {
 
     /// Lager et rom med denne filmen / serien (serier: neste episode) og viser det.
     func start(with item: ItemSummary, mode: PartyMode = .host) async {
+        if DemoMode.isActive {
+            DemoMode.presentUnavailableNotice()
+            return
+        }
         guard let api else { return }
         do {
             guard let id = try await api.partyPlayableId(for: item) else {
@@ -141,6 +152,7 @@ final class PartySession {
 
     /// Blir med i et rom med koden (eller en invitasjonslenke).
     func join(_ raw: String) async throws {
+        if DemoMode.isActive { throw DemoMode.unavailableError }
         guard let api else { return }
         let code = PartyCode.extract(from: raw)
         guard code.count == PartyCode.length else {

@@ -4,16 +4,22 @@ import SwiftUI
 import UIKit
 
 // Custom full-screen player for iPhone / iPad.
-// Top: title + "S3 • E1 • Serie • 39 minutter", AirPlay, Bilde-i-bilde, lukk.
+// Top: ⌄ (minimer: lukker vinduet uten å stoppe, MiniPlayer.swift), title + "S3 • E1 • Serie • 39 minutter", AirPlay,
+// Bilde-i-bilde, lukk (✕ stopper).
 // Middle: forrige / spill-pause / neste in round buttons.
-// Bottom: undertekster + innstillinger, amber timeline with elapsed / remaining time, chevron to close.
+// Bottom: undertekster + innstillinger, amber timeline with elapsed / remaining time, ⌄ to minimize (sveip ned på
+// videoen gjør det samme).
 // "Hopp over intro" / "Hopp over rulleteksten" as a white capsule above the timeline.
 // «Spillekø» (bare episoder): sveip opp eller trykk «Spillekø» → rad med episodekort nederst (PlayQueuePanel.swift);
 // sveip ned, trykk på videoen eller pila skjuler den. Mens den er åpen skjules kontrollene ikke automatisk.
+// «Neste episode» (som Plex): det lille kortet kommer når rulleteksten starter («Spill av» / «Lukk», ingen nedtelling),
+// og de siste ~10 sekundene tar helsiden «Etter avspilling» over med nedtellingen (PostPlayView.swift). Statuslinjen
+// synes mens den er åpen; sveip ned lukker siden, ✕ lukker spilleren.
 
 // MARK: - Video surface
 
-final class PlayerLayerUIView: UIView {
+/// Ikke `final`: minispillerens lille bilde bygger på den (MiniPlayer.swift).
+class PlayerLayerUIView: UIView {
     override class var layerClass: AnyClass { AVPlayerLayer.self }
     var playerLayer: AVPlayerLayer { layer as! AVPlayerLayer }
 }
@@ -67,7 +73,20 @@ final class PictureInPictureHolder: NSObject, AVPictureInPictureControllerDelega
         controller = pip
     }
 
+    /// Minispilleren: bilde-i-bilde følger det laget som vises nå (ikke mens bilde-i-bilde pågår).
+    func reattach(_ layer: AVPlayerLayer) {
+        guard AVPictureInPictureController.isPictureInPictureSupported() else { return }
+        if let controller {
+            if controller.playerLayer === layer || controller.isPictureInPictureActive { return }
+            controller.delegate = nil
+            self.controller = nil
+        }
+        attach(layer)
+    }
+
     var isAvailable: Bool { controller != nil }
+    /// Bilde-i-bilde kan starte nå (ikke under AirPlay, før videoen er klar osv.).
+    var isPossible: Bool { controller?.isPictureInPicturePossible == true }
 
     func start() { controller?.startPictureInPicture() }
 
@@ -98,19 +117,27 @@ final class CustomPlayerHostingController: UIHostingController<AnyView> {
     let controller: PlayerController
     let pip = PictureInPictureHolder()
     private var isInPictureInPicture = false
+    /// Spillervinduet er lukket uten å stoppe – minispilleren i appen viser avspillingen (MiniPlayer.swift).
+    private(set) var isMinimized = false
+    /// Helsiden etter avspilling er åpen – da synes statuslinjen (som hos Plex).
+    private var showsStatusBar = false
 
     init(controller: PlayerController) {
         self.controller = controller
         super.init(rootView: AnyView(EmptyView()))
         modalPresentationStyle = .fullScreen
         view.backgroundColor = .black
+        controller.usesPostPlay = true
         rootView = AnyView(
-            CustomPlayerView(controller: controller, pip: pip) { [weak self] in self?.close() }
+            CustomPlayerView(controller: controller, pip: pip,
+                             onClose: { [weak self] in self?.close() },
+                             onMinimize: { [weak self] in self?.minimize() })
                 .environment(controller.model)
         )
         pip.onWillStart = { [weak self] in
             guard let self else { return }
             self.isInPictureInPicture = true
+            self.controller.postPlaySuspended = true
             PlayerPresenter.shared.activeCustomPlayer = self
             self.dismiss(animated: true)
         }
@@ -122,32 +149,69 @@ final class CustomPlayerHostingController: UIHostingController<AnyView> {
                 completion(true)
             }
             self.isInPictureInPicture = false
+            self.controller.postPlaySuspended = false
             PlayerPresenter.shared.activeCustomPlayer = nil
         }
         pip.onDidStopWithoutRestore = { [weak self] in
             guard let self else { return }
             self.isInPictureInPicture = false
+            guard !self.isMinimized else { return }
+            self.controller.postPlaySuspended = false
             if self.presentingViewController == nil { self.controller.stop() }
             PlayerPresenter.shared.activeCustomPlayer = nil
         }
         controller.onRequestDismiss = { [weak self] in self?.close() }
+        controller.onPostPlayChange = { [weak self] open in
+            guard let self else { return }
+            self.showsStatusBar = open
+            UIView.animate(withDuration: 0.3) { self.setNeedsStatusBarAppearanceUpdate() }
+        }
     }
 
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    override var prefersStatusBarHidden: Bool { true }
+    override var prefersStatusBarHidden: Bool { !showsStatusBar }
+    override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
+    override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
     override var prefersHomeIndicatorAutoHidden: Bool { true }
     override var supportedInterfaceOrientations: UIInterfaceOrientationMask { .allButUpsideDown }
 
+    /// Stopper avspillingen (posisjonen rapporteres) og lukker vinduet – også når spilleren er minimert.
     func close() {
         controller.stop()
+        isMinimized = false
+        MiniPlayer.shared.release(self)
+        if PlayerPresenter.shared.activeCustomPlayer === self { PlayerPresenter.shared.activeCustomPlayer = nil }
         if presentingViewController != nil { dismiss(animated: true) }
+    }
+
+    /// ⌄ / sveip ned: lukker vinduet, men avspillingen fortsetter i minispilleren (MiniPlayer.swift). Helsiden etter
+    /// avspilling vises ikke mens den er minimert (som i bilde-i-bilde): kortet og nedtellingen går videre til neste.
+    func minimize() {
+        guard !isMinimized, presentingViewController != nil else { return }
+        if controller.postPlay != nil { controller.closePostPlay() }
+        isMinimized = true
+        controller.postPlaySuspended = true
+        PlayerPresenter.shared.activeCustomPlayer = self
+        MiniPlayer.shared.show(self)
+        dismiss(animated: true)
+    }
+
+    /// Fra minispilleren: viser vinduet i full skjerm igjen, uten avbrudd i avspillingen.
+    func restoreFromMini() {
+        isMinimized = false
+        controller.postPlaySuspended = isInPictureInPicture
+        if PlayerPresenter.shared.activeCustomPlayer === self, !isInPictureInPicture {
+            PlayerPresenter.shared.activeCustomPlayer = nil
+        }
+        guard presentingViewController == nil, let top = PlayerPresenter.topViewController() else { return }
+        top.present(self, animated: true)
     }
 
     override func viewDidDisappear(_ animated: Bool) {
         super.viewDidDisappear(animated)
-        if presentingViewController == nil && !isInPictureInPicture {
+        if presentingViewController == nil && !isInPictureInPicture && !isMinimized {
             controller.stop()
         }
     }
@@ -159,6 +223,8 @@ struct CustomPlayerView: View {
     let controller: PlayerController
     let pip: PictureInPictureHolder
     let onClose: () -> Void
+    /// Lukker vinduet uten å stoppe (minispilleren tar over). nil = ikke mulig (f.eks. forhåndsvisninger).
+    var onMinimize: (() -> Void)?
 
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
@@ -215,18 +281,29 @@ struct CustomPlayerView: View {
                     .transition(.opacity)
             }
 
-            if controlsVisible {
+            if controlsVisible && !queueOpen {
                 controls
                     .transition(.opacity)
             }
 
             skipButton
 
+            nextEpisodeCard
+
             if queueOpen {
+                // Som Plex: bildet forsvinner bak svart, kontrollene skjules og køen står nederst. Trykk i det svarte lukker.
+                Color.black.opacity(0.96)
+                    .ignoresSafeArea()
+                    .contentShape(Rectangle())
+                    .onTapGesture { closeQueue() }
+                    .simultaneousGesture(DragGesture(minimumDistance: 24).onEnded(handleSwipe))
+                    .transition(.opacity)
+                    .zIndex(4)
+                    .accessibilityHidden(true)
                 VStack(spacing: 0) {
                     Spacer(minLength: 0)
-                    PlayQueuePanel(controller: controller, cardWidth: sizeClass == .regular ? 280 : 200,
-                                   gutter: sizeClass == .regular ? 40 : 20) { item in
+                    PlayQueuePanel(controller: controller, cardWidth: sizeClass == .regular ? 157 : 150,
+                                   gutter: sizeClass == .regular ? 24 : 20, plexStyle: true) { item in
                         if item.id != controller.itemId { controller.playFromQueue(item) }
                         closeQueue()
                     } onClose: {
@@ -238,6 +315,13 @@ struct CustomPlayerView: View {
                 }
                 .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
                 .zIndex(5)
+            }
+
+            // «Etter avspilling»: helsiden over alt annet (videoen står på pause bak).
+            if let content = controller.postPlay {
+                postPlayPage(content)
+                    .transition(reduceMotion ? .opacity : .move(edge: .bottom).combined(with: .opacity))
+                    .zIndex(20)
             }
 
             // «Undertekster» / «Innstillinger»: black card at the bottom centre
@@ -252,6 +336,7 @@ struct CustomPlayerView: View {
         // The «Undertekster» / «Innstillinger» card springs up from the bottom.
         .animation(Motion.respecting(Motion.entrance, reduceMotion: reduceMotion), value: sheetPage)
         .animation(Motion.respecting(Motion.entrance, reduceMotion: reduceMotion), value: queueOpen)
+        .animation(Motion.respecting(Motion.entrance, reduceMotion: reduceMotion), value: controller.postPlay != nil)
         .preferredColorScheme(.dark)
         .persistentSystemOverlays(.hidden)
         // Sveip opp fra kanten åpner «Spillekø» før hjem-indikatoren tar den (et nytt sveip går hjem som vanlig).
@@ -272,6 +357,28 @@ struct CustomPlayerView: View {
         .onChange(of: controller.queue.isEmpty) { _, empty in
             if empty, queueOpen { closeQueue() }
         }
+        .onChange(of: controller.postPlay != nil) { _, open in
+            // Helsiden tar over: lukk køen og arkene, så spilleren er ryddig når siden sveipes bort.
+            if open {
+                sheetPage = nil
+                if queueOpen { closeQueue() }
+            }
+        }
+    }
+
+    /// Helsiden «Etter avspilling» (PostPlayView.swift). AnyView: hold de generiske typene grunne.
+    private func postPlayPage(_ content: PostPlayContent) -> AnyView {
+        AnyView(
+            PostPlayView(content: content,
+                         onReplay: { controller.replayFromPostPlay() },
+                         onPlayNext: { controller.playNextFromPostPlay() },
+                         onPlay: { controller.playFromPostPlay($0) },
+                         onDismiss: {
+                             controller.closePostPlay()
+                             showControls(autoHide: false)
+                         },
+                         onClosePlayer: onClose)
+        )
     }
 
     // MARK: Controls
@@ -305,11 +412,22 @@ struct CustomPlayerView: View {
 
     private var topBar: some View {
         HStack(alignment: .top, spacing: 16) {
+            if onMinimize != nil {
+                // ⌄ oppe til venstre: lukk vinduet, men la avspillingen gå videre i minispilleren
+                iconButton("chevron.down", label: "Minimer spilleren", action: minimize)
+                    .accessibilityHint("Avspillingen fortsetter i minispilleren")
+            }
             VStack(alignment: .leading, spacing: 6) {
-                Text(controller.headline.isEmpty ? controller.title : controller.headline)
+                headlineView
                     .font(.system(size: sizeClass == .regular ? 26 : 20, weight: .bold))
                     .lineLimit(2)
-                if let line = controller.detailLine, !line.isEmpty {
+                if let item = controller.currentItemSummary, item.type == .episode {
+                    // «S3 • E9 • Doc • 43 minutter»: sesong, episode og serie er lenker (PlayerTitleLinks.swift).
+                    linkedDetailLine(item)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(.white.opacity(0.6))
+                        .lineLimit(1)
+                } else if let line = controller.detailLine, !line.isEmpty {
                     Text(line)
                         .font(.subheadline.weight(.semibold))
                         .foregroundStyle(.white.opacity(0.6))
@@ -343,6 +461,51 @@ struct CustomPlayerView: View {
         }
     }
 
+    /// Filmnavnet er en lenke til filmen; episodenavnet er bare tekst (lenkene står i linja under).
+    @ViewBuilder
+    private var headlineView: some View {
+        if let item = controller.currentItemSummary, item.type != .episode {
+            PlayerTitleLinkButton(link: PlayerTitleLinks(item: item).title, action: openFromTitle)
+        } else {
+            Text(controller.headline.isEmpty ? controller.title : controller.headline)
+        }
+    }
+
+    private func linkedDetailLine(_ item: ItemSummary) -> some View {
+        let links = PlayerTitleLinks(item: item)
+        let minutes = item.runtime.map { "\(Int(($0 / 60).rounded())) minutter" }
+        let parts: [AnyView] = [
+            links.season.map { AnyView(PlayerTitleLinkButton(link: $0, action: openFromTitle)) },
+            links.episode.map { AnyView(PlayerTitleLinkButton(link: $0, action: openFromTitle)) },
+            item.showTitle == nil ? nil : AnyView(PlayerTitleLinkButton(link: links.title, action: openFromTitle)),
+            minutes.map { AnyView(Text($0)) },
+        ].compactMap { $0 }
+        return HStack(spacing: 6) {
+            ForEach(parts.indices, id: \.self) { index in
+                if index > 0 { Text("•").accessibilityHidden(true) }
+                parts[index]
+            }
+        }
+    }
+
+    /// Trykk på serie, sesong, episode eller film i tittelen: spilleren krymper til minispilleren og fortsetter (eller
+    /// til bilde-i-bilde der det ikke går; ellers lukkes den og posisjonen lagres). Siden åpnes i fanen bak spilleren.
+    private func openFromTitle(_ id: String) {
+        if let onMinimize {
+            onMinimize()
+        } else if pip.isPossible {
+            pip.start()
+        } else {
+            onClose()
+        }
+        controller.model.openItem(id)
+    }
+
+    /// ⌄ eller sveip ned: minispilleren tar over; uten den lukkes spilleren som før.
+    private func minimize() {
+        if let onMinimize { onMinimize() } else { onClose() }
+    }
+
     private var transport: some View {
         HStack(spacing: sizeClass == .regular ? 52 : 36) {
             roundButton("backward.end.fill", size: 58, label: "Til start") {
@@ -374,7 +537,7 @@ struct CustomPlayerView: View {
             TimelineView(.periodic(from: .now, by: 0.5)) { _ in
                 timeline
             }
-            Button(action: onClose) {
+            Button(action: minimize) {
                 Image(systemName: "chevron.down")
                     .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(.white.opacity(0.75))
@@ -382,7 +545,7 @@ struct CustomPlayerView: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Lukk spilleren")
+            .accessibilityLabel(onMinimize == nil ? "Lukk spilleren" : "Minimer spilleren")
         }
     }
 
@@ -449,14 +612,32 @@ struct CustomPlayerView: View {
         .foregroundStyle(.white.opacity(0.9))
     }
 
-    /// White capsule: skip intro / recap, or skip the credits to the next episode.
+    /// «Neste episode» nederst til høyre (NextEpisodeCard): nedtelling, eller bare «Spill av neste» etter tre på rad.
+    @ViewBuilder
+    private var nextEpisodeCard: some View {
+        ZStack {
+            if controller.nextEpisode != nil, !queueOpen, controller.postPlay == nil {
+                VStack {
+                    Spacer()
+                    HStack {
+                        Spacer()
+                        NextEpisodeCard(controller: controller, compact: sizeClass != .regular)
+                    }
+                }
+                .padding(.horizontal, sizeClass == .regular ? 40 : 20)
+                .padding(.bottom, controlsVisible ? 150 : 40)
+                .transition(reduceMotion ? .opacity : .opacity.combined(with: .move(edge: .trailing)))
+                .animation(Motion.respecting(Motion.standard, reduceMotion: reduceMotion), value: controlsVisible)
+            }
+        }
+        .animation(Motion.respecting(Motion.entrance, reduceMotion: reduceMotion), value: controller.nextEpisode?.id)
+    }
+
+    /// White capsule: skip intro / recap («Neste episode» has its own card).
     @ViewBuilder
     private var skipButton: some View {
         let title: String? = {
-            if controller.nextEpisode != nil {
-                if let n = controller.nextCountdown { return "Neste episode om \(n)" }
-                return "Hopp over rulleteksten"
-            }
+            if controller.nextEpisode != nil { return nil }
             if controller.activeSkipSegment != nil { return controller.skipTitle }
             return nil
         }()
@@ -469,7 +650,7 @@ struct CustomPlayerView: View {
                 HStack {
                     Spacer()
                     Button {
-                        if controller.nextEpisode != nil { controller.playNextEpisode() } else { controller.skipActiveSegment() }
+                        controller.skipActiveSegment()
                     } label: {
                         Text(title)
                             .contentTransition(.numericText(countsDown: true))
@@ -499,6 +680,8 @@ struct CustomPlayerView: View {
     private var keyboardShortcuts: some View {
         ZStack {
             Button("Spill av / pause") {
+                // Helsiden etter avspilling: videoen står på pause bak og skal ikke spille videre i det skjulte.
+                guard controller.postPlay == nil else { return }
                 controller.togglePlayPause()
                 showControls(autoHide: true)
             }
@@ -508,7 +691,13 @@ struct CustomPlayerView: View {
             Button("Tilbake 1 minutt") { skip(-60) }.keyboardShortcut(.leftArrow, modifiers: .shift)
             Button("Frem 1 minutt") { skip(60) }.keyboardShortcut(.rightArrow, modifiers: .shift)
             Button("Lukk") {
-                if queueOpen { closeQueue() } else { onClose() }
+                if controller.postPlay != nil {
+                    controller.closePostPlay()
+                } else if queueOpen {
+                    closeQueue()
+                } else {
+                    onClose()
+                }
             }
             .keyboardShortcut(.escape, modifiers: [])
             Button("Undertekster") { sheetPage = .subtitles }.keyboardShortcut("c", modifiers: [])
@@ -564,6 +753,8 @@ struct CustomPlayerView: View {
     // MARK: Double-tap to skip
 
     private func handleTap(at point: CGPoint, width: CGFloat) {
+        // Et trykk i spilleren betyr at noen ser på («Neste episode»-telleren starter på null).
+        controller.noteUserActivity()
         // Trykk utenfor «Spillekø» skjuler den (ingen spoling mens den er åpen).
         if queueOpen {
             closeQueue()
@@ -628,10 +819,17 @@ struct CustomPlayerView: View {
     }
 
     /// Bare tydelig loddrette sveip teller (vannrette drag er dobbelttrykk-sonene og rullingen i køen).
+    /// Sveip opp = «Spillekø»; sveip ned = skjul køen, eller minimer spilleren når køen ikke er åpen.
     private func handleSwipe(_ value: DragGesture.Value) {
         let dy = value.translation.height, dx = value.translation.width
         guard abs(dy) > abs(dx) * 1.4, abs(dy) > 50 else { return }
-        if dy < 0, !queueOpen { openQueue() } else if dy > 0, queueOpen { closeQueue() }
+        if dy < 0, !queueOpen {
+            openQueue()
+        } else if dy > 0, queueOpen {
+            closeQueue()
+        } else if dy > 0, sheetPage == nil, controller.postPlay == nil, onMinimize != nil, dy > 90 {
+            minimize()
+        }
     }
 
     /// Dra «Spillekø» ned: panelet følger fingeren og lukkes etter et stykke (eller et raskt kast).
@@ -727,10 +925,19 @@ struct PlayerScrubber: View {
 
     static let introColor = Color(red: 139 / 255, green: 128 / 255, blue: 245 / 255)
     static let creditsColor = Color(red: 240 / 255, green: 110 / 255, blue: 136 / 255)
+    /// Reklamepauser i opptak (samme blågrønne som web)
+    static let commercialColor = Color(red: 38 / 255, green: 186 / 255, blue: 170 / 255)
+    static func zoneColor(_ type: SegmentType) -> Color {
+        switch type {
+        case .credits: creditsColor
+        case .commercial: commercialColor
+        default: introColor
+        }
+    }
 
     private var zones: [MediaSegment] {
         guard duration > 0 else { return [] }
-        return segments.filter { $0.end > $0.start && ($0.type == .intro || $0.type == .recap || $0.type == .credits) }
+        return segments.filter { $0.end > $0.start && ($0.type == .intro || $0.type == .recap || $0.type == .credits || $0.type == .commercial) }
     }
 
     var body: some View {
@@ -745,7 +952,7 @@ struct PlayerScrubber: View {
                     let a = width * CGFloat(min(max(segment.start / duration, 0), 1))
                     let b = width * CGFloat(min(max(segment.end / duration, 0), 1))
                     Capsule()
-                        .fill(segment.type == .credits ? Self.creditsColor : Self.introColor)
+                        .fill(Self.zoneColor(segment.type))
                         .frame(width: max(3, b - a), height: h)
                         .offset(x: a)
                         .allowsHitTesting(false)
