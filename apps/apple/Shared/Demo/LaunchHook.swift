@@ -9,7 +9,7 @@ import UIKit
 //   -SkjoldOpen <rute>       åpner en side etter oppstart: item:<demo-id>, person:<demo-id>, seeAll:shows, seeAll:movies,
 //                            search, home, postplay:<episode-id> (helsiden etter avspilling på iPhone/iPad,
 //                            PostPlayView.swift), library:shows|movies[:anbefalt|bla|kategorier[:<radnøkkel>]]
-//                            (biblioteksiden, rullet til raden)
+//                            (biblioteksiden, rullet til raden), downloads, settings (arkene fra profilmenyen)
 //   -SkjoldScrollY <pt>      personsiden: ruller så langt ned (for å sammenligne med Plex-skjermbildene)
 //   -SkjoldPersonTab <navn>  personsiden: velger en fane i «Filmografi» (f.eks. «Opptredener»)
 //   -SkjoldLandscape YES     ber om liggende format (iPadOS med vinduer lar ikke appen bestemme; arbeidsflyten
@@ -20,7 +20,6 @@ import UIKit
 //                            MiniPlayer.swift)
 //   -SkjoldPause YES         iPhone/iPad, sammen med -SkjoldPlay: setter avspillingen på pause etter 6 sekunder, så
 //                            kontrollene i spilleren står fremme (skjermbilder)
-//   -SkjoldSidebar YES       iPad: åpner sidepanelet i systemets fanelinje (PadTabs.swift) etter oppstart
 //   -SkjoldOpen livetv[:guide|:opptak|:spill|:program]
 //                            Direkte-TV (iPad: fanen, iPhone: arket, Apple TV: sidemenyen) med «Nå», TV-guiden,
 //                            opptakene, spilleren på første kanal eller programdetaljene for det som går nå
@@ -37,6 +36,8 @@ enum LaunchHook {
         case person(String)
         case seeAll(shows: Bool)
         case search
+        /// Nedlastinger eller Innstillinger som ark (profilmenyen; på iPad er de ikke faner)
+        case downloads, settings
         /// Biblioteksiden: fanen («anbefalt», «bla», «kategorier») og eventuelt raden den skal rulles til.
         case library(shows: Bool, tab: String, row: String?)
 
@@ -45,6 +46,8 @@ enum LaunchHook {
             switch (parts.first ?? "", parts.count > 1 ? parts[1] : "") {
             case ("home", _): self = .home
             case ("search", _): self = .search
+            case ("downloads", _): self = .downloads
+            case ("settings", _): self = .settings
             case ("item", let id) where !id.isEmpty: self = .item(id)
             case ("person", let id) where !id.isEmpty: self = .person(id)
             case ("seeAll", let kind): self = .seeAll(shows: kind != "movies")
@@ -138,38 +141,6 @@ enum LaunchHook {
             #endif
         }
     }
-
-    /// `-SkjoldSidebar YES`: åpner sidepanelet (iPadOS 18+) litt etter oppstart. SwiftUI-ens TabView er en
-    /// UITabBarController under panseret; sidepanelet åpnes der.
-    @MainActor
-    static func openSidebarIfAsked() {
-        #if os(iOS)
-        guard UserDefaults.standard.bool(forKey: "SkjoldSidebar") else { return }
-        Task { @MainActor in
-            try? await Task.sleep(for: .seconds(3))
-            guard #available(iOS 18, *) else { return }
-            let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-            for window in scenes.flatMap(\.windows) {
-                if let tabs = findTabBarController(window.rootViewController) {
-                    tabs.sidebar.isHidden = false
-                    return
-                }
-            }
-        }
-        #endif
-    }
-
-    #if os(iOS)
-    @MainActor
-    private static func findTabBarController(_ controller: UIViewController?) -> UITabBarController? {
-        guard let controller else { return nil }
-        if let tabs = controller as? UITabBarController { return tabs }
-        for child in controller.children {
-            if let found = findTabBarController(child) { return found }
-        }
-        return findTabBarController(controller.presentedViewController)
-    }
-    #endif
 
     /// `-SkjoldScrollY <pt>`: hvor langt personsiden rulles ned når den åpnes (0 = ikke).
     static var scrollY: CGFloat { CGFloat(UserDefaults.standard.double(forKey: "SkjoldScrollY")) }

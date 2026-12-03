@@ -193,6 +193,8 @@ extension APIClient {
             URLQueryItem(name: "from", value: from),
             URLQueryItem(name: "to", value: to),
             URLQueryItem(name: "scope", value: mine ? "mine" : "all"),
+            // dagene i brukerens tidssone, ikke datoen hos TV-kanalen
+            URLQueryItem(name: "tz", value: TimeZone.current.identifier),
         ])
     }
 

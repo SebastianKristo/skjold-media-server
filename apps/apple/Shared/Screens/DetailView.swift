@@ -1,7 +1,7 @@
 import SwiftUI
 
 private enum DetailSheet: String, Identifiable {
-    case identify, metadata, segments
+    case identify, metadata, segments, mediainfo
     var id: String { rawValue }
 }
 
@@ -150,6 +150,9 @@ struct DetailView: View {
                         MetadataEditSheet(item: detail) { updated in applyUpdated(updated) }
                     case .segments:
                         SegmentEditorSheet(item: detail) { model.libraryVersion += 1 }
+                    case .mediainfo:
+                        // «Slett filer»: arket lukker seg, og detaljsiden går tilbake (elementet finnes ikke lenger)
+                        MediaInfoSheet(itemId: detail.id) { dismiss() }
                     }
                 }
                 .tint(Theme.accent)
@@ -1944,6 +1947,8 @@ struct DetailView: View {
         if [.movie, .episode, .show, .season].contains(d.type) {
             PartyMenuButton(item: d.summary)
         }
+        // «Medieinfo»: filer, spor og undertekster (serier og sesonger: episodene)
+        Button { sheet = .mediainfo } label: { Label("Medieinfo", systemImage: "info.circle") }
         if model.isAdmin {
             Section("Administrator") {
                 if d.type == .movie || d.type == .show {

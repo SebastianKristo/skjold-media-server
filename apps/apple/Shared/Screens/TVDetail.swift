@@ -11,6 +11,7 @@ import SwiftUI
 struct TVDetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.navigate) private var navigate
+    @Environment(\.dismiss) private var dismiss
     let itemId: String
 
     @State private var detail: ItemDetail?
@@ -22,6 +23,8 @@ struct TVDetailView: View {
     /// nil = Auto (preferences), "" = off, otherwise a subtitle track id.
     @State private var subtitleChoice: String?
     @State private var notice: String?
+    /// «Medieinfo» fra «Mer»-menyen (MediaInfoView.swift)
+    @State private var showMediaInfo = false
     @FocusState private var focusedKey: String?
     @FocusState private var actionFocus: String?
     @Namespace private var focusNamespace
@@ -45,6 +48,12 @@ struct TVDetailView: View {
         .task(id: model.libraryVersion) { await load() }
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK", role: .cancel) {}
+        }
+        .sheet(isPresented: $showMediaInfo) {
+            NavigationStack {
+                // «Slett filer»: elementet finnes ikke lenger – tilbake til forrige side
+                MediaInfoSheet(itemId: itemId) { dismiss() }
+            }
         }
     }
 
@@ -309,6 +318,7 @@ struct TVDetailView: View {
         if d.type == .episode, let seasonId = d.seasonId {
             Button { navigate(.item(seasonId)) } label: { Label("Gå til sesongen", systemImage: "square.stack") }
         }
+        Button { showMediaInfo = true } label: { Label("Medieinfo", systemImage: "info.circle") }
         if model.isAdmin {
             Button { Task { await refreshMetadata(d) } } label: { Label("Oppdater metadata", systemImage: "arrow.clockwise") }
         }

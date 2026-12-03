@@ -7,13 +7,24 @@ import AVKit
 //    konfliktvarsler og de neste opptakene som en tidslinje per dag,
 //  - Serier og gjentakelser: regelkort (rediger, pause, slett),
 //  - Ferdige: rutenett med bilde, varighet, kvalitet, størrelse og reklame (spill, behold for alltid, slett).
-// «Nytt opptak» er et ark med veiviseren (fra programoversikten, serie, manuelt) – kvalitet og buffer i alle.
+// «Nytt opptak» er et ark med veiviseren (fra programoversikten, serie, manuelt) – kvalitet, komprimering og buffer i alle.
+// Ferdige opptak har «Komprimer nå» i ⋯-menyen og viser «Komprimerer … 42 %» / «2,1 GB → 540 MB».
 // Høyreklikk på en kanal gir fortsatt «Ta opp dette programmet» / «Ta opp serien».
 
 // MARK: - Modeller
 
 struct MacRecording: Decodable, Identifiable, Sendable {
     struct Commercials: Decodable, Sendable { var status: String?; var count: Int? }
+    /// Komprimeringen: «Komprimerer … 42 %», så størrelsen før og etter
+    struct Compression: Decodable, Sendable {
+        var status: String?
+        var progress: Double?
+        var error: String?
+        var originalSize: Double?
+        var size: Double?
+        var encoder: String?
+        var codec: String?
+    }
     struct Conflict: Decodable, Sendable { var withTitles: [String]?; var limit: Int? }
     var id: String
     var ruleId: String?
@@ -46,6 +57,11 @@ struct MacRecording: Decodable, Identifiable, Sendable {
     var keepForever: Bool?
     var `repeat`: String?
     var conflict: Conflict?
+    var compress: String?
+    var compressLabel: String?
+    var compressOverride: String?
+    var compressMbPerHour: Double?
+    var compression: Compression?
 }
 
 struct MacRecordingRule: Decodable, Identifiable, Sendable {
@@ -70,6 +86,9 @@ struct MacRecordingRule: Decodable, Identifiable, Sendable {
     var `repeat`: String?
     var startTime: String?
     var durationMinutes: Int?
+    var compress: String?
+    var compressOverride: String?
+    var compressMbPerHour: Double?
     var upcoming: Int
     var recorded: Int
     var nextStart: String?
@@ -90,6 +109,8 @@ struct MacRecordingsOverview: Decodable, Sendable {
         var estimate: Estimate?
         var scheduledBytes: Double?
         var enoughSpace: Bool?
+        var compression: Compression?
+        struct Compression: Decodable, Sendable { var mode: String; var label: String; var bytesPerHour: Double? }
     }
     struct Conflict: Decodable, Sendable, Identifiable {
         var recordingId: String
@@ -105,6 +126,14 @@ struct MacRecordingsOverview: Decodable, Sendable {
     var conflicts: [Conflict]?
 }
 
+/// Valgene for komprimering (fra /api/livetv/recordings/qualities)
+struct MacCompressOptions: Decodable, Sendable {
+    struct Option: Decodable, Sendable, Identifiable { var id: String; var label: String; var bytesPerHour: Double?; var mbPerHour: Double? }
+    var `default`: String
+    var codecLabel: String?
+    var options: [Option]
+}
+
 struct MacQualityOption: Decodable, Identifiable, Sendable {
     var id: String
     var label: String
@@ -112,7 +141,7 @@ struct MacQualityOption: Decodable, Identifiable, Sendable {
     var estimatedBytesPerHour: Double
     var measured: Bool
 }
-private struct MacQualities: Decodable { var `default`: String; var qualities: [MacQualityOption] }
+private struct MacQualities: Decodable { var `default`: String; var qualities: [MacQualityOption]; var compress: MacCompressOptions? }
 
 struct MacGuideHit: Decodable, Identifiable, Sendable {
     var id: String
@@ -151,21 +180,28 @@ struct MacNewRecording: Encodable {
     var end: String? = nil
     var `repeat`: String? = nil
     var quality: String? = nil
+    /// nil = standarden; «off» | «small» | «medium» | «custom»
+    var compress: String? = nil
+    var compressMbPerHour: Int? = nil
     var prePad: Int? = nil
     var postPad: Int? = nil
 }
+/// «Komprimer nå»
+private struct MacCompressBody: Encodable { var compress: String? }
 private struct MacCreated: Decodable { var overview: MacRecordingsOverview }
 private struct MacRecPatch: Encodable { var quality: String?; var keepForever: Bool? }
 private struct MacRulePatch: Encodable {
     var enabled: Bool? = nil
     var quality: String? = nil
+    var compress: String? = nil
+    var compressMbPerHour: Int? = nil
     var newOnly: Bool? = nil
     var keepCount: Int? = nil
     var keepDays: Int? = nil
     /// Fra redigeringen: kvalitet og behold / slett sendes også når de er nil (= standard, alle, aldri)
     var full = false
 
-    private enum Keys: String, CodingKey { case enabled, quality, newOnly, keepCount, keepDays }
+    private enum Keys: String, CodingKey { case enabled, quality, newOnly, keepCount, keepDays, compress, compressMbPerHour }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: Keys.self)
@@ -173,6 +209,8 @@ private struct MacRulePatch: Encodable {
         try c.encodeIfPresent(newOnly, forKey: .newOnly)
         if full {
             try c.encode(quality, forKey: .quality)
+            try c.encode(compress, forKey: .compress)
+            try c.encodeIfPresent(compressMbPerHour, forKey: .compressMbPerHour)
             try c.encode(keepCount, forKey: .keepCount)
             try c.encode(keepDays, forKey: .keepDays)
         } else {
@@ -217,9 +255,19 @@ extension APIClient {
         try await send("PATCH", "/api/livetv/recordings/rules/\(APIClient.pathComponent(id))", body: patch)
     }
 
-    func macRecordingQualities(channelId: String?) async throws -> (String, [MacQualityOption]) {
+    func macRecordingQualities(channelId: String?) async throws -> (String, [MacQualityOption], MacCompressOptions?) {
         let q: MacQualities = try await get("/api/livetv/recordings/qualities", query: channelId.map { [URLQueryItem(name: "channelId", value: $0)] } ?? [])
-        return (q.default, q.qualities)
+        return (q.default, q.qualities, q.compress)
+    }
+
+    /// «Komprimer nå» på et ferdig opptak (nil = opptakets valg, ellers «small» / «medium» / «custom»)
+    func macCompressRecording(_ id: String, _ mode: String?) async throws -> MacRecordingsOverview {
+        try await send("POST", "/api/livetv/recordings/\(APIClient.pathComponent(id))/compress", body: MacCompressBody(compress: mode))
+    }
+
+    /// Stopper komprimeringen (originalen beholdes)
+    func macStopCompress(_ id: String) async throws -> MacRecordingsOverview {
+        try await send("DELETE", "/api/livetv/recordings/\(APIClient.pathComponent(id))/compress")
     }
 
     func macSearchGuide(_ text: String) async throws -> MacGuideSearch {
@@ -294,6 +342,32 @@ enum MacRecordingFormat {
         case "low": "Spar plass"
         case let q?: q
         default: "Standard"
+        }
+    }
+
+    /// Målet per time for Liten / Middels (samme tall som serveren, MB = 1 000 000 byte)
+    static func compressBytesPerHour(_ id: String) -> Double { id == "medium" ? 1.5e9 : 840e6 }
+
+    static func compressLabel(_ id: String?) -> String {
+        switch id {
+        case "off": "Av"
+        case "small": "Liten"
+        case "medium": "Middels"
+        case "custom": "Egendefinert"
+        default: "Standard"
+        }
+    }
+
+    /// «Komprimerer … 42 %», «Venter på komprimering», «2,1 GB → 540 MB» (nil = ingenting å vise)
+    static func compression(_ c: MacRecording.Compression?) -> String? {
+        switch c?.status {
+        case "pending": "Venter på komprimering"
+        case "running": "Komprimerer … \(Int(((c?.progress ?? 0) * 100).rounded())) %"
+        case "failed": "Komprimeringen feilet – originalen er beholdt"
+        case "skipped": "Ble ikke mindre – originalen er beholdt"
+        case "done":
+            if let a = c?.originalSize, let b = c?.size { "\(bytes(a)) → \(bytes(b))" } else { "Komprimert" }
+        default: nil
         }
     }
 
@@ -376,7 +450,7 @@ struct MacRecordingsView: View {
                 case "done": done(data)
                 default: overview(data)
                 }
-                Text("Opptakene lagres i \(data.status.folder) og spilles fra biblioteket «Opptak». Strømmen kopieres uten omkoding. Buffer som standard: \(data.status.prePad) min før og \(data.status.postPad) min etter. \(data.status.comskip ? "Reklame finnes med Comskip." : "Reklame finnes med svart bilde og stillhet.")")
+                Text("Opptakene lagres i \(data.status.folder) og spilles fra biblioteket «Opptak». \(copyText(data.status.compression)) Buffer som standard: \(data.status.prePad) min før og \(data.status.postPad) min etter. \(data.status.comskip ? "Reklame finnes med Comskip." : "Reklame finnes med svart bilde og stillhet.")")
                     .font(.web(WebUI.fsCaption))
                     .foregroundStyle(WebUI.text3)
             } else {
@@ -387,7 +461,9 @@ struct MacRecordingsView: View {
         .task {
             while !Task.isCancelled {
                 await load()
-                try? await Task.sleep(for: .seconds(15))
+                // Oftere mens noe komprimeres (fremdriften står på opptaket)
+                let busy = (data?.recordings ?? []).contains { ["pending", "running"].contains($0.compression?.status ?? "") }
+                try? await Task.sleep(for: .seconds(busy ? 3 : 15))
             }
         }
         .sheet(isPresented: $showNew) {
@@ -674,6 +750,7 @@ struct MacRecordingsView: View {
                     .lineLimit(1)
                     HStack(spacing: 10) {
                         WebPill(text: MacRecordingFormat.quality(r.qualityOverride ?? r.quality))
+                        if let c = r.compress, c != "off" { Label(r.compressLabel ?? MacRecordingFormat.compressLabel(c), systemImage: "arrow.down.right.and.arrow.up.left") }
                         Text(MacRecordingFormat.duration(dur))
                         if let b = r.estimatedBytes { Text("≈ \(MacRecordingFormat.bytes(b))") }
                         if r.kind == "series" { Label("Serie", systemImage: "square.stack") }
@@ -691,6 +768,12 @@ struct MacRecordingsView: View {
                             Button { patchQuality(r, nil) } label: { qualityLabel("Standard", on: r.qualityOverride == nil) }
                             ForEach(["best", "1080p", "720p", "540p", "low"], id: \.self) { q in
                                 Button { patchQuality(r, q) } label: { qualityLabel(MacRecordingFormat.quality(q), on: r.qualityOverride == q) }
+                            }
+                        }
+                        Section("Komprimering") {
+                            Button { patchCompress(r, nil) } label: { qualityLabel("Standard", on: r.compressOverride == nil) }
+                            ForEach(["off", "small", "medium"], id: \.self) { c in
+                                Button { patchCompress(r, c) } label: { qualityLabel(MacRecordingFormat.compressLabel(c), on: r.compressOverride == c) }
                             }
                         }
                         Divider()
@@ -719,6 +802,15 @@ struct MacRecordingsView: View {
 
     private func patchQuality(_ r: MacRecording, _ q: String?) {
         act { try await model.api.send("PATCH", "/api/livetv/recordings/\(APIClient.pathComponent(r.id))", body: MacQualityPatch(quality: q)) }
+    }
+
+    private func copyText(_ c: MacRecordingsOverview.Status.Compression?) -> String {
+        guard let c, c.mode != "off" else { return "Strømmen kopieres uten omkoding." }
+        return "Strømmen kopieres og komprimeres etterpå (\(c.label))."
+    }
+
+    private func patchCompress(_ r: MacRecording, _ c: String?) {
+        act { try await model.api.send("PATCH", "/api/livetv/recordings/\(APIClient.pathComponent(r.id))", body: MacCompressPatch(compress: c)) }
     }
 
     private func logo(_ id: String, _ name: String, _ url: String?, _ bg: String?) -> some View {
@@ -894,6 +986,9 @@ struct MacRecordingsView: View {
                 .font(.web(WebUI.fsCaption))
                 .foregroundStyle(WebUI.text3)
                 .padding(.top, 2)
+                if let text = MacRecordingFormat.compression(r.compression) {
+                    compressionLine(r, text)
+                }
                 HStack(spacing: 6) {
                     if let id = r.itemId {
                         Button { model.play(id, startPosition: nil) } label: { Label("Spill av", systemImage: "play.fill") }
@@ -908,6 +1003,7 @@ struct MacRecordingsView: View {
                         WebIconButton(systemImage: "trash", label: "Slett", size: 32, iconSize: 13) {
                             act { try await model.api.macDeleteRecording(r.id) }
                         }
+                        compressMenu(r)
                     }
                 }
                 .padding(.top, 10)
@@ -916,6 +1012,79 @@ struct MacRecordingsView: View {
         }
         .clipShape(RoundedRectangle(cornerRadius: WebUI.rLG, style: .continuous))
         .background(card)
+    }
+
+    /// «Komprimerer … 42 %» med stripe, eller «2,1 GB → 540 MB» og kodeken (glass-kapsel)
+    private func compressionLine(_ r: MacRecording, _ text: String) -> some View {
+        let c = r.compression
+        let tone: Color = c?.status == "failed" ? WebUI.danger : c?.status == "done" ? WebUI.accent : WebUI.text2
+        return VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 6) {
+                Image(systemName: c?.status == "failed" ? "exclamationmark.circle" : "arrow.down.right.and.arrow.up.left").font(.system(size: 10, weight: .semibold))
+                Text(text).monospacedDigit()
+                if c?.status == "done", let codec = c?.codec { Text(codec == "hevc" ? "H.265" : "H.264").font(.webMono(WebUI.fsLabel)) }
+            }
+            .font(.web(WebUI.fsCaption, .medium))
+            .foregroundStyle(tone)
+            .padding(.horizontal, 10)
+            .frame(height: 24)
+            .skjoldGlass(.regular, in: Capsule(), tint: tone.opacity(0.12))
+            .help(c?.error ?? c?.encoder ?? "")
+            if c?.status == "running" {
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(WebUI.surface3)
+                        Capsule().fill(WebUI.accent).frame(width: geo.size.width * min(1, max(0, c?.progress ?? 0)))
+                    }
+                }
+                .frame(height: 3)
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    /// Menyen på et ferdig opptak: «Komprimer nå» (Liten / Middels / Egendefinert) eller «Stopp komprimeringen»
+    private func compressMenu(_ r: MacRecording) -> some View {
+        let busy = ["pending", "running"].contains(r.compression?.status ?? "")
+        let dur = r.durationSeconds ?? 0
+        return Menu {
+            if busy {
+                Button(role: .destructive) { act { try await model.api.macStopCompress(r.id) } } label: {
+                    Label(r.compression?.status == "running" ? "Stopp komprimeringen" : "Ta ut av komprimeringskøen", systemImage: "xmark")
+                }
+            } else {
+                Section(r.compression?.status == "done" ? "Komprimer mer" : "Komprimer nå") {
+                    ForEach(["small", "medium"], id: \.self) { mode in
+                        let bph = MacRecordingFormat.compressBytesPerHour(mode)
+                        Button {
+                            act { try await model.api.macCompressRecording(r.id, mode) }
+                        } label: {
+                            Text("\(MacRecordingFormat.compressLabel(mode)) – ≈ \(MacRecordingFormat.bytes(bph * dur / 3600))")
+                        }
+                        .disabled(bph * dur / 3600 >= (r.size ?? 0) * 0.95)
+                    }
+                    Button("Egendefinert (størrelsen fra innstillingene)") { act { try await model.api.macCompressRecording(r.id, "custom") } }
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).frame(width: 32, height: 32)
+                .skjoldGlass(.regular, in: Circle(), interactive: true)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Komprimer")
+    }
+}
+
+/// nil = standarden for komprimering (sendes som null)
+private struct MacCompressPatch: Encodable {
+    var compress: String?
+    private enum Keys: String, CodingKey { case compress }
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: Keys.self)
+        try c.encode(compress, forKey: .compress)
     }
 }
 
@@ -972,6 +1141,8 @@ struct MacNewRecordingSheet: View {
     @State private var manualName = ""
     @State private var repeatMode = "once"
     @State private var quality: String?
+    @State private var compress: String?
+    @State private var compressMb: Int?
     @State private var pre = 1
     @State private var post = 5
     @State private var busy = false
@@ -1140,7 +1311,7 @@ struct MacNewRecordingSheet: View {
             }
         }
         if let program {
-            MacQualityPicker(channelId: program.channelId, value: $quality)
+            MacQualityPicker(channelId: program.channelId, value: $quality, compress: $compress, compressMb: $compressMb, seconds: programSeconds(program))
             padPicker
         }
     }
@@ -1178,7 +1349,7 @@ struct MacNewRecordingSheet: View {
             }
             label("Tidsrom")
             FlowChips(items: windowItems, selected: window) { window = $0 }
-            MacQualityPicker(channelId: seriesChannel == "*" ? nil : seriesChannel, value: $quality)
+            MacQualityPicker(channelId: seriesChannel == "*" ? nil : seriesChannel, value: $quality, compress: $compress, compressMb: $compressMb)
             padPicker
         } else if let titles = search?.titles {
             if titles.isEmpty {
@@ -1210,6 +1381,19 @@ struct MacNewRecordingSheet: View {
         }
     }
 
+    /// Varigheten med buffer (for «Ventet størrelse … for 40 min»)
+    private func programSeconds(_ p: MacGuideHit) -> Double? {
+        guard let a = MacRelative.parse(p.start), let b = MacRelative.parse(p.end) else { return nil }
+        return b.timeIntervalSince(a) + Double((pre + post) * 60)
+    }
+
+    private var manualSeconds: Double {
+        let cal = Calendar.current
+        var end = cal.date(bySettingHour: cal.component(.hour, from: manualEnd), minute: cal.component(.minute, from: manualEnd), second: 0, of: manualStart) ?? manualEnd
+        if end <= manualStart { end = end.addingTimeInterval(86400) }
+        return end.timeIntervalSince(manualStart)
+    }
+
     @ViewBuilder private var manualStep: some View {
         Picker("Kanal", selection: $manualChannel) {
             ForEach(channels) { c in Text("\(c.number.map { "\($0) " } ?? "")\(c.name)").tag(c.id) }
@@ -1227,7 +1411,7 @@ struct MacNewRecordingSheet: View {
         .pickerStyle(.segmented)
         .labelsHidden()
         .frame(maxWidth: 420)
-        MacQualityPicker(channelId: manualChannel.isEmpty ? nil : manualChannel, value: $quality)
+        MacQualityPicker(channelId: manualChannel.isEmpty ? nil : manualChannel, value: $quality, compress: $compress, compressMb: $compressMb, seconds: manualSeconds)
         padPicker
     }
 
@@ -1268,7 +1452,7 @@ struct MacNewRecordingSheet: View {
         busy = true
         error = nil
         let iso = ISO8601DateFormatter()
-        var body = MacNewRecording(quality: quality, prePad: pre, postPad: post)
+        var body = MacNewRecording(quality: quality, compress: compress, compressMbPerHour: compress == "custom" ? compressMb : nil, prePad: pre, postPad: post)
         switch kind {
         case "program":
             body.programId = program?.id
@@ -1306,13 +1490,19 @@ struct MacNewRecordingSheet: View {
     }
 }
 
-/// Kvalitet som kort med oppløsning og anslått størrelse per time (nil = standardkvaliteten).
+/// Kvalitet som kort med oppløsning og anslått størrelse per time (nil = standardkvaliteten), og under den
+/// komprimeringen (Av / Liten / Middels / Egendefinert) med ventet størrelse («≈ 560 MB for 40 min»).
 struct MacQualityPicker: View {
     @Environment(AppModel.self) private var model
     let channelId: String?
     @Binding var value: String?
+    var compress: Binding<String?>? = nil
+    var compressMb: Binding<Int?>? = nil
+    /// Varigheten med buffer (for ventet størrelse); nil = per time
+    var seconds: Double? = nil
     @State private var options: [MacQualityOption] = []
     @State private var standard = "best"
+    @State private var compressOptions: MacCompressOptions?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -1339,11 +1529,86 @@ struct MacQualityPicker: View {
                     .buttonStyle(.plain)
                 }
             }
+            if let compress, let opts = compressOptions {
+                compressSection(compress, opts)
+                    .padding(.top, 8)
+            }
         }
         .task(id: channelId ?? "") {
             if let r = try? await model.api.macRecordingQualities(channelId: channelId) {
                 standard = r.0
                 options = r.1
+                compressOptions = r.2
+            }
+        }
+    }
+
+    private func codecHint(_ label: String?) -> String {
+        guard let label, label != "Automatisk" else { return "H.265 når maskinvaren kan, ellers H.264" }
+        return label
+    }
+
+    private func expectText(_ bph: Double, off: Bool) -> String {
+        let size = MacRecordingFormat.bytes(seconds.map { bph * $0 / 3600 } ?? bph)
+        let span = seconds.map { " for \(MacRecordingFormat.duration($0))" } ?? " per time"
+        return off
+            ? "Ventet størrelse: ≈ \(size)\(span)."
+            : "Ventet størrelse etter komprimering: ≈ \(size)\(span). Komprimeres etter opptaket og reklamesøket, én om gangen."
+    }
+
+    @ViewBuilder private func compressSection(_ compress: Binding<String?>, _ opts: MacCompressOptions) -> some View {
+        let mode = compress.wrappedValue ?? opts.default
+        let customDefault = Int(opts.options.first { $0.id == "custom" }?.mbPerHour ?? 900)
+        let mb = compressMb?.wrappedValue ?? customDefault
+        let target: Double? = mode == "off" ? nil : mode == "custom" ? Double(mb) * 1e6 : MacRecordingFormat.compressBytesPerHour(mode)
+        let variant = options.first { $0.id == (value ?? standard) }?.estimatedBytesPerHour
+        let bph = [target, variant].compactMap { $0 }.min()
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("Komprimer opptaket").font(.web(WebUI.fsControl, .semibold))
+                Text("Standard: \(MacRecordingFormat.compressLabel(opts.default)) · \(codecHint(opts.codecLabel))")
+                    .font(.web(WebUI.fsCaption)).foregroundStyle(WebUI.text3)
+            }
+            GlassGroup(spacing: 8) {
+                HStack(spacing: 8) {
+                    ForEach(["off", "small", "medium", "custom"], id: \.self) { c in
+                        let on = mode == c
+                        let per = opts.options.first { $0.id == c }?.bytesPerHour
+                        Button {
+                            compress.wrappedValue = c == opts.default && c != "custom" ? nil : c
+                            if c == "custom", let compressMb, compressMb.wrappedValue == nil { compressMb.wrappedValue = mb }
+                        } label: {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(MacRecordingFormat.compressLabel(c)).font(.web(WebUI.fsSmall, .semibold))
+                                Text(c == "off" ? "KOPI" : c == "custom" ? "MB PER TIME" : "HEVC/H.264").font(.webMono(WebUI.fsLabel)).foregroundStyle(WebUI.text3)
+                                Text(c == "off" ? "Som sendt" : c == "custom" ? "≈ \(mb) MB/t" : per.map { "≈ \(MacRecordingFormat.bytes($0))/t" } ?? "…")
+                                    .font(.web(WebUI.fsCaption)).foregroundStyle(WebUI.text2)
+                            }
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(10)
+                            .skjoldGlass(.regular, cornerRadius: WebUI.rMD, tint: on ? WebUI.accent.opacity(0.22) : nil, interactive: true)
+                            .overlay(RoundedRectangle(cornerRadius: WebUI.rMD, style: .continuous).strokeBorder(on ? WebUI.accent : WebUI.line, lineWidth: 1))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+            if mode == "custom", let compressMb {
+                HStack(spacing: 8) {
+                    Text("MB per time").font(.web(WebUI.fsSmall)).foregroundStyle(WebUI.text2)
+                    TextField("900", value: Binding(get: { compressMb.wrappedValue ?? mb }, set: { compressMb.wrappedValue = $0 }), format: .number)
+                        .textFieldStyle(.plain)
+                        .monospacedDigit()
+                        .padding(.horizontal, 10)
+                        .frame(width: 110, height: 30)
+                        .skjoldGlass(.regular, cornerRadius: WebUI.rMD, interactive: true)
+                }
+            }
+            if let bph {
+                Label(expectText(bph, off: mode == "off"), systemImage: "info.circle")
+                .font(.web(WebUI.fsSmall))
+                .foregroundStyle(WebUI.text)
             }
         }
     }
@@ -1374,6 +1639,8 @@ struct MacRuleEditSheet: View {
     let rule: MacRecordingRule
     let onSaved: (MacRecordingsOverview) -> Void
     @State private var quality: String?
+    @State private var compress: String?
+    @State private var compressMb: Int?
     @State private var newOnly = true
     @State private var keepCount = 0
     @State private var keepDays = 0
@@ -1397,7 +1664,7 @@ struct MacRuleEditSheet: View {
                         .frame(width: 220)
                 }
             }
-            MacQualityPicker(channelId: rule.allChannels == true ? nil : rule.channelId, value: $quality)
+            MacQualityPicker(channelId: rule.allChannels == true ? nil : rule.channelId, value: $quality, compress: $compress, compressMb: $compressMb)
             if let error { Label(error, systemImage: "info.circle").foregroundStyle(WebUI.danger).font(.web(WebUI.fsSmall)) }
             HStack {
                 Spacer()
@@ -1410,6 +1677,8 @@ struct MacRuleEditSheet: View {
         .background(WebUI.surfacePop)
         .onAppear {
             quality = rule.qualityOverride
+            compress = rule.compressOverride
+            compressMb = rule.compressMbPerHour.map { Int($0) }
             newOnly = rule.newOnly
             keepCount = rule.keepCount ?? 0
             keepDays = rule.keepDays ?? 0
@@ -1417,7 +1686,7 @@ struct MacRuleEditSheet: View {
     }
 
     private func save() {
-        var patch = MacRulePatch(quality: quality, full: true)
+        var patch = MacRulePatch(quality: quality, compress: compress, compressMbPerHour: compress == "custom" ? compressMb : nil, full: true)
         if rule.kind != "manual" {
             patch.newOnly = newOnly
             patch.keepCount = keepCount == 0 ? nil : keepCount

@@ -16,7 +16,7 @@ on:
         type: string
         default: 'macos-26'
   push:
-    branches: ['claude/ipad-skjermbilder', 'claude/ipad-skjermbilder-systemfaner']
+    branches: ['claude/ipad-skjermbilder', 'claude/ipad-skjermbilder-systemfaner', 'claude/ipad-fanelinje-rad-bygg']
     paths: ['apps/apple/**', '.github/workflows/apple-skjermbilder.yml']
 
 concurrency:
@@ -122,19 +122,19 @@ jobs:
           sleep 20
           skudd 01-hjem home 10
           skudd 02-serier library:shows 12
-          skudd 03-sidepanel home 12 -SkjoldSidebar YES
+          skudd 03-sok search 12
           skudd 04-detalj item:demo-open-movies 12
-          skudd 05-spiller home 14 -SkjoldPlay demo-sintel -SkjoldPause YES
-          skudd 06-minispiller home 30 -SkjoldPlay demo-sintel -SkjoldMinimize YES
-          skudd 07-minispiller-detalj item:demo-sintel 30 -SkjoldPlay demo-open-movies-s1e2 -SkjoldMinimize YES
+          skudd 05-minispiller home 30 -SkjoldPlay demo-sintel -SkjoldMinimize YES
+          skudd 06-nedlastinger downloads 12
+          skudd 07-direkte-tv livetv 14
           # Stående: dreier tilbake med ⌘→ (Rotate Right)
           osascript -e 'tell application "Simulator" to activate' -e 'delay 2' \
             -e 'tell application "System Events" to key code 124 using command down' || echo "Kunne ikke dreie simulatoren"
           sleep 4
           skudd 08-hjem-staende home 12
-          skudd 09-minispiller-staende home 30 -SkjoldPlay demo-sintel -SkjoldMinimize YES
-          skudd 10-serier-staende library:shows 12
-          skudd 11-sidepanel-staende home 12 -SkjoldSidebar YES
+          skudd 09-serier-staende library:shows 12
+          skudd 10-sok-staende search 12
+          skudd 11-minispiller-staende home 30 -SkjoldPlay demo-sintel -SkjoldMinimize YES
           ls -la "$OUT"
 
       - name: Bildene i loggen (base64)
