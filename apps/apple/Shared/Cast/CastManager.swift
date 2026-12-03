@@ -126,6 +126,12 @@ final class CastManager {
     @ObservationIgnored private var lastReport = Date.distantPast
     @ObservationIgnored private var lastReportedEntry: String?
     @ObservationIgnored private var sawFinished = false
+    /// Adressen TV-en fikk for siste element (vises i feilmeldingen når den ikke når serveren).
+    @ObservationIgnored private var lastCastBase: String?
+    /// Når TV-en begynte på elementet som spilles nå.
+    @ObservationIgnored private var currentStartedAt = Date.distantPast
+    /// TV-en klarte ikke å spille av: køen er stoppet, og vi hopper ikke videre (TestFlight 1.12.2026).
+    @ObservationIgnored private var stoppedOnError = false
     #if canImport(GoogleCast)
     @ObservationIgnored private let listener = CastListener()
     #endif
@@ -138,6 +144,11 @@ final class CastManager {
 
     /// Cast button: Google's device list (start discovery first – it otherwise waits for a tap on Google's own button).
     func presentDevicePicker() {
+        // Chromecast spiller fra serveren – ikke mulig i demoen («Prøv uten server»).
+        if DemoMode.isActive {
+            DemoMode.presentUnavailableNotice()
+            return
+        }
         #if canImport(GoogleCast)
         guard isSupported else { return }
         let context = GCKCastContext.sharedInstance()
@@ -176,6 +187,7 @@ final class CastManager {
     ///   - subtitleChoice: nil = from the preferences, "" = off, otherwise a subtitle track id.
     func cast(itemId: String, startPosition: Double?, subtitleChoice: String?, audioIndex: Int? = nil) {
         resumeOffer = nil
+        stoppedOnError = false
         loadTask?.cancel()
         loadTask = Task { [weak self] in
             await self?.load(itemId: itemId, startPosition: startPosition, subtitleChoice: subtitleChoice, audioIndex: audioIndex)
@@ -430,6 +442,7 @@ final class CastManager {
     private func makeQueueItem(_ summary: ItemSummary, info: PlaybackInfo, start: Double, subtitleChoice: String, audioIndex: Int?) -> BuiltItem? {
         guard let model, info.isHls else { return nil }
         let base = (info.castBaseUrl ?? model.api.baseURL.absoluteString).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        lastCastBase = base
         func absolute(_ path: String?) -> URL? {
             guard let path, !path.isEmpty else { return nil }
             if path.hasPrefix("http://") || path.hasPrefix("https://") { return URL(string: path) }
@@ -590,6 +603,24 @@ final class CastManager {
         stopTimer()
     }
 
+    /// TV-en fikk ikke spilt av `entry`: stopp avspillingen der (ikke resten av køen) og si hvorfor det trolig skjedde.
+    fileprivate func receiverFailed(_ entry: CastQueueEntry) {
+        guard !stoppedOnError else { return }
+        stoppedOnError = true
+        remoteClient?.stop()
+        playerState = .idle
+        stopTimer()
+        let tv = deviceName ?? "TV-en"
+        let title = [entry.code, entry.title].compactMap { $0 }.joined(separator: " · ")
+        var text = "\(tv) kunne ikke spille av «\(title)»."
+        if let base = lastCastBase {
+            text += " TV-en må nå serveren på \(base)."
+            if base.hasPrefix("https://") { text += " Bruker serveren et eget sertifikat, godtar ikke Chromecast det." }
+        }
+        text += " Er telefonen koblet til via VPN eller fjernadressen, må serveren kjenne sin lokale adresse (SKJOLD_LOCAL_URLS, for eksempel http://192.168.1.20:7979)."
+        errorMessage = text
+    }
+
     fileprivate func sessionFailed(_ error: Error?) {
         isConnecting = false
         errorMessage = error?.localizedDescription ?? "Kunne ikke koble til Chromecast."
@@ -604,6 +635,10 @@ final class CastManager {
         case .loading: playerState = .loading
         case .idle:
             playerState = .idle
+            if status.idleReason == .error, let current {
+                receiverFailed(current)
+                return
+            }
             if status.idleReason == .finished, let current {
                 // Watched to the end – the server marks it played.
                 sawFinished = true
@@ -611,7 +646,14 @@ final class CastManager {
             }
         default: break
         }
+        if stoppedOnError { return }
         if let entry = CastQueueEntry(customData: status.mediaInformation?.customData), entry.itemId != current?.itemId {
+            // TV-en gikk videre etter noen få sekunder uten å ha spilt ferdig: den fikk ikke spilt av elementet
+            // (vanligvis når den ikke når serveren). Da stopper vi i stedet for å bla gjennom hele køen.
+            if let previous = current, !sawFinished, position < 20, Date().timeIntervalSince(currentStartedAt) < 90 {
+                receiverFailed(previous)
+                return
+            }
             let known = queue.first { $0.itemId == entry.itemId } ?? entry
             if !queue.contains(where: { $0.itemId == entry.itemId }) { queue.append(known) }
             setCurrent(known, reportPrevious: true)
@@ -648,6 +690,8 @@ final class CastManager {
             report(previous, position: done ? previous.duration : position, paused: true, event: "stop")
         }
         sawFinished = false
+        stoppedOnError = false
+        currentStartedAt = Date()
         current = entry
         position = 0
         report(entry, position: 0, paused: false, event: "start")

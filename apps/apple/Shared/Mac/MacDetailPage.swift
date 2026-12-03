@@ -42,7 +42,7 @@ struct MacDetailPage: View {
 }
 
 private enum MacDetailSheet: String, Identifiable {
-    case identify, edit, segments, subtitles, rating
+    case identify, edit, segments, subtitles, rating, mediainfo
     var id: String { rawValue }
 }
 
@@ -479,6 +479,7 @@ private struct MacDetailView: View {
             if isMovie || isEpisode {
                 Button { sheet = .subtitles } label: { Label("Undertekster", systemImage: "captions.bubble") }
             }
+            Button { sheet = .mediainfo } label: { Label("Medieinfo", systemImage: "info.circle") }
             Button { router.collectionPickerItem = detail.summary } label: { Label("Legg til i samling …", systemImage: "square.stack") }
             if model.isAdmin {
                 Divider()
@@ -949,6 +950,14 @@ private struct MacDetailView: View {
             case .rating:
                 MacRatingSheet(itemId: detail.id, title: isEpisode || isSeason ? "\(mainTitle) – \(subtitle ?? "")" : mainTitle,
                                rating: myRating) { myRating = $0 }
+            case .mediainfo:
+                // «Slett filer»: til serien (episoder) eller forsiden, som «Slett fra disk»
+                NavigationStack {
+                    MediaInfoSheet(itemId: detail.id) {
+                        router.show("Slettet fra disken", tone: .success)
+                        if let showId = detail.showId, !isShow { router.go(.item(showId)) } else { router.go(.start) }
+                    }
+                }
             }
         }
         .environment(model)

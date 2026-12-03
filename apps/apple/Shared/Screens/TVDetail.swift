@@ -11,6 +11,7 @@ import SwiftUI
 struct TVDetailView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.navigate) private var navigate
+    @Environment(\.dismiss) private var dismiss
     let itemId: String
 
     @State private var detail: ItemDetail?
@@ -22,6 +23,8 @@ struct TVDetailView: View {
     /// nil = Auto (preferences), "" = off, otherwise a subtitle track id.
     @State private var subtitleChoice: String?
     @State private var notice: String?
+    /// «Medieinfo» fra «Mer»-menyen (MediaInfoView.swift)
+    @State private var showMediaInfo = false
     @FocusState private var focusedKey: String?
     @FocusState private var actionFocus: String?
     @Namespace private var focusNamespace
@@ -45,6 +48,12 @@ struct TVDetailView: View {
         .task(id: model.libraryVersion) { await load() }
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK", role: .cancel) {}
+        }
+        .sheet(isPresented: $showMediaInfo) {
+            NavigationStack {
+                // «Slett filer»: elementet finnes ikke lenger – tilbake til forrige side
+                MediaInfoSheet(itemId: itemId) { dismiss() }
+            }
         }
     }
 
@@ -309,6 +318,7 @@ struct TVDetailView: View {
         if d.type == .episode, let seasonId = d.seasonId {
             Button { navigate(.item(seasonId)) } label: { Label("Gå til sesongen", systemImage: "square.stack") }
         }
+        Button { showMediaInfo = true } label: { Label("Medieinfo", systemImage: "info.circle") }
         if model.isAdmin {
             Button { Task { await refreshMetadata(d) } } label: { Label("Oppdater metadata", systemImage: "arrow.clockwise") }
         }
@@ -594,7 +604,7 @@ struct TVShowPage: View {
         VStack(alignment: .leading, spacing: 14) {
             TVTitleArt(logo: detail.logoUrl ?? show?.logoUrl, title: detail.showTitle ?? showDetail.title, maxWidth: 600, maxHeight: 150)
             if let episode = current {
-                Text(episode.title.isEmpty ? "Episode \(episode.episodeNumber ?? 0)" : episode.title)
+                Text(Format.episodeTitle(episode))
                     .font(.system(size: 34, weight: .bold))
                     .foregroundStyle(.white)
                     .lineLimit(1)
@@ -965,7 +975,7 @@ struct TVEpisodeCard: View {
             .tvDefaultFocus(prefersDefault, in: focusNamespace)
             .itemContextMenu(episode)
             VStack(alignment: .leading, spacing: 3) {
-                Text(episode.title.isEmpty ? "Episode \(episode.episodeNumber ?? 0)" : episode.title)
+                Text(Format.episodeTitle(episode))
                     .font(.system(size: 24, weight: .semibold))
                     .foregroundStyle(.white)
                     .lineLimit(1)

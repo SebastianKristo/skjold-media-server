@@ -132,17 +132,24 @@ struct PlaybackRequest: Encodable, Sendable {
     var noDirectPlay: Bool? = nil
     /// Reserveplan: HLS-strømmen feilet også → full omkoding (H.264 + AAC).
     var forceTranscode: Bool? = nil
+    /// `true`: serveren finner startposisjonen fra den lagrede posisjonen, og `startPosition` sendes ikke
+    /// (docs/API.md «Startposisjon på serveren»). En eldre server overser feltet og starter ved 0.
+    var resume: Bool? = nil
 
     enum CodingKeys: String, CodingKey {
         case mediaSourceId, quality, startPosition, audioIndex, subtitleId, burnSubtitles, device,
-             castTarget, subtitleDelivery, sameNetwork, castQueued, noDirectPlay, forceTranscode
+             castTarget, subtitleDelivery, sameNetwork, castQueued, noDirectPlay, forceTranscode, resume
     }
 
     func encode(to encoder: Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
         try c.encodeIfPresent(mediaSourceId, forKey: .mediaSourceId)
         try c.encode(quality, forKey: .quality)
-        try c.encode(startPosition, forKey: .startPosition)
+        if resume == true {
+            try c.encode(true, forKey: .resume)
+        } else {
+            try c.encode(startPosition, forKey: .startPosition)
+        }
         try c.encodeIfPresent(audioIndex, forKey: .audioIndex)
         if let subtitleId {
             try c.encode(subtitleId, forKey: .subtitleId)
