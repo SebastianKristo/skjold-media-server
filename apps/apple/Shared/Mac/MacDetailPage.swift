@@ -825,7 +825,7 @@ private struct MacDetailView: View {
         }
     }
 
-    private var themeOwner: String? { isSeason ? detail.showId : (isEpisode ? nil : detail.id) }
+    private var themeOwner: String? { (isSeason || isEpisode) ? detail.showId : detail.id }
 
     // MARK: Lasting og handlinger
 
@@ -855,7 +855,8 @@ private struct MacDetailView: View {
         }
         if model.isAdmin { canDelete = await api.macAllowsMediaDeletion() }
         // Temamusikken: serien eller filmen sin sang lavt i bakgrunnen (Innstillinger › Avspilling › Temamusikk).
-        if isShow || isSeason || isMovie {
+        // Episodesidene spiller seriens sang (eierens ønske 4.12.2026).
+        if isShow || isSeason || isEpisode || isMovie {
             await theme.want(itemId: id, api: api)
         }
     }
