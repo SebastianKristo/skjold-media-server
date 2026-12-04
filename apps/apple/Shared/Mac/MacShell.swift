@@ -83,6 +83,8 @@ struct MacWebShell: View {
             StartupLog.step("Mac-skallet: bibliotekene er lastet")
         }
         .onChange(of: model.libraryVersion) { _, _ in Task { await data.load(model) } }
+        // «Noe nytt i biblioteket» for alle brukere, som web og ActivityModel på iPhone, iPad og Apple TV
+        .task(id: model.user?.id) { await watchLibraryChanges() }
         .onChange(of: model.user?.id) { _, _ in router.reset() }
         // Serie, sesong, episode eller film fra tittelen i spilleren: åpne siden her (spilleren krymper til
         // minispilleren) og ta vinduet fram.
@@ -114,6 +116,25 @@ struct MacWebShell: View {
     }
 
     private var showsSidebar: Bool { !minimized && !router.current.isSettings }
+
+    /// GET /api/libraries/changes hvert 30. sekund. Når tallet endrer seg (serveren fikk noe nytt, også det Jellyfin la til
+    /// på egen hånd), øker `libraryVersion`, og Hjem og biblioteket lastes på nytt i stillhet. Første svar er utgangspunktet.
+    private func watchLibraryChanges() async {
+        guard !model.isDemo else { return }
+        var last: Double?
+        while !Task.isCancelled {
+            if let changes = try? await model.api.get("/api/libraries/changes", as: MacLibraryChanges.self), !Task.isCancelled {
+                if let previous = last, previous != changes.version { model.libraryVersion += 1 }
+                last = changes.version
+            }
+            try? await Task.sleep(for: .seconds(30))
+        }
+    }
+}
+
+/// Svar fra GET /api/libraries/changes (Mac-appen; iPhone, iPad og Apple TV bruker `LibraryChangesInfo` i ActivityModel).
+private struct MacLibraryChanges: Decodable, Sendable {
+    var version: Double
 }
 
 /// Tastatursnarveier som i nettleseren: ⌘[ / ⌘] tilbake og frem, ⌘K søk (i toppfeltet).
