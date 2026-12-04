@@ -113,28 +113,19 @@ struct PhonePosterCard: View {
     var subtitle: String?
 
     var body: some View {
-        NavigationLink(value: Route.item(item.id)) {
+        if item.hasCardTextLinks {
+            // Episoder: plakaten er kortet (åpner episoden som før); serienavnet og «S1 • E1» under er egne lenker.
             VStack(alignment: .leading, spacing: 8) {
-                ArtworkView(url: model.api.imageURL(item.posterUrl, width: ImageWidth.poster), aspectRatio: 2.0 / 3.0,
-                            cornerRadius: PhonePlex.posterRadius, placeholderSymbol: item.type == .movie ? "film" : "tv")
-                    .frame(width: width, height: width * 1.5)
-                    .overlay(alignment: .topTrailing) { PhoneCornerBadge(item: item) }
-                    .overlay(alignment: .bottom) {
-                        if item.userData.isResumable {
-                            PhoneProgress(value: item.userData.progress)
-                                .padding(.horizontal, 4.5)
-                                .padding(.bottom, 4.5)
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: PhonePlex.posterRadius, style: .continuous))
-                    .skjoldZoomSource(item.id, cornerRadius: PhonePlex.posterRadius)
+                NavigationLink(value: Route.item(item.id)) { artwork.contentShape(Rectangle()) }
+                    .skjoldCardPress()
+                    .accessibilityLabel(accessibilityText)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(item.cardTitle)
+                    CardTextLink(show: item)
                         .font(.system(size: 15, weight: .regular))
                         .foregroundStyle(.white)
                         .lineLimit(1)
                     if let line = subtitle ?? defaultSubtitle {
-                        Text(line)
+                        CardTextLink(episode: item, text: line)
                             .font(.system(size: 12, weight: .medium))
                             .foregroundStyle(.white.opacity(0.6))
                             .lineLimit(1)
@@ -142,11 +133,51 @@ struct PhonePosterCard: View {
                 }
             }
             .frame(width: width, alignment: .leading)
-            .contentShape(Rectangle())
+            .itemContextMenu(item)
+        } else {
+            NavigationLink(value: Route.item(item.id)) {
+                VStack(alignment: .leading, spacing: 8) {
+                    artwork
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(item.cardTitle)
+                            .font(.system(size: 15, weight: .regular))
+                            .foregroundStyle(.white)
+                            .lineLimit(1)
+                        if let line = subtitle ?? defaultSubtitle {
+                            Text(line)
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.6))
+                                .lineLimit(1)
+                        }
+                    }
+                }
+                .frame(width: width, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .skjoldCardPress()
+            .itemContextMenu(item)
+            .accessibilityLabel(accessibilityText)
         }
-        .skjoldCardPress()
-        .itemContextMenu(item)
-        .accessibilityLabel([item.cardTitle, subtitle ?? defaultSubtitle].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private var artwork: some View {
+        ArtworkView(url: model.api.imageURL(item.posterUrl, width: ImageWidth.poster), aspectRatio: 2.0 / 3.0,
+                    cornerRadius: PhonePlex.posterRadius, placeholderSymbol: item.type == .movie ? "film" : "tv")
+            .frame(width: width, height: width * 1.5)
+            .overlay(alignment: .topTrailing) { PhoneCornerBadge(item: item) }
+            .overlay(alignment: .bottom) {
+                if item.userData.isResumable {
+                    PhoneProgress(value: item.userData.progress)
+                        .padding(.horizontal, 4.5)
+                        .padding(.bottom, 4.5)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: PhonePlex.posterRadius, style: .continuous))
+            .skjoldZoomSource(item.id, cornerRadius: PhonePlex.posterRadius)
+    }
+
+    private var accessibilityText: String {
+        [item.cardTitle, subtitle ?? defaultSubtitle].compactMap { $0 }.joined(separator: ", ")
     }
 
     /// «S1 • E1» for episoder, «12 episoder» for sesonger, ellers året.

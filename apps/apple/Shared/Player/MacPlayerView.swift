@@ -214,7 +214,7 @@ struct MacPlayerScreen: View {
         }
     }
 
-    /// Show title / «S1 · E5 — Episodetittel» / «36:23 / 42:36». Serie/film, «S1» og «E5» er lenker
+    /// Show title / «S1 · E5 — Episodetittel» / «36:23 / 42:36». Serie/film, «S1», «E5» og episodenavnet er lenker
     /// (PlayerTitleLinks.swift): understrek og pekerhånd når pekeren er over, og et klikk åpner siden i hovedvinduet.
     private func info(_ controller: PlayerController) -> some View {
         let links = controller.currentItemSummary.map(PlayerTitleLinks.init(item:))
@@ -233,7 +233,10 @@ struct MacPlayerScreen: View {
                     if let season = links.season { PlayerTitleLinkButton(link: season, action: openFromTitle) }
                     if links.season != nil && links.episode != nil { Text(" · ") }
                     if let episode = links.episode { PlayerTitleLinkButton(link: episode, action: openFromTitle) }
-                    if let name = item.episodeName { Text(" — \(name)") }
+                    if let name = links.name {
+                        Text(" — ")
+                        PlayerTitleLinkButton(link: name, action: openFromTitle)
+                    }
                 }
                 .font(.system(size: 12))
                 .foregroundStyle(.white.opacity(0.6))

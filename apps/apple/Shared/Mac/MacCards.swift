@@ -115,31 +115,83 @@ struct MacPosterCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             art
-            VStack(alignment: .leading, spacing: 1) {
-                Text(caption.title)
-                    .font(.web(WebUI.fsBody, .medium))
-                    .foregroundStyle(WebUI.text)
-                    .lineLimit(1)
-                ForEach(lines, id: \.self) { line in
-                    Text(line)
-                        .font(.web(WebUI.fsControl))
-                        .foregroundStyle(WebUI.text2)
-                        .lineLimit(1)
+            if let linked {
+                // Episoder (eierens ønske 3.12.2026, som web): serienavnet åpner serien, episodenavnet og «S2 · E3»
+                // åpner episoden. Klikket på en lenke når ikke kortet.
+                VStack(alignment: .leading, spacing: 1) {
+                    partsLine(linked.title)
+                        .font(.web(WebUI.fsBody, .medium))
+                        .foregroundStyle(WebUI.text)
+                    ForEach(Array(linkedLines(linked).enumerated()), id: \.offset) { _, line in
+                        partsLine(line)
+                            .font(.web(WebUI.fsControl))
+                            .foregroundStyle(WebUI.text2)
+                    }
+                    if let note, !note.isEmpty {
+                        partsLine([MacCaption.Part(text: note, target: .episode)])
+                            .font(.web(WebUI.fsControl))
+                            .foregroundStyle(WebUI.accent)
+                    }
                 }
-                if let note, !note.isEmpty {
-                    Text(note)
-                        .font(.web(WebUI.fsControl))
-                        .foregroundStyle(WebUI.accent)
+                .lineLimit(1)
+            } else {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(caption.title)
+                        .font(.web(WebUI.fsBody, .medium))
+                        .foregroundStyle(WebUI.text)
                         .lineLimit(1)
+                    ForEach(lines, id: \.self) { line in
+                        Text(line)
+                            .font(.web(WebUI.fsControl))
+                            .foregroundStyle(WebUI.text2)
+                            .lineLimit(1)
+                    }
+                    if let note, !note.isEmpty {
+                        Text(note)
+                            .font(.web(WebUI.fsControl))
+                            .foregroundStyle(WebUI.accent)
+                            .lineLimit(1)
+                    }
                 }
+                .contentShape(Rectangle())
+                .onTapGesture(perform: open)
             }
-            .contentShape(Rectangle())
-            .onTapGesture(perform: open)
         }
         .contextMenu { MacItemMenu(item: item) }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { open() }
+        .modifier(MacCardLinkActions(item: item, enabled: linked != nil, router: router))
+    }
+
+    /// Lenkene i teksten (episoder utenom sesongsiden), ellers nil.
+    private var linked: MacCaption.Linked? {
+        guard onOpen == nil else { return nil }
+        return MacCaption.linked(item, variant: variant, inSeason: inSeason)
+    }
+
+    /// Linjene under tittelen; `subtitle` erstatter dem (og åpner episoden).
+    private func linkedLines(_ linked: MacCaption.Linked) -> [[MacCaption.Part]] {
+        if let subtitle { return subtitle.isEmpty ? [] : [[MacCaption.Part(text: subtitle, target: .episode)]] }
+        return linked.lines
+    }
+
+    /// Én linje: delene med « · » mellom, hver del en lenke til serien eller episoden.
+    private func partsLine(_ parts: [MacCaption.Part]) -> some View {
+        HStack(spacing: 0) {
+            ForEach(Array(parts.enumerated()), id: \.offset) { index, part in
+                if index > 0 { Text(" · ") }
+                MacTextLink(text: part.text, help: help(for: part)) { go(part) }
+            }
+        }
+    }
+
+    private func help(for part: MacCaption.Part) -> String {
+        part.target == .show && item.showId != nil ? "Åpne serien \(part.text)" : "Åpne episoden"
+    }
+
+    private func go(_ part: MacCaption.Part) {
+        if part.target == .show, let showId = item.showId { router.go(.item(showId)) } else { router.go(.item(item.id)) }
     }
 
     private var art: some View {
@@ -307,8 +359,85 @@ struct MacPosterCard: View {
     }
 }
 
+/// Serien eller episoden i teksten under et kort: understrek og pekerhånd når pekeren er over, og et klikk åpner bare
+/// den siden (barnets trykk går foran kortets).
+struct MacTextLink: View {
+    let text: String
+    let help: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Text(text)
+            .underline(hovering)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: action)
+            .onHover { inside in
+                hovering = inside
+                if inside { NSCursor.pointingHand.push() } else { NSCursor.pop() }
+            }
+            .onDisappear { if hovering { NSCursor.pop(); hovering = false } }
+            .help(help)
+    }
+}
+
+/// VoiceOver: kortet er ett element, så lenkene i teksten er egne handlinger på det («Åpne serien …», «Åpne episoden»).
+private struct MacCardLinkActions: ViewModifier {
+    let item: ItemSummary
+    let enabled: Bool
+    let router: MacRouter
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .accessibilityAction(named: "Åpne serien \(item.showTitle ?? "")") {
+                    if let showId = item.showId { router.go(.item(showId)) }
+                }
+                .accessibilityAction(named: "Åpne episoden") { router.go(.item(item.id)) }
+        } else {
+            content
+        }
+    }
+}
+
 /// Tekstene under kortene (`caption` i MediaCard.tsx).
 enum MacCaption {
+    /// En del av teksten under et episodekort og siden den åpner (som `CaptionPart` i MediaCard.tsx).
+    struct Part {
+        enum Target { case show, episode }
+        let text: String
+        let target: Target
+    }
+
+    struct Linked {
+        let title: [Part]
+        let lines: [[Part]]
+    }
+
+    /// Episoder (utenom sesongsiden): serienavnet åpner serien, episodenavnet og episodelinjen åpner episoden.
+    /// Samme tekst som `make`, men delt opp etter hvor den går. Nil for alt annet.
+    static func linked(_ item: ItemSummary, variant: MacCardVariant, inSeason: Bool = false) -> Linked? {
+        guard item.type == .episode, !(variant == .thumb && inSeason) else { return nil }
+        let code = Format.episodeCode(season: item.seasonNumber, episode: item.episodeNumber)
+        let star = Format.stars(item.rating)
+        func join(_ parts: String?...) -> String { parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ") }
+        func ep(_ text: String?) -> [Part]? {
+            guard let text, !text.isEmpty else { return nil }
+            return [Part(text: text, target: .episode)]
+        }
+        let show = item.showTitle.map { Part(text: $0, target: .show) }
+        let name = item.episodeName
+        if variant == .thumb {
+            let title = name.map { [Part(text: $0, target: .episode)] } ?? show.map { [$0] } ?? [Part(text: item.title, target: .episode)]
+            var second: [Part] = []
+            if name != nil, let show { second.append(show) }
+            if let code { second.append(Part(text: code, target: .episode)) }
+            return Linked(title: title, lines: [second.isEmpty ? nil : second, ep(join(Format.runtime(item.runtime), star))].compactMap { $0 })
+        }
+        return Linked(title: show.map { [$0] } ?? [Part(text: item.title, target: .episode)],
+                      lines: [show != nil ? ep(name) : nil, ep(join(code, star))].compactMap { $0 })
+    }
+
     static func make(_ item: ItemSummary, variant: MacCardVariant, inSeason: Bool = false) -> (title: String, lines: [String]) {
         let code = Format.episodeCode(season: item.seasonNumber, episode: item.episodeNumber)
         let star = Format.stars(item.rating)

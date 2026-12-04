@@ -461,11 +461,15 @@ struct CustomPlayerView: View {
         }
     }
 
-    /// Filmnavnet er en lenke til filmen; episodenavnet er bare tekst (lenkene står i linja under).
+    /// Filmnavnet er en lenke til filmen, episodenavnet en lenke til episoden (serien og koden står i linja under).
     @ViewBuilder
     private var headlineView: some View {
         if let item = controller.currentItemSummary, item.type != .episode {
             PlayerTitleLinkButton(link: PlayerTitleLinks(item: item).title, action: openFromTitle)
+        } else if let item = controller.currentItemSummary, !controller.headline.isEmpty {
+            PlayerTitleLinkButton(link: PlayerTitleLink(label: controller.headline, itemId: item.id,
+                                                        target: "episoden \(controller.headline)"),
+                                  action: openFromTitle)
         } else {
             Text(controller.headline.isEmpty ? controller.title : controller.headline)
         }

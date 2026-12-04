@@ -238,7 +238,7 @@ private struct CompactTabs: View {
     }
 }
 
-/// iPad: systemets flytende fanelinje i Liquid Glass øverst, med sidepanelknappen og søk (PadTabs.swift).
+/// iPad: systemets flytende fanelinje i Liquid Glass øverst, med søk og uten sidepanel (PadTabs.swift).
 private struct RegularTabs: View {
     var body: some View {
         PadTabsView()

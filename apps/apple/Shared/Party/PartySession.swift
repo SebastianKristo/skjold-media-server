@@ -74,7 +74,7 @@ final class PartySession {
 
     // MARK: Vise «Se sammen»
 
-    /// Viser «Se sammen»: ark på iPhone, egen side i sidepanelet på iPad, Mac og Apple TV.
+    /// Viser «Se sammen»: ark på iPhone og iPad, egen side i sidepanelet på Mac og Apple TV.
     func show() {
         // Demoen («Prøv uten server») har ingen rom å vise.
         if DemoMode.isActive {
@@ -82,11 +82,8 @@ final class PartySession {
             return
         }
         #if os(iOS)
-        if PhoneMetrics.regular, #available(iOS 18, *) {
-            model?.selectedTab = .party
-        } else {
-            isPresented = true
-        }
+        // iPhone og iPad: et ark (iPad har ikke lenger sidepanelet med «Se sammen», eierens ønske 3.12.2026)
+        isPresented = true
         #elseif os(macOS)
         model?.selectedTab = .party
         #else

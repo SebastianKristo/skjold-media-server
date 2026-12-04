@@ -4,7 +4,7 @@ import AppKit
 #endif
 
 // Tittelen i spilleren er lenker (eierens ønske 2.12.2026): serienavnet (eller filmnavnet) åpner serien (filmen),
-// «S3» åpner sesongen og «E9» åpner episoden. Samme regel som web (web/src/player/titleLinks.ts) og Android.
+// «S3» åpner sesongen, og «E9» og episodenavnet (3.12.2026) åpner episoden. Samme regel som web (web/src/player/titleLinks.ts) og Android.
 // Spilleren ber appen om siden med `AppModel.openItem(_:)`; navigasjonen bak spilleren (TabRoot på iPhone/iPad,
 // TV-stakkene, Mac-ruteren) åpner den.
 
@@ -24,6 +24,8 @@ struct PlayerTitleLinks: Hashable {
     let title: PlayerTitleLink
     let season: PlayerTitleLink?
     let episode: PlayerTitleLink?
+    /// Episodenavnet («Fire Fight»), også en lenke til episoden. Nil for filmer og generiske navn («Episode 5»).
+    let name: PlayerTitleLink?
 
     /// Filmer (og alt som ikke er episoder) har bare navnet.
     init(item: ItemSummary) {
@@ -32,6 +34,7 @@ struct PlayerTitleLinks: Hashable {
                                     target: item.type == .movie ? "filmen \(item.title)" : item.title)
             season = nil
             episode = nil
+            name = nil
             return
         }
         let show = item.showTitle ?? item.title
@@ -43,6 +46,7 @@ struct PlayerTitleLinks: Hashable {
             let label = item.episodeEnd.map { $0 != number ? "\(number)–\($0)" : "\(number)" } ?? "\(number)"
             return PlayerTitleLink(label: "E\(label)", itemId: item.id, target: "episode \(label)")
         }
+        name = item.episodeName.map { PlayerTitleLink(label: $0, itemId: item.id, target: "episoden \($0)") }
     }
 
     /// Delene som kan åpnes, i rekkefølgen de står (til menyen på Apple TV).

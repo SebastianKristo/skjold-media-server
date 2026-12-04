@@ -77,50 +77,80 @@ struct SiloPosterCard: View {
     var leadingPill: String?
 
     var body: some View {
-        NavigationLink(value: Route.item(item.id)) {
+        if item.hasCardTextLinks {
+            // Episoder: plakaten er kortet (åpner episoden som før); serienavnet og episodelinjen under er egne lenker.
             VStack(alignment: .leading, spacing: 8) {
-                ArtworkView(url: model.api.imageURL(item.posterUrl, width: ImageWidth.poster), aspectRatio: 2.0 / 3.0,
-                            cornerRadius: PhoneMetrics.posterRadius, placeholderSymbol: item.type == .movie ? "film" : "tv")
-                    // Fixed height in rows: otherwise a card with a two-line title got less height from the row and its
-                    // poster shrank (TestFlight 30.11.2026 – «to forskjellige størrelser»)
-                    .frame(width: width, height: width.map { $0 * 1.5 })
-                    .overlay(alignment: .topLeading) {
-                        QualityPills(badges: item.badges, leading: leadingPill).padding(8)
-                    }
-                    .overlay(alignment: .topTrailing) {
-                        PlayedBadge(item: item).padding(6)
-                    }
-                    .overlay(alignment: .bottom) {
-                        if item.userData.isResumable {
-                            ProgressBar(value: item.userData.progress).padding(8)
-                        }
-                    }
-                    .overlay {
-                        RoundedRectangle(cornerRadius: PhoneMetrics.posterRadius, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
-                    }
-                    .skjoldZoomSource(item.id, cornerRadius: PhoneMetrics.posterRadius)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.cardTitle)
-                        .font(.sora(16, .semibold, relativeTo: .headline))
-                        .foregroundStyle(.primary)
-                        .lineLimit(2, reservesSpace: width != nil)
-                        .multilineTextAlignment(.leading)
-                    if let line = subtitle ?? defaultSubtitle {
-                        Text(line)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                }
+                NavigationLink(value: Route.item(item.id)) { artwork.contentShape(Rectangle()) }
+                    .skjoldCardPress()
+                    .accessibilityLabel(accessibilityText)
+                captionLines(links: true)
             }
             .frame(width: width, alignment: .leading)
             .fixedSize(horizontal: false, vertical: width != nil)
-            .contentShape(Rectangle())
+            .itemContextMenu(item)
+        } else {
+            NavigationLink(value: Route.item(item.id)) {
+                VStack(alignment: .leading, spacing: 8) {
+                    artwork
+                    captionLines(links: false)
+                }
+                .frame(width: width, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: width != nil)
+                .contentShape(Rectangle())
+            }
+            .skjoldCardPress()
+            .itemContextMenu(item)
+            .accessibilityLabel(accessibilityText)
         }
-        .skjoldCardPress()
-        .itemContextMenu(item)
-        .accessibilityLabel([item.cardTitle, subtitle ?? defaultSubtitle].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private var artwork: some View {
+        ArtworkView(url: model.api.imageURL(item.posterUrl, width: ImageWidth.poster), aspectRatio: 2.0 / 3.0,
+                    cornerRadius: PhoneMetrics.posterRadius, placeholderSymbol: item.type == .movie ? "film" : "tv")
+            // Fixed height in rows: otherwise a card with a two-line title got less height from the row and its
+            // poster shrank (TestFlight 30.11.2026 – «to forskjellige størrelser»)
+            .frame(width: width, height: width.map { $0 * 1.5 })
+            .overlay(alignment: .topLeading) {
+                QualityPills(badges: item.badges, leading: leadingPill).padding(8)
+            }
+            .overlay(alignment: .topTrailing) {
+                PlayedBadge(item: item).padding(6)
+            }
+            .overlay(alignment: .bottom) {
+                if item.userData.isResumable {
+                    ProgressBar(value: item.userData.progress).padding(8)
+                }
+            }
+            .overlay {
+                RoundedRectangle(cornerRadius: PhoneMetrics.posterRadius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.06), lineWidth: 0.5)
+            }
+            .skjoldZoomSource(item.id, cornerRadius: PhoneMetrics.posterRadius)
+    }
+
+    /// Tittelen og linjen under. Med `links` (episoder) åpner serienavnet serien og linjen episoden (CardTextLink).
+    private func captionLines(links: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Group {
+                if links { CardTextLink(show: item) } else { Text(item.cardTitle) }
+            }
+            .font(.sora(16, .semibold, relativeTo: .headline))
+            .foregroundStyle(.primary)
+            .lineLimit(2, reservesSpace: width != nil)
+            .multilineTextAlignment(.leading)
+            if let line = subtitle ?? defaultSubtitle {
+                Group {
+                    if links { CardTextLink(episode: item, text: line) } else { Text(line) }
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+        }
+    }
+
+    private var accessibilityText: String {
+        [item.cardTitle, subtitle ?? defaultSubtitle].compactMap { $0 }.joined(separator: ", ")
     }
 
     private var defaultSubtitle: String? {
@@ -143,46 +173,70 @@ struct PadPosterCard: View {
     static let radius: CGFloat = 7
 
     var body: some View {
-        NavigationLink(value: Route.item(item.id)) {
+        if item.hasCardTextLinks {
+            // Episoder: plakaten er kortet (åpner episoden som før); serienavnet og «S1 • E10» under er egne lenker.
             VStack(alignment: .leading, spacing: 8.5) {
-                ArtworkView(url: model.api.imageURL(item.posterUrl, width: ImageWidth.poster), aspectRatio: 2.0 / 3.0,
-                            cornerRadius: Self.radius, placeholderSymbol: item.type == .movie ? "film" : "tv")
-                    .frame(width: width, height: width.map { $0 * 1.5 })
-                    .overlay(alignment: .topTrailing) { badge }
-                    .overlay(alignment: .bottom) {
-                        if item.userData.isResumable {
-                            PadProgress(value: item.userData.progress)
-                                .padding(.horizontal, 5)
-                                .padding(.bottom, 5)
-                        }
-                    }
-                    .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
-                    .skjoldZoomSource(item.id, cornerRadius: Self.radius)
-                VStack(alignment: .leading, spacing: 1.5) {
-                    Text(item.cardTitle)
-                        .font(.system(size: 13.5, weight: .regular))
-                        .foregroundStyle(.primary)
-                        .lineLimit(1)
-                    if let line = subtitle ?? defaultSubtitle {
-                        Text(line)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.62))
-                            .lineLimit(1)
-                    }
-                    if let detail, !detail.isEmpty {
-                        Text(detail)
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.62))
-                            .lineLimit(1)
-                    }
-                }
+                NavigationLink(value: Route.item(item.id)) { artwork.contentShape(Rectangle()) }
+                    .skjoldCardPress()
+                    .accessibilityLabel(accessibilityText)
+                captionLines(links: true)
             }
             .frame(width: width, alignment: .leading)
-            .contentShape(Rectangle())
+            .itemContextMenu(item)
+        } else {
+            NavigationLink(value: Route.item(item.id)) {
+                VStack(alignment: .leading, spacing: 8.5) {
+                    artwork
+                    captionLines(links: false)
+                }
+                .frame(width: width, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .skjoldCardPress()
+            .itemContextMenu(item)
+            .accessibilityLabel(accessibilityText)
         }
-        .skjoldCardPress()
-        .itemContextMenu(item)
-        .accessibilityLabel([item.cardTitle, subtitle ?? defaultSubtitle, detail].compactMap { $0 }.joined(separator: ", "))
+    }
+
+    private var artwork: some View {
+        ArtworkView(url: model.api.imageURL(item.posterUrl, width: ImageWidth.poster), aspectRatio: 2.0 / 3.0,
+                    cornerRadius: Self.radius, placeholderSymbol: item.type == .movie ? "film" : "tv")
+            .frame(width: width, height: width.map { $0 * 1.5 })
+            .overlay(alignment: .topTrailing) { badge }
+            .overlay(alignment: .bottom) {
+                if item.userData.isResumable {
+                    PadProgress(value: item.userData.progress)
+                        .padding(.horizontal, 5)
+                        .padding(.bottom, 5)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: Self.radius, style: .continuous))
+            .skjoldZoomSource(item.id, cornerRadius: Self.radius)
+    }
+
+    /// Tittelen og linjene under. Med `links` (episoder) åpner serienavnet serien og resten episoden (CardTextLink).
+    private func captionLines(links: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 1.5) {
+            Group {
+                if links { CardTextLink(show: item) } else { Text(item.cardTitle) }
+            }
+            .font(.system(size: 13.5, weight: .regular))
+            .foregroundStyle(.primary)
+            .lineLimit(1)
+            let lines = [subtitle ?? defaultSubtitle, detail].compactMap { $0 }.filter { !$0.isEmpty }
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                Group {
+                    if links { CardTextLink(episode: item, text: line) } else { Text(line) }
+                }
+                .font(.system(size: 12, weight: .medium))
+                .foregroundStyle(.white.opacity(0.62))
+                .lineLimit(1)
+            }
+        }
+    }
+
+    private var accessibilityText: String {
+        [item.cardTitle, subtitle ?? defaultSubtitle, detail].compactMap { $0 }.joined(separator: ", ")
     }
 
     /// Plex: en mørk firkant i hjørnet (31 pt, avrundet nede til venstre) med antallet usette, eller en hvit hake når
@@ -365,51 +419,78 @@ struct SiloContinueCard: View {
     var width: CGFloat = PhoneMetrics.continueWidth
 
     var body: some View {
-        Button { model.play(item.id) } label: {
+        if item.hasCardTextLinks {
+            // Episoder: bildet spiller av som før; serienavnet og episodelinjene under er egne lenker (CardTextLink).
             VStack(alignment: .leading, spacing: 8) {
-                ArtworkView(url: model.api.imageURL(item.landscapeImagePath, width: ImageWidth.thumb), aspectRatio: 16.0 / 9.0,
-                            cornerRadius: 18, placeholderSymbol: "play.rectangle")
-                    .overlay(alignment: .topLeading) {
-                        QualityPills(badges: item.badges, size: 11).padding(10)
-                    }
-                    .overlay {
-                        Image(systemName: "play.fill")
-                            .font(.system(size: 22, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(width: 54, height: 54)
-                            .skjoldGlass(.clear, in: Circle())
-                    }
-                    .overlay(alignment: .bottom) {
-                        if item.userData.isResumable {
-                            ProgressBar(value: item.userData.progress)
-                                .padding(.horizontal, 14)
-                                .padding(.bottom, 12)
-                        }
-                    }
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(item.cardTitle)
-                        .font(.sora(17, .semibold, relativeTo: .headline))
-                        .lineLimit(1)
-                    if let line {
-                        Text(line)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
-                    }
-                    if item.type == .episode, let facts = item.episodeFacts {
-                        Text(facts)
-                            .font(.footnote)
-                            .foregroundStyle(.tertiary)
-                            .lineLimit(1)
-                    }
-                }
+                Button { model.play(item.id) } label: { artwork.contentShape(Rectangle()) }
+                    .skjoldCardPress()
+                    .accessibilityLabel("Spill av \(item.cardTitle)")
+                captionLines(links: true)
             }
             .frame(width: width, alignment: .leading)
-            .contentShape(Rectangle())
+            .itemContextMenu(item)
+        } else {
+            Button { model.play(item.id) } label: {
+                VStack(alignment: .leading, spacing: 8) {
+                    artwork
+                    captionLines(links: false)
+                }
+                .frame(width: width, alignment: .leading)
+                .contentShape(Rectangle())
+            }
+            .skjoldCardPress()
+            .itemContextMenu(item)
+            .accessibilityLabel("Spill av \(item.cardTitle)")
         }
-        .skjoldCardPress()
-        .itemContextMenu(item)
-        .accessibilityLabel("Spill av \(item.cardTitle)")
+    }
+
+    private var artwork: some View {
+        ArtworkView(url: model.api.imageURL(item.landscapeImagePath, width: ImageWidth.thumb), aspectRatio: 16.0 / 9.0,
+                    cornerRadius: 18, placeholderSymbol: "play.rectangle")
+            .overlay(alignment: .topLeading) {
+                QualityPills(badges: item.badges, size: 11).padding(10)
+            }
+            .overlay {
+                Image(systemName: "play.fill")
+                    .font(.system(size: 22, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 54, height: 54)
+                    .skjoldGlass(.clear, in: Circle())
+            }
+            .overlay(alignment: .bottom) {
+                if item.userData.isResumable {
+                    ProgressBar(value: item.userData.progress)
+                        .padding(.horizontal, 14)
+                        .padding(.bottom, 12)
+                }
+            }
+    }
+
+    /// Tittelen og linjene under. Med `links` (episoder) åpner serienavnet serien og resten episoden.
+    private func captionLines(links: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Group {
+                if links { CardTextLink(show: item) } else { Text(item.cardTitle) }
+            }
+            .font(.sora(17, .semibold, relativeTo: .headline))
+            .lineLimit(1)
+            if let line {
+                Group {
+                    if links { CardTextLink(episode: item, text: line) } else { Text(line) }
+                }
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+            }
+            if item.type == .episode, let facts = item.episodeFacts {
+                Group {
+                    if links { CardTextLink(episode: item, text: facts) } else { Text(facts) }
+                }
+                .font(.footnote)
+                .foregroundStyle(.tertiary)
+                .lineLimit(1)
+            }
+        }
     }
 
     private var line: String? {
@@ -592,8 +673,8 @@ struct PhoneHeader<Leading: View>: View {
 }
 
 /// Search, AirPlay, Cast, favoritter and the profile picture with the Skjold ring. iPhone: the whole row in the header.
-/// iPad: two items in the navigation bar next to the system tab bar (padTopRow) – the icons (`.icons`, without search:
-/// search is a tab there) and the profile picture (`.avatar`).
+/// iPad: two parts of the row next to the system tab bar (PadTopRowBar) – the icons (`.icons`, without search: search is
+/// a tab there) and the profile picture (`.avatar`, with Se sammen, Nedlastinger and Innstillinger in its menu).
 struct PhoneHeaderActions: View {
     /// `.padRow`: hele raden på iPad der fanelinjen er skjult (biblioteksiden åpnet fra en sjanger), med søk.
     enum Part { case all, icons, avatar, padRow }
@@ -664,15 +745,16 @@ struct PhoneHeaderActions: View {
         .foregroundStyle(.white)
     }
 
-    /// iPad (iPadOS 26): aktivitet, Cast (eller AirPlay) og favoritter i én glasskapsel til høyre for systemets
-    /// fanelinje. Søk er en egen fane (forstørrelsesglasset i fanelinjen), så det står ikke her.
+    /// iPad: aktivitet, Cast (eller AirPlay) og favoritter i én glasskapsel til høyre for systemets fanelinje (glasset
+    /// legges i PadTopRowBar). Søk er en egen fane (forstørrelsesglasset i fanelinjen), så det står ikke her.
     private var padIcons: some View {
         HStack(alignment: .center, spacing: 2) {
-            if model.isDemo, !narrowBar || part == .padRow {
+            if model.isDemo, !compactRow {
                 DemoPill().padding(.horizontal, 6)
             }
             #if os(iOS)
             ActivityRingButton()
+                .frame(width: compactRow ? 36 : nil)
             Group {
                 if CastManager.shared.isSupported {
                     CastButton(tint: .white)
@@ -680,18 +762,26 @@ struct PhoneHeaderActions: View {
                     AirPlayButton().accessibilityLabel("AirPlay")
                 }
             }
-            .frame(width: 40, height: 40)
+            .frame(width: compactRow ? 36 : 40, height: 40)
             #endif
-            favoritesButton(size: 18)
+            // Stående iPad: favorittene ligger i profilmenyen, så raden ikke når inn i fanelinjen
+            if !compactRow {
+                favoritesButton(size: 18)
+            }
         }
         .foregroundStyle(.white)
     }
 
+    /// iPad stående (smal skjerm): raden ved siden av fanelinjen er mindre (ikke biblioteksiden med egen rad, `.padRow`).
+    private var compactRow: Bool { narrowBar && part != .padRow }
+
+    private func openFavorites() {
+        UserDefaults.standard.set(DiscoverView.Mode.favorites.rawValue, forKey: "discover.mode")
+        model.selectedTab = .discover
+    }
+
     private func favoritesButton(size: CGFloat) -> some View {
-        Button {
-            UserDefaults.standard.set(DiscoverView.Mode.favorites.rawValue, forKey: "discover.mode")
-            model.selectedTab = .discover
-        } label: {
+        Button { openFavorites() } label: {
             Image(systemName: "bookmark.fill")
                 .font(.system(size: size, weight: .regular))
                 .frame(width: PhoneMetrics.regular ? 40 : 44, height: PhoneMetrics.regular ? 40 : 44)
@@ -715,11 +805,14 @@ struct PhoneHeaderActions: View {
                     Label("Direkte-TV", systemImage: AppTab.livetv.symbol)
                 }
             }
+            if compactRow {
+                Button { openFavorites() } label: { Label("Favoritter", systemImage: "bookmark") }
+            }
             Button { PartySession.shared.show() } label: { Label("Se sammen", systemImage: "person.2") }
             Button { sheet = .downloads } label: { Label("Nedlastinger", systemImage: "arrow.down.circle") }
             Button { sheet = .settings } label: { Label("Innstillinger", systemImage: "gearshape") }
         } label: {
-            CurrentProfileAvatar(size: 40)
+            CurrentProfileAvatar(size: compactRow ? 36 : 40)
                 .overlay(alignment: .topTrailing) {
                     if !model.network.isConnected {
                         Circle().fill(Theme.accent).frame(width: 9, height: 9)
@@ -801,11 +894,12 @@ private struct PhoneSheetList: ViewModifier {
 
 extension View {
     /// Black Skjold background, no navigation bar (the header is part of the content), sheets for the header buttons.
-    fileprivate func phoneRoot(sheet: Binding<PhoneSheet?>, showsNavigationBar: Bool = false) -> some View {
+    fileprivate func phoneRoot(sheet: Binding<PhoneSheet?>) -> some View {
         self
             #if os(iOS)
             .background { PhoneCanvas() }
-            .toolbar(showsNavigationBar || PhoneMetrics.regular ? .visible : .hidden, for: .navigationBar)
+            // iPad også (PadTopRow): ellers legger iPadOS 26 navigasjonslinjen som en egen rad under fanelinjen
+            .toolbar(.hidden, for: .navigationBar)
             .padTopRow(PhoneMetrics.regular, sheet: sheet)
             #else
             .background(Theme.background.ignoresSafeArea())
@@ -816,10 +910,11 @@ extension View {
 
 #if os(iOS)
 extension View {
-    /// iPad (3.12.2026): systemets fanelinje står øverst (PadTabs.swift), og navigasjonslinjen deler raden med den:
-    /// Skjold-logoen til venstre, og til høyre aktivitet, Cast og favoritter i én glasskapsel og profilbildet for seg.
-    /// iPadOS 26 legger glasset selv; logoen og profilbildet står uten glassboble. Stående (smal skjerm) er logoen og
-    /// DEMO-merket borte, ellers flytter systemet alt inn i en «⋯»-meny (simulatorbildene 3.12.2026).
+    /// iPad (eierens ønske 3.12.2026: «helt lik som før, bare med den nye navbaren»): alt på én rad. Systemets
+    /// fanelinje står i midten (PadTabs.swift); Skjold-logoen står til venstre, og til høyre aktivitet, Cast og
+    /// favoritter i én glasskapsel og profilbildet for seg, på fanelinjens høyde. Navigasjonslinjen er skjult, ellers
+    /// legger iPadOS 26 den som en egen rad under fanelinjen og flytter innholdet ned (TestFlight 3.12.2026).
+    /// Stående (smal skjerm) er bare merket igjen av logoen, og DEMO-merket er borte, så raden ikke når inn i fanelinjen.
     @ViewBuilder
     fileprivate func padTopRow(_ show: Bool, sheet: Binding<PhoneSheet?>) -> some View {
         if show {
@@ -828,51 +923,89 @@ extension View {
             self
         }
     }
-
 }
 
 private struct PadTopRow: ViewModifier {
     @Binding var sheet: PhoneSheet?
-    @Environment(\.padNarrowBar) private var narrow
 
     func body(content: Content) -> some View {
-        if #available(iOS 26, *) {
-            content.toolbar {
-                if !narrow {
-                    ToolbarItem(placement: .topBarLeading) { wordmark }
-                        .sharedBackgroundVisibility(.hidden)
-                }
-                ToolbarItem(placement: .topBarTrailing) { PhoneHeaderActions(sheet: $sheet, part: .icons) }
-                ToolbarSpacer(.fixed, placement: .topBarTrailing)
-                ToolbarItem(placement: .topBarTrailing) { PhoneHeaderActions(sheet: $sheet, part: .avatar) }
-                    .sharedBackgroundVisibility(.hidden)
-            }
+        if #available(iOS 18, *) {
+            // Fanelinjen øverst gir selv innholdet plass under seg, så raden ligger over innholdet på dens høyde
+            content
+                .toolbar(.hidden, for: .navigationBar)
+                .overlay { PadTopRowBar(sheet: $sheet) }
         } else {
-            content.toolbar {
-                if !narrow {
-                    ToolbarItem(placement: .topBarLeading) { wordmark }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    HStack(spacing: 8) {
-                        PhoneHeaderActions(sheet: $sheet, part: .icons)
-                        PhoneHeaderActions(sheet: $sheet, part: .avatar)
-                    }
-                }
-            }
+            // iPadOS 17: fanelinjen står nederst, så innholdet får plass under raden selv
+            content
+                .toolbar(.hidden, for: .navigationBar)
+                .safeAreaInset(edge: .top, spacing: 0) { Color.clear.frame(height: PadTopRowBar.height + 8) }
+                .overlay { PadTopRowBar(sheet: $sheet) }
         }
-    }
-
-    /// Logoen står på linje med overskriftene («Fortsett å se»): systemet setter elementet ~12 pt fra kanten,
-    /// sidene bruker PhoneMetrics.gutter (48 pt på iPad) – resten tas med innrykk (eierens ønske 30.11.2026).
-    private var wordmark: some View {
-        BrandWordmark(height: 20)
-            .padding(.leading, max(0, PhoneMetrics.gutter - 20))
-            .accessibilityLabel("Skjold Media")
     }
 }
 
-/// iPad tabs that are not phone screens (Filmer, Serier, Nedlastinger, Innstillinger): the charcoal canvas and the
-/// same top row as Hjem (padTopRow), with their own sheets for search and the profile.
+/// Raden ved siden av systemets fanelinje: logoen til venstre, ikonkapselen i Liquid Glass og profilbildet til høyre.
+/// Den ligger over innholdet (utenfor safe area øverst), med midten på samme høyde som fanelinjens kapsel (44 pt høy,
+/// rett under vinduets safe area øverst, målt i simulatoren 3.12.2026). En myk mørk overgang bak raden holder logoen og
+/// ikonene lesbare når innholdet rulles under dem. Stående (smal skjerm) er raden mindre og favorittene ligger i
+/// profilmenyen, ellers når den inn i fanelinjen (fanelinjen tar da 156–678 av 834 pt).
+struct PadTopRowBar: View {
+    @Environment(\.padNarrowBar) private var narrow
+    @Binding var sheet: PhoneSheet?
+
+    static let height: CGFloat = 44
+
+    var body: some View {
+        let top = PadTopRowBar.statusBarHeight
+        VStack(spacing: 0) {
+            HStack(alignment: .center, spacing: 0) {
+                logo
+                Spacer(minLength: 8)
+                PhoneHeaderActions(sheet: $sheet, part: .icons)
+                    .padding(.horizontal, 4)
+                    .frame(height: PadTopRowBar.height)
+                    .skjoldGlass(.regular, in: Capsule(), interactive: true)
+                PhoneHeaderActions(sheet: $sheet, part: .avatar)
+                    .padding(.leading, narrow ? 8 : 12)
+            }
+            .frame(height: PadTopRowBar.height)
+            .padding(.leading, PhoneMetrics.gutter - 6)
+            .padding(.trailing, narrow ? 16 : 24)
+            .padding(.top, top)
+            .background(alignment: .top) {
+                LinearGradient(colors: [.black.opacity(0.7), .black.opacity(0.35), .clear], startPoint: .top, endPoint: .bottom)
+                    .frame(height: top + PadTopRowBar.height + 18)
+                    .allowsHitTesting(false)
+            }
+            Spacer(minLength: 0)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .ignoresSafeArea(.container, edges: .top)
+    }
+
+    /// Logoen står på linje med overskriftene («Fortsett å se»). Smal skjerm: bare merket, uten ordet SKJOLD.
+    @ViewBuilder
+    private var logo: some View {
+        if narrow {
+            MediaLogo(height: 24)
+                .accessibilityLabel("Skjold Media")
+        } else {
+            BrandWordmark(height: 20)
+                .accessibilityLabel("Skjold Media")
+        }
+    }
+
+    /// Vinduets safe area øverst (statuslinjen). Fanelinjens kapsel starter der (32 pt på iPad Pro 11 tommer).
+    @MainActor
+    static var statusBarHeight: CGFloat {
+        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+        let inset = (windows.first(where: \.isKeyWindow) ?? windows.first)?.safeAreaInsets.top ?? 0
+        return inset > 0 ? inset : 24
+    }
+}
+
+/// iPad tabs that are not phone screens (Filmer, Serier, Direkte-TV, søk): the charcoal canvas and the same top row as
+/// Hjem (padTopRow), with their own sheets for search and the profile.
 struct PadTabChrome: ViewModifier {
     @State private var sheet: PhoneSheet?
 
@@ -942,11 +1075,12 @@ struct PhoneHomeView: View {
                     LoadingView().frame(height: 320)
                 }
             }
-            // iPad: 17 under navigasjonslinjen, så «Fortsett å se» står 105 ned og plakatene 143 ned (Plex, målt i simulatoren)
-            .padding(.top, PhoneMetrics.regular ? 17 : 0)
+            // iPad: rett under raden med fanelinjen (systemet gir innholdet plass ned til 94), så «Fortsett å se» står
+            // omtrent 105 ned som før (Plex, målt i simulatoren)
+            .padding(.top, 0)
             .padding(.bottom, 24)
         }
-        .phoneRoot(sheet: $sheet, showsNavigationBar: PhoneMetrics.regular)
+        .phoneRoot(sheet: $sheet)
         #if os(iOS)
         .fullScreenCover(item: $seeAll) { kind in
             PadSeeAllSheet(kind: kind).environment(model)
@@ -971,6 +1105,8 @@ struct PhoneHomeView: View {
         case .search:
             // iPad: søk er en fane i systemets fanelinje; iPhone: arket fra forstørrelsesglasset
             if PhoneMetrics.regular { model.selectedTab = .search } else { sheet = .search }
+        case .downloads: sheet = .downloads
+        case .settings: sheet = .settings
         case .seeAll(let shows):
             #if os(iOS)
             seeAll = shows ? .shows : .movies

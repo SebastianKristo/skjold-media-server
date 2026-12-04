@@ -190,7 +190,6 @@ final class AppModel {
             LaunchHook.openPostPlayIfAsked(model: self)
             LaunchHook.playIfAsked(model: self)
             LaunchHook.openLiveTVIfAsked(model: self)
-            LaunchHook.openSidebarIfAsked()
             return
         }
         guard let serverURL else {

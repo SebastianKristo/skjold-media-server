@@ -95,6 +95,85 @@ struct SectionTitle: View {
     }
 }
 
+// MARK: - Lenker i kortteksten
+
+/// Én del av teksten under et episodekort som er en egen lenke (eierens ønske 3.12.2026, samme regel som web og
+/// Android): serienavnet åpner serien, episodenavnet og episodelinjen («S2 • E3») åpner episoden. Plakaten over er
+/// kortets egen knapp som før, og teksten står utenfor den, så et trykk her når aldri kortet. Understrek når pekeren er
+/// over (iPad med styreflate), og VoiceOver leser «Åpne serien …» / «Åpne episoden …» som en lenke.
+/// Apple TV har ikke lenker i teksten (fokus går bare til kortene); der står «Gå til serien» / «Gå til episoden» i
+/// kortets meny.
+struct CardTextLink: View {
+    /// Teksten under kortet kan ha egne lenker (ikke på Apple TV).
+    static var isAvailable: Bool {
+        #if os(tvOS)
+        false
+        #else
+        true
+        #endif
+    }
+
+    let text: String
+    let route: Route
+    let accessibilityLabel: String
+    @State private var hovering = false
+
+    /// Serienavnet: åpner serien (episoden når serien mangler id).
+    init(show item: ItemSummary, text: String? = nil) {
+        let label = text ?? item.cardTitle
+        self.text = label
+        if let showId = item.showId {
+            route = .item(showId)
+            accessibilityLabel = "Åpne serien \(label)"
+        } else {
+            route = .item(item.id)
+            accessibilityLabel = "Åpne episoden \(label)"
+        }
+    }
+
+    /// Episodenavnet eller episodelinjen: åpner episoden.
+    init(episode item: ItemSummary, text: String) {
+        self.text = text
+        route = .item(item.id)
+        accessibilityLabel = "Åpne episoden \(text)"
+    }
+
+    var body: some View {
+        #if os(tvOS)
+        Text(text)
+        #else
+        NavigationLink(value: route) {
+            Text(text)
+                .underline(hovering)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(accessibilityLabel)
+        .accessibilityAddTraits(.isLink)
+        #if os(iOS)
+        .onHover { hovering = $0 }
+        .hoverEffect(.highlight)
+        #elseif os(macOS)
+        .onHover { hovering = $0 }
+        #endif
+        #endif
+    }
+}
+
+extension ItemSummary {
+    /// Episodekortene har egne lenker i teksten (`CardTextLink`): serien og episoden.
+    var hasCardTextLinks: Bool { CardTextLink.isAvailable && type == .episode }
+}
+
+extension View {
+    /// Kortets VoiceOver-etikett på hele kortet (`whole`). Kort med lenker i teksten har den bare på plakaten, så
+    /// lenkene under leses for seg.
+    @ViewBuilder
+    func cardAccessibilityLabel(_ label: String, whole: Bool) -> some View {
+        if whole { accessibilityLabel(label) } else { self }
+    }
+}
+
 // MARK: - Cards
 
 enum CardAction {
@@ -103,14 +182,21 @@ enum CardAction {
 }
 
 /// A focusable/tappable card. On tvOS only the artwork gets the `.card` platter and the caption sits
-/// below it; elsewhere the whole stack is one plain button.
+/// below it; elsewhere the whole stack is one plain button – unless the caption has its own links
+/// (`textLinks`, episodes: `CardTextLink`), then the artwork is the button and the caption sits below it.
 struct MediaCard<Artwork: View, Caption: View>: View {
     let action: CardAction
+    var textLinks = false
+    /// VoiceOver-etiketten på plakaten når teksten har egne lenker (ellers settes den på hele kortet av kallet).
+    var artworkLabel: String?
     let artwork: Artwork
     let caption: Caption
 
-    init(action: CardAction, @ViewBuilder artwork: () -> Artwork, @ViewBuilder caption: () -> Caption) {
+    init(action: CardAction, textLinks: Bool = false, artworkLabel: String? = nil,
+         @ViewBuilder artwork: () -> Artwork, @ViewBuilder caption: () -> Caption) {
         self.action = action
+        self.textLinks = textLinks
+        self.artworkLabel = artworkLabel
         self.artwork = artwork()
         self.caption = caption()
     }
@@ -123,14 +209,23 @@ struct MediaCard<Artwork: View, Caption: View>: View {
             caption
         }
         #else
-        button {
+        if textLinks {
             VStack(alignment: .leading, spacing: 6) {
-                artwork
+                button { artwork.contentShape(Rectangle()) }
+                    .skjoldCardPress()
+                    .cardAccessibilityLabel(artworkLabel ?? "", whole: artworkLabel != nil)
                 caption
             }
-            .contentShape(Rectangle())
+        } else {
+            button {
+                VStack(alignment: .leading, spacing: 6) {
+                    artwork
+                    caption
+                }
+                .contentShape(Rectangle())
+            }
+            .skjoldCardPress()
         }
-        .skjoldCardPress()
         #endif
     }
 
@@ -191,7 +286,8 @@ struct ThumbCard: View {
     var playsOnTap = true
 
     var body: some View {
-        MediaCard(action: playsOnTap ? .perform({ model.play(item.id) }) : .navigate(.item(item.id))) {
+        MediaCard(action: playsOnTap ? .perform({ model.play(item.id) }) : .navigate(.item(item.id)),
+                  textLinks: item.hasCardTextLinks, artworkLabel: accessibilityText) {
             ArtworkView(url: model.api.imageURL(item.landscapeImagePath, width: ImageWidth.thumb), aspectRatio: 16.0 / 9.0,
                         placeholderSymbol: "play.rectangle")
                 .overlay(alignment: .bottom) {
@@ -204,19 +300,20 @@ struct ThumbCard: View {
                 }
                 .skjoldZoomSource(item.id)
         } caption: {
+            // Episoder: serienavnet åpner serien, episodelinjene åpner episoden (CardTextLink).
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.cardTitle)
+                textLine(item.cardTitle, show: true)
                     .font(.subheadline.weight(.medium))
                     .lineLimit(1)
                 if let line = secondaryLine {
-                    Text(line)
+                    textLine(line)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
                 // «Neste episode» / «Fortsett å se»: «52 min · ★ 7,3»
                 if item.type == .episode, let facts = item.episodeFacts {
-                    Text(facts)
+                    textLine(facts)
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                         .lineLimit(1)
@@ -225,7 +322,20 @@ struct ThumbCard: View {
         }
         .frame(width: width)
         .itemContextMenu(item)
-        .accessibilityLabel([item.cardTitle, secondaryLine, item.type == .episode ? item.episodeFacts : nil].compactMap { $0 }.joined(separator: ", "))
+        .cardAccessibilityLabel(accessibilityText, whole: !item.hasCardTextLinks)
+    }
+
+    private var accessibilityText: String {
+        [item.cardTitle, secondaryLine, item.type == .episode ? item.episodeFacts : nil].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    @ViewBuilder
+    private func textLine(_ text: String, show: Bool = false) -> some View {
+        if item.hasCardTextLinks {
+            if show { CardTextLink(show: item, text: text) } else { CardTextLink(episode: item, text: text) }
+        } else {
+            Text(text)
+        }
     }
 
     private var secondaryLine: String? {
@@ -622,16 +732,22 @@ private struct ItemContextMenuModifier: ViewModifier {
             if item.type != .unknown {
                 PartyMenuButton(item: item)
             }
-            Button {
-                navigate(.item(item.id))
-            } label: {
-                Label("Vis detaljer", systemImage: "info.circle")
-            }
+            // Episoder: «Gå til serien» og «Gå til episoden» (samme sider som lenkene i kortteksten, CardTextLink;
+            // på Apple TV er menyen eneste vei dit)
             if item.type == .episode, let showId = item.showId {
                 Button {
                     navigate(.item(showId))
                 } label: {
                     Label("Gå til serien", systemImage: "tv")
+                }
+            }
+            Button {
+                navigate(.item(item.id))
+            } label: {
+                if item.type == .episode {
+                    Label("Gå til episoden", systemImage: "play.rectangle")
+                } else {
+                    Label("Vis detaljer", systemImage: "info.circle")
                 }
             }
             Button {

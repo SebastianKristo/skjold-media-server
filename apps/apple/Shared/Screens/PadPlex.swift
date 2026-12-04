@@ -313,14 +313,14 @@ struct PadSearchSheet: View {
 }
 
 /// Søk som fane på iPad (forstørrelsesglasset i systemets fanelinje, `Tab(role: .search)` i PadTabs.swift): det samme
-/// innholdet som arket, i fanens egen stakk, så treffene åpnes i søkefanen og ‹ / sveip går tilbake til søket.
+/// innholdet som arket, i fanens egen stakk, så treffene åpnes i søkefanen og ‹ / sveip går tilbake til søket. Den
+/// samme raden med logoen og ikonene som de andre fanene (PadTabChrome), uten navigasjonslinje under fanelinjen.
 struct PadSearchTab: View {
     var body: some View {
         TabRoot(routeTab: .search) {
             PadSearchContent()
                 .navigationTitle("Søk")
-                .navigationBarTitleDisplayMode(.inline)
-                .padScrolledTitle("Søk", visible: true)
+                .modifier(PadTabChrome())
         }
         .environment(\.colorScheme, .dark)
     }
