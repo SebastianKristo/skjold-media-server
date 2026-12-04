@@ -46,7 +46,11 @@ Mac-appen er bygget som en kopi av webklienten (`web/`) i SwiftUI, ikke som en n
 | `MacSettings.swift` | Innstillingene i hovedvinduet med eget sidepanel; serveradministrasjonen åpnes på web | `pages/settings/*` |
 | `MacAPI.swift` | Endepunktene bare Mac og web bruker (anbefalt, bokstaver, ekstra, tema, samlinger, oppgaver …) | `api/*.ts` |
 
-Spilleren er fortsatt den native `MacPlayerView.swift` (eget vindu), med samme oppsett som spilleren på web.
+Spilleren er den native `MacPlayerView.swift`, med samme oppsett som spilleren på web, og den ligger inne i hovedvinduet
+som på web (eierens ønske 4.12.2026, `PlayerHost.tsx`): stor over toppfeltet, sidepanelet og innholdet, med trafikklysene
+i spillerens toppfelt. ⌄, Esc og lenkene i tittelen krymper den til en minispiller nede i hjørnet (samme avspilling,
+klikk åpner den igjen, ✕ stopper og lagrer posisjonen). Fullskjerm setter hovedvinduet i fullskjerm, og vinduet går ut
+igjen når spilleren krymper eller lukkes.
 
 ## Kom i gang
 
@@ -102,7 +106,8 @@ Appen åpnes med en testkrok (`Shared/Demo/LaunchHook.swift`) som ikke gjør noe
 | `-SkjoldPersonTab <navn>` | Personsiden: velger en fane i «Filmografi», f.eks. `Opptredener` |
 | `-SkjoldScroll <merke>` | iPhone-detaljsiden ruller etter oppstart: `play` (avspillingsknappen festet øverst), `seasons`, `cast` eller `related`; `episodes` åpner episodelisten |
 | `-SkjoldLandscape YES` | Ber om liggende format (iPadOS med vinduer lar ikke appen bestemme, så arbeidsflyten dreier simulatoren med ⌘← i Simulator-appen) |
-| `-SkjoldPlay <id>` | Spiller av en tittel 2 sekunder etter at demoen har startet (Mac: åpner spillervinduet) |
+| `-SkjoldPlay <id>` | Spiller av en tittel 2 sekunder etter at demoen har startet (Mac: spilleren inne i hovedvinduet) |
+| `-SkjoldMinimize YES` | Sammen med `-SkjoldPlay`: krymper spilleren til minispilleren etter 9 sekunder (iPhone, iPad og Mac) |
 | `-SkjoldTestToken <token>` | Bare Debug: logger inn uten nøkkelringen (oppstartstesten av Mac-appen) |
 
 Lokalt: `xcrun simctl launch <udid> no.kristo.skjold.media.app -SkjoldDemo YES -SkjoldOpen item:demo-sintel`.
@@ -123,7 +128,8 @@ Appen logger hvert trinn i oppstarten (`Shared/App/StartupLog.swift`):
   Konsoll-appen med filteret `subsystem:no.kristo.skjold.media`.
 * **Vakt mot krasjløkker:** krasjet forrige oppstart før første skjerm hadde stått i 5 sekunder, nullstilles lagret
   vindustilstand og visningsvalg ved neste start (andre gang også bufret bruker). Serveradressen og innloggingen beholdes.
-* **Spillervinduer** som macOS prøver å gjenopprette fra forrige gang, lukkes i stedet for å starte avspilling.
+* **Spilleren** ligger inne i hovedvinduet (som på web). Gamle spillervinduer som macOS prøver å gjenopprette fra en
+  tidligere versjon, lukkes i stedet for å starte avspilling.
 
 ## Struktur
 
@@ -220,8 +226,8 @@ Shared/
     (metadata på `AVPlayerItem`) og et «Neste episode»-kort øverst til høyre under rulleteksten. På iOS brukes samme egenskap hvis
     systemet eksponerer den (sjekkes med `responds(to:)`), ellers vises en kontekstknapp
     «Lyd og undertekster» når avspillingen er pauset som åpner et SwiftUI-ark (med «Søk etter undertekster»).
-  * macOS: eget vindu (`WindowGroup(for: PlayRequest.self)`) med `AVPlayerView` og SwiftUI-overlegg:
-    hopp-over-pille, neste-episode-kort med nedtelling, popover for lyd/undertekster/kvalitet.
+  * macOS: inne i hovedvinduet (`MacPlayerOverlay` over skallet) med et eget `AVPlayerLayer` og SwiftUI-overlegg:
+    hopp-over-pille, neste-episode-kort med nedtelling, avspillingsinnstillinger og minispiller nede i hjørnet.
   * **Undertekster:** side-lastet WebVTT lastes ned, parses (`WebVTTParser`) og tegnes i et eget overlegg
     (`contentOverlayView` på iOS/tvOS) i systemteksting-stil. Bildebaserte undertekster ber serveren
     brenne inn (`burnSubtitles`), og `subtitleBurnedIn` respekteres. Automatisk valg følger
@@ -262,4 +268,6 @@ står igjen (Top Shelf, tapsfri lyd ved omkoding, fokus per rad).
 * Undertekstsøk på nett finnes ikke på tvOS (krever tastatur), kun på iOS/macOS.
 * På iOS og tvOS brukes `AVPlayerViewController` som underklasse kun for `viewDidLoad`/`viewDidDisappear`
   (Apple fraråder underklassing, men det er utbredt praksis); bytt til en container om det skaper problemer.
-* macOS gjenoppretter åpne spillervinduer ved relansering (state restoration for `WindowGroup(for:)`).
+* Mac: spilleren ligger inne i hovedvinduet (`MacPlayerHost`/`MacPlayerOverlay` i `Shared/Player/MacPlayerView.swift`):
+  stor over hele skallet, eller som minispiller nede i hjørnet. Den tomme scenen `WindowGroup("Avspiller", id: "player")`
+  står igjen bare for å lukke spillervinduer macOS gjenoppretter fra eldre versjoner.

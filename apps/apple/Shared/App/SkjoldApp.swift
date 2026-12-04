@@ -49,14 +49,15 @@ struct SkjoldApp: App {
             SidebarCommands()
         }
 
+        // Spilleren ligger nå inne i hovedvinduet (MacPlayerHost i Player/MacPlayerView.swift), og ingenting åpner dette
+        // vinduet lenger. Scenen står igjen bare så spillervinduer macOS gjenoppretter fra eldre versjoner har et sted
+        // å lande: MacPlayerWindowGate lukker dem med en gang, uten å spille noe.
         WindowGroup("Avspiller", id: "player", for: PlayRequest.self) { $request in
-            // macOS gjenoppretter spillervinduer fra forrige gang med den lagrede forespørselen. Spilleren skal bare
-            // åpnes når brukeren ber om det i denne økten (MacPlayerWindowGate lukker gjenopprettede vinduer).
             MacPlayerWindowGate(request: request)
-                .environment(model)
         }
         .defaultSize(width: 1280, height: 720)
         .windowStyle(.hiddenTitleBar)
+        .commandsRemoved()
 
         Settings {
             NavigationStack {
@@ -102,27 +103,21 @@ final class SkjoldMacAppDelegate: NSObject, NSApplicationDelegate {
     }
 }
 
-/// Spillervinduet. Viser spilleren bare for forespørsler fra denne økten; et vindu macOS har gjenopprettet fra forrige
-/// gang (eller med en forespørsel som ikke kunne leses) lukkes med en gang i stedet for å starte avspilling.
+/// Det gamle spillervinduet. Spilleren ligger nå inne i hovedvinduet, så et spillervindu macOS gjenoppretter fra en
+/// eldre versjon (med eller uten en lesbar forespørsel) lukkes med en gang i stedet for å starte avspilling.
 struct MacPlayerWindowGate: View {
-    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let request: PlayRequest?
 
     var body: some View {
-        if let request, model.isCurrentSession(request) {
-            MacPlayerScreen(request: request)
-                .onAppear { StartupLog.step("Spillervinduet åpnet for \(request.itemId)") }
-        } else {
-            Color.black
-                .frame(width: 1, height: 1)
-                .onAppear {
-                    StartupLog.warning(request == nil
-                        ? "Spillervindu uten (lesbar) forespørsel lukkes"
-                        : "Gjenopprettet spillervindu fra forrige økt lukkes")
-                    dismiss()
-                }
-        }
+        Color.black
+            .frame(width: 1, height: 1)
+            .onAppear {
+                StartupLog.warning(request == nil
+                    ? "Gammelt spillervindu uten (lesbar) forespørsel lukkes"
+                    : "Gammelt spillervindu fra en tidligere versjon lukkes (spilleren ligger nå i hovedvinduet)")
+                dismiss()
+            }
     }
 }
 #endif

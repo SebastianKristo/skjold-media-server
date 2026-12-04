@@ -3,18 +3,159 @@ import AppKit
 import AVKit
 import SwiftUI
 
-// Player window on macOS. Our own controls over a plain AVPlayerLayer (no AVPlayerView chrome):
-// Top: a thin dark bar with a chevron (close, back to the detail page) and full screen.
-// Bottom: a full-width timeline line (gold played, buffered, intro / recap in blue-violet, credits in rose) on top of a
-// dark glass bar: titles + time left, transport in the middle (forrige, −10 s, spill / pause, +30 s, neste, stopp), and
-// Mer / Avspillingsinnstillinger / volum on the right. The settings panel slides up above the bar.
+// Spilleren på Mac ligger inne i hovedvinduet, som på web (web/src/player/PlayerHost.tsx og PlayerPage.tsx). Eierens
+// ønske 4.12.2026: episoder og filmer skal ikke spilles i et eget, nytt vindu.
+//
+// `MacPlayerHost` eier avspillingen: én PlayerController med én AVPlayer, som lever til den stoppes. `MacPlayerOverlay`
+// ligger over hele skallet (MacShell.swift) og viser den i én av to former:
+// • Stor: dekker toppfeltet, sidepanelet og innholdet. Trafikklysene står igjen oppe til venstre; MacWindowChrome
+//   flytter dem ned midt i spillerens toppfelt, og toppfeltet gir plass til dem.
+// • Mini: ⌄, Esc og lenkene i tittelen krymper spilleren til et kort nede i hjørnet, og avspillingen fortsetter.
+//   Det er det samme bildet (det samme AVPlayerLayer-et får bare en ny størrelse; det blir aldri to lag på samme
+//   spiller). Klikk på kortet åpner den store spilleren igjen. ✕ stopper og lagrer posisjonen.
+// • Fullskjerm (knappen, F eller dobbeltklikk): hovedvinduet går til fullskjerm. Har spilleren tatt vinduet til
+//   fullskjerm, går det ut igjen når spilleren krymper eller lukkes. Var vinduet i fullskjerm fra før, blir det der.
+//
+// Den store spilleren har egne kontroller over et vanlig AVPlayerLayer (ingen AVPlayerView-kontroller):
+// Topp: et tynt mørkt felt med ⌄ (minimer) og fullskjerm.
+// Bunn: en tidslinje i hele bredden (gull for avspilt, bufret, intro / sammendrag i blåfiolett, rulletekst i rosa)
+// over et mørkt glassfelt: titler + tid, transport i midten (forrige, −10 s, spill / pause, +30 s, neste, stopp), og
+// Mer / Avspillingsinnstillinger / volum til høyre. Innstillingene glir opp over feltet.
+
+/// Avspillingen i Mac-appen: hva som spilles, og om spilleren er stor eller mini.
+@MainActor
+@Observable
+final class MacPlayerHost {
+    static let shared = MacPlayerHost()
+
+    enum Mode { case full, mini }
+
+    /// Én avspilling: forespørselen den startet med og kontrolleren som spiller.
+    struct Session: Identifiable {
+        let id: UUID
+        let request: PlayRequest
+        let controller: PlayerController
+    }
+
+    private(set) var session: Session?
+    private(set) var mode: Mode = .full
+    /// Hovedvinduet (settes av MacWebShell): fullskjerm, tastaturfokus og bilde-i-bilde.
+    @ObservationIgnored weak var window: NSWindow?
+    /// Spilleren satte vinduet i fullskjerm, og tar det ut igjen når den krymper eller lukkes.
+    @ObservationIgnored private(set) var fullScreenByPlayer = false
+
+    /// Den store spilleren vises over skallet.
+    var isFull: Bool { session != nil && mode == .full }
+
+    /// Starter en avspilling i den store spilleren. Spilles den samme tittelen allerede (og det ikke er bedt om en ny
+    /// startposisjon), åpnes den bare stor igjen – som på web.
+    func open(_ request: PlayRequest, model: AppModel) {
+        MacThemeMusic.shared.release(fade: false)
+        if let session, session.controller.itemId == request.itemId,
+           request.startPosition == nil || (request.partyCode != nil && request.partyCode == session.request.partyCode) {
+            StartupLog.step("Spilleren viser \(request.itemId) igjen")
+            expand()
+            return
+        }
+        if let old = session {
+            // Bare én avspilling: den forrige stoppes og lagrer posisjonen.
+            session = nil
+            old.controller.stop()
+        }
+        StartupLog.step("Spilleren åpnes i hovedvinduet for \(request.itemId)")
+        let controller = PlayerController(model: model, request: request)
+        controller.onRequestDismiss = { [weak self, weak controller] in
+            guard let self, let controller, self.session?.controller === controller else { return }
+            self.close()
+        }
+        session = Session(id: request.nonce, request: request, controller: controller)
+        mode = .full
+        controller.start()
+        releaseKeyboardFocus()
+    }
+
+    /// ⌄, Esc eller en lenke i tittelen: minispilleren nede i hjørnet. Avspillingen fortsetter, og posisjonen lagres
+    /// med en gang (som web).
+    func minimize() {
+        guard let session, mode == .full else { return }
+        leaveFullScreen()
+        mode = .mini
+        session.controller.reportProgressNow()
+    }
+
+    /// Minispilleren → den store spilleren igjen (samme avspilling, ingenting starter på nytt).
+    func expand() {
+        guard session != nil else { return }
+        mode = .full
+        releaseKeyboardFocus()
+        if let window {
+            if window.isMiniaturized { window.deminiaturize(nil) }
+            window.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    /// ■ / ✕, slutten av avspillingen eller utlogging: stopper, lagrer posisjonen og fjerner spilleren.
+    func close() {
+        guard let session else { return }
+        leaveFullScreen()
+        self.session = nil
+        mode = .full
+        session.controller.stop()
+    }
+
+    func toggleFullScreen() {
+        guard let window = window ?? NSApp.keyWindow else { return }
+        let entering = !window.styleMask.contains(.fullScreen)
+        fullScreenByPlayer = entering
+        window.toggleFullScreen(nil)
+    }
+
+    /// Vinduet gikk ut av fullskjerm (knappen, menyen eller den grønne knappen).
+    func windowLeftFullScreen() {
+        fullScreenByPlayer = false
+    }
+
+    private func leaveFullScreen() {
+        defer { fullScreenByPlayer = false }
+        guard fullScreenByPlayer, let window, window.styleMask.contains(.fullScreen) else { return }
+        window.toggleFullScreen(nil)
+    }
+
+    /// Ingen tekstfelt i skallet (søket) skal ta mellomrom og piltaster fra spilleren.
+    private func releaseKeyboardFocus() {
+        window?.makeFirstResponder(nil)
+    }
+}
+
+/// Ligger over hele skallet (MacWebShell): den store spilleren, eller minispilleren nede i hjørnet. Tomme flater
+/// tar ikke imot klikk, så siden bak virker som vanlig mens minispilleren vises.
+struct MacPlayerOverlay: View {
+    var isFullScreen: Bool
+    private var host: MacPlayerHost { MacPlayerHost.shared }
+
+    var body: some View {
+        ZStack {
+            // Står alltid her, så `onDisappear` under kommer også når det ikke spilles noe.
+            Color.clear.frame(width: 0, height: 0)
+            if let session = host.session {
+                MacPlayerScreen(host: host, controller: session.controller, isFullScreen: isFullScreen)
+                    .id(session.id)
+                    .transition(.opacity)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
+        // Skallet forsvinner (utlogget, byttet server): avspillingen stoppes og posisjonen lagres.
+        .onDisappear { host.close() }
+    }
+}
 
 struct MacPlayerScreen: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.dismiss) private var dismiss
-    let request: PlayRequest
+    let host: MacPlayerHost
+    let controller: PlayerController
+    var isFullScreen: Bool
 
-    @State private var controller: PlayerController?
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
     @State private var settingsOpen = false
@@ -23,81 +164,63 @@ struct MacPlayerScreen: View {
     @State private var moreOpen = false
     @State private var showSearch = false
     @State private var scrubbing = false
-    @State private var window: NSWindow?
-    @State private var isFullScreen = false
     @State private var volume: Double = 1
     @State private var muted = false
     @State private var pip = MacPictureInPicture()
+    @State private var miniHover = false
     @Namespace private var glassSpace
 
     static let barHeight: CGFloat = 90
     static let timelineHeight: CGFloat = 14
+    /// Toppfeltet i den store spilleren. Trafikklysene står midt i det (MacWindowChrome i MacShell.swift).
+    static let topBarHeight: CGFloat = 44
+    /// Minispilleren: bredden på kortet (bildet er 16:9 over tittelfeltet).
+    static let miniWidth: CGFloat = 340
+    static let miniRadius: CGFloat = 16
+
+    private var mini: Bool { host.mode == .mini }
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            if let controller {
-                MacPlayerSurface(player: controller.player) { layer in pip.attach(layer) }
-                    .ignoresSafeArea()
-                if controller.isExternalPlaybackActive {
-                    externalPlayback(controller)
-                }
-                SubtitleOverlayView(controller: controller)
-                    .padding(.bottom, controlsVisible ? Self.barHeight : 0)
-                    .animation(.easeInOut(duration: 0.25), value: controlsVisible)
-                if controller.isLoading && controller.errorMessage == nil {
-                    ProgressView()
-                        .controlSize(.large)
-                        .tint(.white)
-                }
-                clickCatcher(controller)
-                skipAndNext(controller)
-                if controlsVisible || settingsOpen || queueOpen {
-                    controls(controller)
-                        .transition(.opacity)
-                }
-                keyboardShortcuts(controller)
+        VStack(spacing: 0) {
+            stage
+            if mini {
+                miniBar
+                    .transition(.opacity)
             }
         }
-        .background(MacWindowReader { window = $0; pip.window = $0; isFullScreen = $0?.styleMask.contains(.fullScreen) ?? false })
-        .onContinuousHover { phase in
-            switch phase {
-            case .active: poke()
-            case .ended: if controller?.isPaused == false && !settingsOpen { withAnimation { controlsVisible = false } }
-            }
+        .frame(width: mini ? Self.miniWidth : nil)
+        .clipShape(RoundedRectangle(cornerRadius: mini ? Self.miniRadius : 0, style: .continuous))
+        .overlay {
+            RoundedRectangle(cornerRadius: mini ? Self.miniRadius : 0, style: .continuous)
+                .strokeBorder(Color.white.opacity(mini ? 0.12 : 0), lineWidth: 0.5)
+                .allowsHitTesting(false)
         }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEnterFullScreenNotification)) { note in
-            if (note.object as? NSWindow) === window { isFullScreen = true }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didExitFullScreenNotification)) { note in
-            if (note.object as? NSWindow) === window { isFullScreen = false }
-        }
+        .shadow(color: .black.opacity(mini ? 0.45 : 0), radius: mini ? 18 : 0, y: mini ? 6 : 0)
+        .padding(mini ? 20 : 0)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+        .ignoresSafeArea()
+        .animation(.spring(response: 0.36, dampingFraction: 0.9), value: mini)
         .animation(.easeInOut(duration: 0.22), value: controlsVisible)
         .animation(.spring(duration: 0.3), value: settingsOpen)
         .animation(.spring(duration: 0.3), value: queueOpen)
-        .navigationTitle(controller?.title ?? "Skjold")
-        .preferredColorScheme(.dark)
+        .environment(\.colorScheme, .dark)
         .tint(Theme.accent)
         .sheet(isPresented: $showSearch) {
-            if let controller {
-                NavigationStack { SubtitleSearchView(controller: controller) }
-                    .frame(minWidth: 480, minHeight: 540)
-                    .environment(model)
-                    .tint(Theme.accent)
-            }
+            NavigationStack { SubtitleSearchView(controller: controller) }
+                .frame(minWidth: 480, minHeight: 540)
+                .environment(model)
+                .tint(Theme.accent)
         }
-        .task {
-            guard controller == nil else { return }
-            let player = PlayerController(model: model, request: request)
-            player.onRequestDismiss = { dismiss() }
-            controller = player
-            volume = Double(player.player.volume)
-            muted = player.player.isMuted
-            player.start()
+        .onAppear {
+            volume = Double(controller.player.volume)
+            muted = controller.player.isMuted
+            pip.window = host.window
+            // Tilbake fra bilde-i-bilde: den store spilleren igjen.
+            pip.onRestore = { [host] in host.expand() }
             scheduleHide()
         }
-        .onChange(of: controller?.isPaused) { _, paused in
-            if paused == true { showControls() } else { scheduleHide() }
+        .onChange(of: controller.isPaused) { _, paused in
+            if paused { showControls() } else { scheduleHide() }
         }
         .onChange(of: settingsOpen) { _, open in
             if open { queueOpen = false; hideTask?.cancel() } else { scheduleHide() }
@@ -105,16 +228,74 @@ struct MacPlayerScreen: View {
         .onChange(of: queueOpen) { _, open in
             if open { settingsOpen = false; hideTask?.cancel() } else { scheduleHide() }
         }
-        .onChange(of: controller?.queue.isEmpty) { _, empty in
-            if empty != false { queueOpen = false }
+        .onChange(of: controller.queue.isEmpty) { _, empty in
+            if empty { queueOpen = false }
+        }
+        .onChange(of: mini) { _, isMini in
+            if isMini {
+                // Krymper: panelene lukkes, og kontrollene er klare når spilleren åpnes igjen.
+                settingsOpen = false
+                queueOpen = false
+                moreOpen = false
+                hideTask?.cancel()
+                controlsVisible = true
+                miniHover = false
+            } else {
+                poke()
+            }
         }
         .onDisappear {
             hideTask?.cancel()
-            controller?.stop()
+            pip.stop()
         }
     }
 
     // MARK: Layers
+
+    /// Bildet og det som ligger over det. `MacPlayerSurface` står på samme plass i begge formene, så det er det samme
+    /// laget (og den samme bilde-i-bilde-kontrolleren) som bare får ny størrelse.
+    private var stage: some View {
+        ZStack {
+            Color.black.ignoresSafeArea()
+            MacPlayerSurface(player: controller.player) { layer in pip.attach(layer) }
+                .allowsHitTesting(false)
+                .ignoresSafeArea()
+            if controller.isExternalPlaybackActive {
+                externalPlayback(controller)
+            }
+            if !mini {
+                SubtitleOverlayView(controller: controller)
+                    .padding(.bottom, controlsVisible ? Self.barHeight : 0)
+                    .animation(.easeInOut(duration: 0.25), value: controlsVisible)
+            }
+            if controller.isLoading && controller.errorMessage == nil {
+                ProgressView()
+                    .controlSize(mini ? .small : .large)
+                    .tint(.white)
+            }
+            if mini {
+                miniStageOverlay
+            } else {
+                clickCatcher(controller)
+                skipAndNext(controller)
+                if controlsVisible || settingsOpen || queueOpen {
+                    controls(controller)
+                        .transition(.opacity)
+                }
+                // Tastatursnarveiene gjelder bare mens spilleren er stor.
+                keyboardShortcuts(controller)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: mini ? nil : CGFloat.infinity)
+        .frame(height: mini ? Self.miniWidth * 9 / 16 : nil)
+        .onContinuousHover { phase in
+            guard !mini else { return }
+            switch phase {
+            case .active: poke()
+            case .ended: if !controller.isPaused && !settingsOpen { withAnimation { controlsVisible = false } }
+            }
+        }
+    }
 
     /// Click = spill / pause (or close the open panel), double-click = full screen.
     private func clickCatcher(_ controller: PlayerController) -> some View {
@@ -158,25 +339,31 @@ struct MacPlayerScreen: View {
         .ignoresSafeArea()
     }
 
-    /// Chevron (back to the detail page) on the left, full screen on the right. Leaves room for the window buttons.
+    /// ⌄ (minimer, avspillingen fortsetter) til venstre, fullskjerm til høyre. Gir plass til trafikklysene, som
+    /// MacWindowChrome flytter ned midt i feltet mens den store spilleren vises.
     private var topBar: some View {
         HStack {
-            barButton("chevron.down", label: "Lukk spilleren", size: 15) { dismiss() }
+            barButton("chevron.down", label: "Minimer spilleren", help: "Minimer – avspillingen fortsetter (Esc)", size: 15) {
+                host.minimize()
+            }
             Spacer()
             // «Se sammen»: the room, who is watching and how in sync we are.
-            if let controller, let sync = controller.partySync {
+            if let sync = controller.partySync {
                 PartyPlayerChip(sync: sync, controller: controller) {
-                    dismiss()
+                    host.minimize()
                     PartySession.shared.show()
                 }
             }
             barButton(isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
-                      label: isFullScreen ? "Avslutt fullskjerm" : "Fullskjerm", size: 13) { toggleFullScreen() }
+                      label: isFullScreen ? "Avslutt fullskjerm" : "Fullskjerm",
+                      help: isFullScreen ? "Avslutt fullskjerm (F)" : "Fullskjerm (F)", size: 13) { toggleFullScreen() }
         }
-        .padding(.leading, isFullScreen ? 12 : 78)
+        .padding(.leading, isFullScreen ? 12 : 80)
         .padding(.trailing, 12)
-        .frame(height: 44)
+        .frame(height: Self.topBarHeight)
         .frame(maxWidth: .infinity)
+        // Dra i feltet for å flytte vinduet (som toppfeltet i skallet).
+        .background { if !isFullScreen { MacWindowDragArea() } }
         .skjoldGlass(.regular, in: Rectangle(), tint: Color.black.opacity(0.55))
     }
 
@@ -215,7 +402,7 @@ struct MacPlayerScreen: View {
     }
 
     /// Show title / «S1 · E5 — Episodetittel» / «36:23 / 42:36». Serie/film, «S1», «E5» og episodenavnet er lenker
-    /// (PlayerTitleLinks.swift): understrek og pekerhånd når pekeren er over, og et klikk åpner siden i hovedvinduet.
+    /// (PlayerTitleLinks.swift): understrek og pekerhånd når pekeren er over, og et klikk åpner siden bak spilleren.
     private func info(_ controller: PlayerController) -> some View {
         let links = controller.currentItemSummary.map(PlayerTitleLinks.init(item:))
         return VStack(alignment: .leading, spacing: 3) {
@@ -281,7 +468,7 @@ struct MacPlayerScreen: View {
             barButton("forward.end.fill", label: "Neste episode", size: 13) { controller.playNextEpisode() }
                 .disabled(!controller.hasNextEpisode)
                 .opacity(controller.hasNextEpisode ? 1 : 0.3)
-            barButton("stop.fill", label: "Stopp", size: 13) { dismiss() }
+            barButton("stop.fill", label: "Stopp", size: 13) { host.close() }
         }
     }
 
@@ -355,19 +542,21 @@ struct MacPlayerScreen: View {
         .opacity(settingsOpen ? 0 : 1)
     }
 
-    /// «Spilles på …» while AirPlay plays the video on a TV.
+    /// «Spilles på …» while AirPlay plays the video on a TV (in the mini player: just the icon).
     private func externalPlayback(_ controller: PlayerController) -> some View {
-        VStack(spacing: 16) {
+        VStack(spacing: mini ? 8 : 16) {
             Image(systemName: "airplayvideo")
-                .font(.system(size: 56))
+                .font(.system(size: mini ? 26 : 56))
                 .foregroundStyle(Theme.accent)
-                .frame(width: 112, height: 112)
+                .frame(width: mini ? 54 : 112, height: mini ? 54 : 112)
                 .skjoldGlass(.clear, in: Circle())
-            Text("Spilles på \(controller.externalDeviceName ?? "AirPlay-enhet")")
-                .font(.title3.weight(.semibold))
-            Text("Undertekster vises på TV-en.")
-                .font(.callout)
-                .foregroundStyle(.secondary)
+            if !mini {
+                Text("Spilles på \(controller.externalDeviceName ?? "AirPlay-enhet")")
+                    .font(.title3.weight(.semibold))
+                Text("Undertekster vises på TV-en.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
         }
         .allowsHitTesting(false)
     }
@@ -378,10 +567,106 @@ struct MacPlayerScreen: View {
             .transition(.opacity.combined(with: .move(edge: .trailing)))
     }
 
+    // MARK: Minispilleren
+
+    /// Over det lille bildet: et klikk åpner den store spilleren igjen. Pekeren over viser et utvid-merke.
+    private var miniStageOverlay: some View {
+        ZStack(alignment: .topTrailing) {
+            Color.black.opacity(miniHover ? 0.25 : 0)
+            if miniHover {
+                Image(systemName: "arrow.up.left.and.arrow.down.right")
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 28, height: 28)
+                    .skjoldGlass(.clear, in: Circle(), tint: Color.black.opacity(0.45))
+                    .padding(8)
+                    .transition(.opacity)
+            }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { host.expand() }
+        .onHover { miniHover = $0 }
+        .animation(Motion.quick, value: miniHover)
+        .help("Åpne spilleren")
+        .accessibilityElement()
+        .accessibilityLabel("Åpne spilleren")
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { host.expand() }
+    }
+
+    /// Tittelfeltet under det lille bildet: fremdrift, tittel og linjen under (klikk åpner spilleren), spill / pause
+    /// og ✕ (stopp og lukk, posisjonen lagres).
+    private var miniBar: some View {
+        VStack(spacing: 0) {
+            TimelineView(.periodic(from: .now, by: 0.5)) { _ in
+                MacMiniProgress(fraction: controller.totalDuration > 0
+                                ? min(max(controller.currentTime / controller.totalDuration, 0), 1) : 0)
+            }
+            HStack(spacing: 10) {
+                Button { host.expand() } label: {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        miniTitles
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Åpne spilleren")
+                .accessibilityLabel("Åpne spilleren")
+                GlassGroup(spacing: 8) {
+                    HStack(spacing: 6) {
+                        miniButton(controller.isPaused ? "play.fill" : "pause.fill",
+                                   label: controller.isPaused ? "Spill av" : "Pause", size: 14) {
+                            controller.togglePlayPause()
+                        }
+                        miniButton("xmark", label: "Stopp og lukk", size: 12) { host.close() }
+                    }
+                }
+            }
+            .padding(.leading, 14)
+            .padding(.trailing, 10)
+            .padding(.vertical, 10)
+        }
+        .foregroundStyle(.white)
+        .skjoldGlass(.regular, in: Rectangle(), tint: Color.black.opacity(0.55))
+    }
+
+    /// «Serie» / «S1 · E2 — Episode» for episoder, filmnavnet og tiden ellers.
+    private var miniTitles: some View {
+        let item = controller.currentItemSummary
+        let title = item?.showTitle ?? (controller.title.isEmpty ? (item?.title ?? "Laster …") : controller.title)
+        let line = controller.errorMessage
+            ?? episodeLine(controller)
+            ?? "\(Format.clock(controller.currentTime)) / \(Format.clock(controller.totalDuration))"
+        return VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+            Text(line)
+                .font(.system(size: 11).monospacedDigit())
+                .foregroundStyle(.white.opacity(0.65))
+        }
+        .lineLimit(1)
+    }
+
+    private func miniButton(_ symbol: String, label: String, size: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: size, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .contentShape(Circle())
+                .skjoldGlass(.clear, in: Circle(), tint: Color.black.opacity(0.35), interactive: true)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .help(label)
+    }
+
     // MARK: Keyboard
 
     /// Mellomrom = spill / pause, ← / → = 10 s, ⇧← / ⇧→ = 60 s, F = fullskjerm, M = demp, ⇧N / ⇧P = neste / forrige, Q = spillekø,
-    /// Esc = lukk panelet, avslutt fullskjerm eller lukk spilleren.
+    /// Esc = lukk panelet, avslutt fullskjerm spilleren satte på, eller krymp til minispilleren.
     private func keyboardShortcuts(_ controller: PlayerController) -> some View {
         ZStack {
             Button("Spill av / pause") { controller.togglePlayPause(); poke() }.keyboardShortcut(.space, modifiers: [])
@@ -397,8 +682,16 @@ struct MacPlayerScreen: View {
                 if !controller.queue.isEmpty { queueOpen.toggle() }
             }
             .keyboardShortcut("q", modifiers: [])
-            Button("Lukk") {
-                if queueOpen { queueOpen = false } else if settingsOpen { settingsOpen = false } else if isFullScreen { toggleFullScreen() } else { dismiss() }
+            Button("Minimer") {
+                if queueOpen {
+                    queueOpen = false
+                } else if settingsOpen {
+                    settingsOpen = false
+                } else if isFullScreen && host.fullScreenByPlayer {
+                    toggleFullScreen()
+                } else {
+                    host.minimize()
+                }
             }
             .keyboardShortcut(.escape, modifiers: [])
         }
@@ -409,8 +702,8 @@ struct MacPlayerScreen: View {
 
     // MARK: Pieces
 
-    private func barButton(_ symbol: String, label: String, size: CGFloat, active: Bool = false, rotated: Bool = false,
-                           action: @escaping () -> Void) -> some View {
+    private func barButton(_ symbol: String, label: String, help: String? = nil, size: CGFloat, active: Bool = false,
+                           rotated: Bool = false, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: symbol)
                 .font(.system(size: size, weight: .semibold))
@@ -421,7 +714,7 @@ struct MacPlayerScreen: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
-        .help(label)
+        .help(help ?? label)
     }
 
     private var volumeSymbol: String {
@@ -435,17 +728,11 @@ struct MacPlayerScreen: View {
         return [code.isEmpty ? nil : code, item.episodeName].compactMap { $0 }.joined(separator: " — ")
     }
 
-    /// Klikk på serie, sesong, episode eller film i tittelen: siden åpnes i hovedvinduet, som kommer fram
-    /// (MacWebShell). Avspillingen fortsetter i bilde-i-bilde når det går; ellers lukkes spilleren, og posisjonen
-    /// lagres som vanlig.
+    /// Klikk på serie, sesong, episode eller film i tittelen: siden åpnes i hovedvinduet bak spilleren, og spilleren
+    /// krymper til minispilleren nede i hjørnet (avspillingen fortsetter, som på web).
     private func openFromTitle(_ id: String) {
         model.openItem(id)
-        if pip.isActive { return }
-        if pip.isPossible {
-            pip.start()
-        } else {
-            dismiss()
-        }
+        host.minimize()
     }
 
     private func bufferedEnd(_ controller: PlayerController) -> Double {
@@ -461,7 +748,7 @@ struct MacPlayerScreen: View {
     }
 
     private func toggleFullScreen() {
-        (window ?? NSApp.keyWindow)?.toggleFullScreen(nil)
+        host.toggleFullScreen()
     }
 
     // MARK: Auto-hide
@@ -480,11 +767,29 @@ struct MacPlayerScreen: View {
         hideTask?.cancel()
         hideTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled, let controller, !controller.isPaused, !settingsOpen, !queueOpen, !moreOpen, !scrubbing,
+            guard !Task.isCancelled, !mini, !controller.isPaused, !settingsOpen, !queueOpen, !moreOpen, !scrubbing,
                   !controller.isExternalPlaybackActive else { return }
             controlsVisible = false
             NSCursor.setHiddenUntilMouseMoves(true)
         }
+    }
+}
+
+/// Den tynne fremdriftsstreken øverst i minispilleren (gull på mørkt).
+private struct MacMiniProgress: View {
+    let fraction: Double
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Color.white.opacity(0.16))
+                Rectangle().fill(Theme.accent).frame(width: geo.size.width * fraction)
+            }
+        }
+        .frame(height: 3)
+        .accessibilityElement()
+        .accessibilityLabel("Fremdrift")
+        .accessibilityValue("\(Int(fraction * 100)) prosent")
     }
 }
 
@@ -953,6 +1258,10 @@ final class MacPlayerLayerView: NSView {
         playerLayer.videoGravity = .resizeAspect
         return playerLayer
     }
+
+    /// Bildet tar aldri imot klikk: klikk og dobbeltklikk går til SwiftUI-lagene over (spill / pause, fullskjerm,
+    /// og «åpne spilleren» i minispilleren).
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
 }
 
 struct MacPlayerSurface: NSViewRepresentable {
@@ -975,8 +1284,10 @@ struct MacPlayerSurface: NSViewRepresentable {
 @MainActor
 final class MacPictureInPicture: NSObject, AVPictureInPictureControllerDelegate {
     private var controller: AVPictureInPictureController?
-    /// Spillervinduet, så det kommer fram igjen når bildet går tilbake fra bilde-i-bilde.
+    /// Hovedvinduet, så det kommer fram igjen når bildet går tilbake fra bilde-i-bilde.
     weak var window: NSWindow?
+    /// Tilbake fra bilde-i-bilde: den store spilleren vises igjen (MacPlayerHost.expand).
+    var onRestore: (@MainActor () -> Void)?
 
     var isSupported: Bool { AVPictureInPictureController.isPictureInPictureSupported() }
     var isPossible: Bool { controller?.isPictureInPicturePossible == true }
@@ -995,14 +1306,22 @@ final class MacPictureInPicture: NSObject, AVPictureInPictureControllerDelegate 
 
     func start() { controller?.startPictureInPicture() }
 
+    /// Spilleren lukkes: bilde-i-bilde stopper også.
+    func stop() {
+        if controller?.isPictureInPictureActive == true { controller?.stopPictureInPicture() }
+    }
+
     nonisolated func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                                 restoreUserInterfaceForPictureInPictureStopWithCompletionHandler completionHandler: @escaping (Bool) -> Void) {
-        MainActor.assumeIsolated { window?.makeKeyAndOrderFront(nil) }
+        MainActor.assumeIsolated {
+            window?.makeKeyAndOrderFront(nil)
+            onRestore?()
+        }
         completionHandler(true)
     }
 }
 
-/// Hands the hosting NSWindow to SwiftUI (full screen toggle and state).
+/// Gir SwiftUI vinduet visningen ligger i (MacWebShell: hovedvinduet til spilleren og lenkene i tittelen).
 struct MacWindowReader: NSViewRepresentable {
     var onWindow: (NSWindow?) -> Void
 

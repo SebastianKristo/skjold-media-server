@@ -14,10 +14,10 @@ import UIKit
 //   -SkjoldPersonTab <navn>  personsiden: velger en fane i «Filmografi» (f.eks. «Opptredener»)
 //   -SkjoldLandscape YES     ber om liggende format (iPadOS med vinduer lar ikke appen bestemme; arbeidsflyten
 //                            dreier derfor simulatoren selv med ⌘←)
-//   -SkjoldPlay <demo-id>    starter avspilling av en tittel litt etter oppstart (Mac: spillervinduet; brukes av
-//                            .github/workflows/mac-oppstart.yml for å teste gjenoppretting av spillervinduet)
-//   -SkjoldMinimize YES      iPhone/iPad, sammen med -SkjoldPlay: minimerer spilleren etter 9 sekunder (minispilleren,
-//                            MiniPlayer.swift)
+//   -SkjoldPlay <demo-id>    starter avspilling av en tittel litt etter oppstart (Mac: spilleren inne i hovedvinduet;
+//                            brukes av .github/workflows/mac-oppstart.yml)
+//   -SkjoldMinimize YES      sammen med -SkjoldPlay: minimerer spilleren etter 9 sekunder (minispilleren,
+//                            MiniPlayer.swift på iPhone/iPad, MacPlayerHost i MacPlayerView.swift på Mac)
 //   -SkjoldPause YES         iPhone/iPad, sammen med -SkjoldPlay: setter avspillingen på pause etter 6 sekunder, så
 //                            kontrollene i spilleren står fremme (skjermbilder)
 //   -SkjoldOpen livetv[:guide|:opptak|:spill|:program]
@@ -137,6 +137,11 @@ enum LaunchHook {
             if UserDefaults.standard.bool(forKey: "SkjoldMinimize") {
                 try? await Task.sleep(for: .seconds(9))
                 PlayerPresenter.shared.minimizePresentedPlayer()
+            }
+            #elseif os(macOS)
+            if UserDefaults.standard.bool(forKey: "SkjoldMinimize") {
+                try? await Task.sleep(for: .seconds(9))
+                MacPlayerHost.shared.minimize()
             }
             #endif
         }

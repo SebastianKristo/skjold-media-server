@@ -41,11 +41,13 @@ final class MacThemeMusic {
     }
 
     func want(itemId: String, api: APIClient) async {
-        guard enabled else { return }
+        // Ikke mens en video spilles (også i minispilleren nede i hjørnet).
+        guard enabled, MacPlayerHost.shared.session == nil else { return }
         guard let info = try? await api.macTheme(itemId), info.available,
               let path = info.url, let ownerId = info.ownerId, let url = api.mediaURL(path) else {
             return
         }
+        guard MacPlayerHost.shared.session == nil else { return }
         if owner == ownerId, let player {
             if !muted { player.play() }
             fade(to: muted ? 0 : level, over: 0.75)

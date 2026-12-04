@@ -5,9 +5,6 @@ struct RootView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     #endif
-    #if os(macOS)
-    @Environment(\.openWindow) private var openWindow
-    #endif
     @AppStorage("appearance") private var appearance = "dark"
 
     var body: some View {
@@ -32,12 +29,6 @@ struct RootView: View {
             #if os(macOS)
             .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
             .frame(minWidth: 900, minHeight: 600)
-            .onChange(of: model.pendingPlayRequest) { _, request in
-                guard let request else { return }
-                StartupLog.step("Åpner spillervinduet for \(request.itemId)")
-                openWindow(id: "player", value: request)
-                model.pendingPlayRequest = nil
-            }
             #endif
     }
 

@@ -855,6 +855,8 @@ private struct MacLivePlayerSheet: View {
         }
         .frame(minWidth: 960, minHeight: 540)
         .task {
+            // Bare én avspilling: en film eller episode i minispilleren stoppes (posisjonen lagres).
+            MacPlayerHost.shared.close()
             do {
                 let first = try await open(direct: true, fallbackReason: nil)
                 guard first.method == "direct" else { return }

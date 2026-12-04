@@ -64,11 +64,6 @@ final class AppModel {
     var showLiveTV = false
     /// Bumped whenever watched state / metadata changes so screens reload.
     var libraryVersion = 0
-    /// macOS: a play request the root view turns into a player window.
-    var pendingPlayRequest: PlayRequest?
-    /// macOS: forespørslene som er laget i denne økten. Spillervinduer macOS gjenoppretter fra forrige gang har en
-    /// annen `nonce` og lukkes (MacPlayerWindowGate i SkjoldApp.swift).
-    @ObservationIgnored private var sessionPlayRequests: Set<UUID> = []
     /// Tittelen i spilleren (PlayerTitleLinks.swift): en side appen bak spilleren skal åpne. Navigasjonen som viser
     /// siden (TabRoot, TV-stakkene, Mac-ruteren) tar den og setter den tilbake til nil.
     var openItemRequest: OpenItemRequest?
@@ -659,16 +654,11 @@ final class AppModel {
         let request = PlayRequest(itemId: itemId, startPosition: startPosition, subtitleChoice: subtitleChoice,
                                   audioIndex: audioIndex, mediaSourceId: mediaSourceId, partyCode: partyCode)
         #if os(macOS)
-        sessionPlayRequests.insert(request.nonce)
-        pendingPlayRequest = request
+        // Mac: spilleren åpnes inne i hovedvinduet, over skallet (MacPlayerHost i Player/MacPlayerView.swift).
+        MacPlayerHost.shared.open(request, model: self)
         #else
         PlayerPresenter.shared.present(request, model: self)
         #endif
-    }
-
-    /// Om forespørselen ble laget i denne økten (ikke gjenopprettet av macOS fra forrige gang).
-    func isCurrentSession(_ request: PlayRequest) -> Bool {
-        sessionPlayRequests.contains(request.nonce)
     }
 
     /// Sends a progress report; queues it for later when offline.

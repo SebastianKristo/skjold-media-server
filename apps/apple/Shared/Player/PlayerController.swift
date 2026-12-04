@@ -1548,6 +1548,11 @@ final class PlayerController {
 
     // MARK: Progress
 
+    /// Mac: spilleren krymper til minispilleren – posisjonen lagres med en gang (som web).
+    func reportProgressNow() {
+        report(event: "progress", paused: isPaused)
+    }
+
     private func report(event: String?, paused: Bool) {
         guard !stopped, summary != nil, currentTime > 0 else { return }
         lastReport = Date()

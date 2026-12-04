@@ -5,6 +5,8 @@ import AppKit
 // Skallet i Mac-appen er bygget som webklienten (web/src/components/AppShell.tsx, styles/layout.css): et mørkt toppfelt
 // i hele bredden (meny, SKJOLD, tilbake, bred søkekapsel med ⌘K og «Topp treff», verktøy og konto til høyre), et
 // avrundet sidepanel til venstre og innholdet til høyre. Vinduets trafikklys sitter inne i toppfeltet.
+// Spilleren ligger over hele skallet (MacPlayerOverlay i Player/MacPlayerView.swift): stor over alt, eller som
+// minispiller nede i hjørnet mens du blar videre.
 
 struct MacWebShell: View {
     @Environment(AppModel.self) private var model
@@ -16,8 +18,9 @@ struct MacWebShell: View {
     /// «Kompakt visning»: sidepanelet skjules helt (`skjold.compactLayout`).
     @AppStorage("skjold.compactLayout") private var minimized = false
     @State private var isFullScreen = false
-    /// Hovedvinduet, så tittelen i spilleren (et eget vindu) kan ta det fram.
+    /// Hovedvinduet, så det kan tas fram når en side åpnes fra tittelen i spilleren.
     @State private var shellWindow: NSWindow?
+    private var player: MacPlayerHost { MacPlayerHost.shared }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -37,9 +40,14 @@ struct MacWebShell: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        // Den store spilleren dekker skallet: VoiceOver skal ikke lese siden bak.
+        .accessibilityHidden(player.isFull)
         .background(WebUI.bg)
-        .background(MacWindowChrome(isFullScreen: $isFullScreen))
-        .background(MacWindowReader { shellWindow = $0 })
+        .background(MacWindowChrome(isFullScreen: $isFullScreen, playerOpen: player.isFull))
+        .background(MacWindowReader { window in
+            shellWindow = window
+            MacPlayerHost.shared.window = window
+        })
         .ignoresSafeArea()
         .animation(.easeOut(duration: 0.2), value: collapsed)
         .animation(.easeOut(duration: 0.22), value: showsSidebar)
@@ -47,6 +55,11 @@ struct MacWebShell: View {
             MacSearchDropdownHost(anchor: anchor)
         }
         .overlay(alignment: .bottom) { MacToastView() }
+        // Spilleren inne i vinduet (som på web): stor over toppfeltet, sidepanelet og innholdet, eller minispilleren.
+        .overlay { MacPlayerOverlay(isFullScreen: isFullScreen) }
+        .onChange(of: isFullScreen) { _, full in
+            if !full { player.windowLeftFullScreen() }
+        }
         // Tastatursnarveiene leser MacRouter fra miljøet og MÅ stå før `.environment(router)` under. Sto de etter
         // (slik de gjorde), fantes ingen MacRouter der, og SwiftUI stoppet appen med «No Observable object of type
         // MacRouter found» i det hovedvinduet ble vist (krasjet ved oppstart på Mac, se .github/workflows/mac-oppstart.yml
@@ -71,7 +84,8 @@ struct MacWebShell: View {
         }
         .onChange(of: model.libraryVersion) { _, _ in Task { await data.load(model) } }
         .onChange(of: model.user?.id) { _, _ in router.reset() }
-        // Serie, sesong, episode eller film fra tittelen i spillervinduet: åpne siden her og ta vinduet fram.
+        // Serie, sesong, episode eller film fra tittelen i spilleren: åpne siden her (spilleren krymper til
+        // minispilleren) og ta vinduet fram.
         .onChange(of: model.openItemRequest) { _, request in
             guard let request, model.openItemRequest == request else { return }
             model.openItemRequest = nil
@@ -470,23 +484,34 @@ struct MacSidebarRow: View {
 /// så vinduet ser ut som ett samlet toppfelt («unified»).
 struct MacWindowChrome: NSViewRepresentable {
     @Binding var isFullScreen: Bool
+    /// Den store spilleren vises: lysene flyttes opp midt i spillerens toppfelt.
+    var playerOpen = false
 
     func makeNSView(context: Context) -> MacWindowChromeView {
         let view = MacWindowChromeView()
+        view.playerOpen = playerOpen
         view.onFullScreen = { value in
             DispatchQueue.main.async { isFullScreen = value }
         }
         return view
     }
 
-    func updateNSView(_ view: MacWindowChromeView, context: Context) {}
+    func updateNSView(_ view: MacWindowChromeView, context: Context) {
+        view.playerOpen = playerOpen
+    }
 }
 
 final class MacWindowChromeView: NSView {
     var onFullScreen: ((Bool) -> Void)?
+    /// Den store spilleren dekker skallet: lysene står midt i spillerens lavere toppfelt (MacPlayerScreen.topBarHeight).
+    var playerOpen = false {
+        didSet { if playerOpen != oldValue { positionButtons() } }
+    }
     /// Midten av toppfeltet målt fra vinduets overkant, og venstre kant av det første lyset.
-    private let centerY: CGFloat = WebUI.shellGap + WebUI.topbarHeight / 2
-    private let leading: CGFloat = WebUI.shellGap + 14
+    private var centerY: CGFloat {
+        playerOpen ? MacPlayerScreen.topBarHeight / 2 : WebUI.shellGap + WebUI.topbarHeight / 2
+    }
+    private var leading: CGFloat { playerOpen ? 14 : WebUI.shellGap + 14 }
     private var observers: [NSObjectProtocol] = []
     private var lastFullScreen: Bool?
 
