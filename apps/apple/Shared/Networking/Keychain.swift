@@ -1,7 +1,8 @@
 import Foundation
 import Security
 
-/// Minimal generic-password Keychain wrapper for the auth token (one item per server URL).
+/// Minimal generic-password Keychain wrapper for the auth token: one item per server, under its `serverId` (older
+/// servers and older app versions: under the server URL – AppModel moves it once the serverId is known).
 enum Keychain {
     private static let service = "no.skjold.token"
 

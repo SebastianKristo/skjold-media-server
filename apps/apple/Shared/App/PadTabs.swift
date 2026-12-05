@@ -110,6 +110,7 @@ private struct SystemPadTabs: View {
             }
         }
         .tabViewStyle(.tabBarOnly)
+        .skjoldValgHaptikk(model.selectedTab)
     }
 }
 
@@ -132,6 +133,7 @@ private struct LegacyPadTabs: View {
                 .tag(tab)
             }
         }
+        .skjoldValgHaptikk(model.selectedTab)
     }
 }
 

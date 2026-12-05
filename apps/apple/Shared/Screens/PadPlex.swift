@@ -394,7 +394,7 @@ private struct PadSearchContent: View {
                     Button("Slett historikk") { recentRaw = "" }
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(PadPlexColor.yellow)
-                        .buttonStyle(.plain)
+                        .skjoldPlainButton()
                 }
                 .padding(.leading, 40)
                 .padding(.trailing, 42)
@@ -412,7 +412,7 @@ private struct PadSearchContent: View {
                                         .frame(height: 25.5)
                                         .skjoldGlass(.clear, in: Capsule(), tint: Color.white.opacity(0.10), interactive: true)
                                 }
-                                .buttonStyle(.plain)
+                                .skjoldPlainButton()
                                 .accessibilityLabel("Søk etter \(text)")
                             }
                         }
@@ -594,7 +594,7 @@ private struct PadSearchTabs: View {
                             }
                             .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
@@ -634,7 +634,7 @@ private struct PadSearchField: View {
                         .foregroundStyle(Self.placeholder)
                         .frame(width: 30, height: 39)
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .accessibilityLabel("Tøm søket")
             }
             Menu {
@@ -648,7 +648,7 @@ private struct PadSearchField: View {
                     .frame(width: 40, height: 39)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .accessibilityLabel("Filter, \(filter.title)")
         }
         .frame(height: 39.5)

@@ -452,7 +452,7 @@ struct MacCalendarPage: View {
             .overlay(RoundedRectangle(cornerRadius: WebUI.rLG, style: .continuous).strokeBorder(WebUI.line, lineWidth: 1))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
     }
 
     private func color(_ status: ArrStatus) -> Color {

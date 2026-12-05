@@ -119,6 +119,11 @@ extension APIClient {
         try await get("/api/system/info")
     }
 
+    /// Adressene til serveren (lokal forbindelse, ServerRoutes.swift). Krever innlogging; 404 på eldre servere.
+    func endpoints() async throws -> ServerEndpoints {
+        try await get("/api/system/endpoints")
+    }
+
     func login(username: String, password: String, deviceName: String, deviceType: String) async throws -> AuthResponse {
         try await send("POST", "/api/auth/login",
                        body: LoginBody(username: username, password: password, deviceName: deviceName, deviceType: deviceType))

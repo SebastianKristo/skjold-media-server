@@ -423,7 +423,7 @@ struct NotInLibrarySection: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             if model.canRequestDownloads && status.canRequest {
                 Button(action: request) {
                     Group {
@@ -435,7 +435,7 @@ struct NotInLibrarySection: View {
                     .frame(height: 34)
                     .skjoldGlass(in: Capsule(), tint: Theme.accent, interactive: true)
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .disabled(busy)
             }
         }
@@ -746,7 +746,7 @@ struct MissingEpisodesSection: View {
                 .frame(height: 32)
                 .skjoldGlass(in: Capsule(), tint: Theme.accent, interactive: true)
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .disabled(store.isBusy(episode))
         }
     }

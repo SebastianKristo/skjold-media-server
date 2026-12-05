@@ -44,9 +44,9 @@ struct PhonePlexHeader: View {
     var body: some View {
         Group {
             if let route {
-                NavigationLink(value: route) { label }.buttonStyle(.plain)
+                NavigationLink(value: route) { label }.skjoldPlainButton()
             } else if let action {
-                Button(action: action) { label }.buttonStyle(.plain)
+                Button(action: action) { label }.skjoldPlainButton()
             } else {
                 label
             }
@@ -423,7 +423,7 @@ struct PhoneDetailCircleButton: View {
                 .contentShape(Circle())
                 .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.08), interactive: true)
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel(label)
     }
 }

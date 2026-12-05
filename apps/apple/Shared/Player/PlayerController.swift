@@ -433,6 +433,9 @@ final class PlayerController {
         quality = playback.quality
         nextCandidate = playback.nextEpisode
 
+        // Lokal forbindelse (ServerRoutes): strømmen får adressen ruten har nå, og AVPlayer beholder den til neste
+        // avspilling. Bytter ruten underveis, gjelder det bare nye forespørsler; feiler strømmen, ber recover() om en
+        // ny avspilling, og da brukes den nye ruten.
         guard let url = model.api.mediaURL(playback.url) else {
             errorMessage = APIError.invalidURL.localizedDescription
             isLoading = false

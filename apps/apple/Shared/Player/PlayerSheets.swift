@@ -85,7 +85,7 @@ struct PlayerSheetCard: View {
                                 .frame(width: 44, height: 44)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .skjoldPlainButton()
                         .accessibilityLabel("Tilbake")
                         Spacer()
                     }
@@ -211,7 +211,7 @@ struct PlayerSheetCard: View {
             .frame(minHeight: compactHeight ? 44 : 54)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityValue(value ?? "")
     }
 
@@ -247,7 +247,7 @@ struct PlayerSheetCard: View {
             .frame(minHeight: compactHeight ? 44 : 54)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -277,7 +277,7 @@ struct PlayerSheetCard: View {
                 .frame(minWidth: 44, minHeight: 32)
                 .background(Capsule().fill(Color.white.opacity(0.12)))
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel("\(title) sekund")
     }
 }

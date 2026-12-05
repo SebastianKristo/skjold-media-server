@@ -103,7 +103,7 @@ struct LiveRecordActions: View {
                 .frame(height: 38)
                 .skjoldGlass(in: Capsule(), interactive: true)
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         #endif
     }
 
@@ -122,7 +122,7 @@ struct LiveRecordActions: View {
                 .frame(height: 42)
                 .background(Capsule().fill(Color.white))
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         #endif
     }
 
@@ -348,7 +348,7 @@ struct LiveRecordingsView: View {
                 #if os(tvOS)
                 .buttonStyle(TVPillButtonStyle(isSelected: tab == option, fontSize: 22))
                 #else
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 #endif
             }
         }
@@ -400,7 +400,7 @@ struct LiveRecordingsView: View {
         #if os(tvOS)
         .buttonStyle(LiveRowButtonStyle())
         #else
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .foregroundStyle(.white)
         #endif
     }
@@ -426,7 +426,7 @@ struct LiveRecordingsView: View {
         #if os(tvOS)
         .buttonStyle(LiveRowButtonStyle())
         #else
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .foregroundStyle(.white)
         #endif
     }

@@ -191,7 +191,7 @@ struct LiveNowTile: View {
                 .padding(14)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .accessibilityLabel("Se \(channel.name)\(channel.now.map { ": \($0.title)" } ?? "")")
             if let next = channel.next {
                 Rectangle().fill(Color.white.opacity(0.08)).frame(height: 1)
@@ -208,7 +208,7 @@ struct LiveNowTile: View {
                     .padding(.vertical, 11)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
             }
         }
         .foregroundStyle(.white)
@@ -307,7 +307,7 @@ struct LiveGuideGrid: View {
                                 .background(Capsule().fill(day == index ? Color.white : Color.white.opacity(0.08)))
                                 .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .skjoldPlainButton()
                         .accessibilityLabel(LiveTime.long(date))
                         .accessibilityAddTraits(day == index ? .isSelected : [])
                     }
@@ -324,7 +324,7 @@ struct LiveGuideGrid: View {
                     .frame(height: 34)
                     .skjoldGlass(in: Capsule(), interactive: true)
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .foregroundStyle(.white)
             .padding(.trailing, PhoneMetrics.gutter)
         }
@@ -449,7 +449,7 @@ struct LiveGuideGrid: View {
                 Button { onProgram(program, channel) } label: {
                     LiveGuideCell(program: program, now: now)
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .frame(width: max(4, x(e) - x(s) - 2), height: rowH - 6)
                 .padding(.leading, x(s) + 1)
                 .padding(.top, 3)

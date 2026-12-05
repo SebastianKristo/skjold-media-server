@@ -158,7 +158,7 @@ private struct MacRecommendedTab: View {
                 .padding(.vertical, 6)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
     }
 
     /// «?tab=library&sort=added&order=desc» → filtrene.
@@ -283,7 +283,7 @@ private struct MacLibraryGrid: View {
                 MacSelectLabel(prefix: "Sorter", title: sort.label)
             }
             .menuStyle(.button)
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .menuIndicator(.hidden)
             .fixedSize()
             if sort.key != "random" {
@@ -298,7 +298,7 @@ private struct MacLibraryGrid: View {
                     MacSelectLabel(prefix: nil, title: order == "asc" ? "Stigende" : "Synkende")
                 }
                 .menuStyle(.button)
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .menuIndicator(.hidden)
                 .fixedSize()
             }
@@ -308,7 +308,7 @@ private struct MacLibraryGrid: View {
                 MacSelectLabel(prefix: nil, title: "Filtre", systemImage: "slider.horizontal.3", caret: false,
                                isOn: showFilters || activeFilters > 0, badge: activeFilters > 0 ? activeFilters : nil)
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             if activeFilters > 0 {
                 Button("Nullstill") {
                     update { $0.genre = nil; $0.unplayed = false; $0.favorite = false }
@@ -421,7 +421,7 @@ private struct MacLibraryGrid: View {
                         .frame(width: 26, height: 22)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .disabled(hit == nil)
                 .opacity(hit == nil ? 0.28 : 1)
                 .help(hit.map { "\(letter) – \($0.count)" } ?? letter)

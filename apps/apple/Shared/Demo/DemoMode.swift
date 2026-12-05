@@ -192,7 +192,7 @@ struct DemoUnavailableView: View {
                 .skjoldGlass(.regular, in: Capsule(), tint: Brand.gold.opacity(0.22), interactive: true)
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         #endif
     }
 }

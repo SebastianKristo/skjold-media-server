@@ -310,7 +310,7 @@ struct WebChip: View {
             .overlay(Capsule().strokeBorder(isActive ? .clear : WebUI.line, lineWidth: 1))
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .onHover { hovering = $0 }
     }
 }

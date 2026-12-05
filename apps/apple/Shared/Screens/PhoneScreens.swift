@@ -309,9 +309,9 @@ struct PadSectionHeader: View {
     var body: some View {
         Group {
             if let route {
-                NavigationLink(value: route) { label }.buttonStyle(.plain)
+                NavigationLink(value: route) { label }.skjoldPlainButton()
             } else if let action {
-                Button(action: action) { label }.buttonStyle(.plain)
+                Button(action: action) { label }.skjoldPlainButton()
             } else {
                 label
             }
@@ -509,7 +509,7 @@ struct PhoneSectionHeader: View {
         Group {
             if let route {
                 NavigationLink(value: route) { label }
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
             } else {
                 label
             }
@@ -597,7 +597,7 @@ struct PillPicker<Option: Hashable>: View {
                         }
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .accessibilityAddTraits(isOn ? .isSelected : [])
             }
         }
@@ -701,7 +701,7 @@ struct PhoneHeaderActions: View {
                         .frame(width: 44, height: 44)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .accessibilityLabel("Søk")
                 padIcons
                 avatar.padding(.leading, 6)
@@ -727,7 +727,7 @@ struct PhoneHeaderActions: View {
                     .frame(width: 44, height: 44)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .accessibilityLabel("Søk")
             #if os(iOS)
             Group {
@@ -787,7 +787,7 @@ struct PhoneHeaderActions: View {
                 .frame(width: PhoneMetrics.regular ? 40 : 44, height: PhoneMetrics.regular ? 40 : 44)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel("Favoritter")
     }
 
@@ -819,7 +819,7 @@ struct PhoneHeaderActions: View {
                     }
                 }
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel("Profil")
     }
 }
@@ -1324,7 +1324,7 @@ struct LibrariesView: View {
                 .frame(width: 50, height: 38)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel("Bytt bibliotek, nå \(kind.title)")
     }
 }
@@ -1420,11 +1420,11 @@ private struct LibraryBrowseSection: View {
                 } label: {
                     chip(sort.label, systemImage: "arrow.up.arrow.down", isOn: false)
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 Button { unplayedOnly.toggle() } label: {
                     chip("Usett", systemImage: "eye.slash", isOn: unplayedOnly)
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 Spacer()
             }
             .padding(.horizontal, PhoneMetrics.gutter)
@@ -1839,7 +1839,7 @@ struct CalendarView: View {
                 .frame(width: 30, height: 30)
                 .background(Circle().fill(Color.white.opacity(0.1)))
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel(label)
     }
 
@@ -1871,7 +1871,7 @@ struct CalendarView: View {
             .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel("\(Self.longDay(date)), \(count) utgivelser")
     }
 

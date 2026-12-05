@@ -24,7 +24,7 @@ struct CastButton: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .accessibilityLabel(cast.isConnected ? "Caster til TV" : "Cast til TV")
             .accessibilityHint("Velg en Chromecast")
         }
@@ -114,7 +114,7 @@ private struct CastMiniPlayer: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .accessibilityLabel("Åpne castekontroller")
             .accessibilityValue(subtitle)
 
@@ -124,7 +124,7 @@ private struct CastMiniPlayer: View {
                     .frame(width: 40, height: 40)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .accessibilityLabel(cast.isPaused ? "Spill av" : "Pause")
         }
         .padding(.leading, 8)
@@ -177,7 +177,7 @@ private struct CastResumeBanner: View {
                     .padding(.vertical, 9)
                     .background(Capsule().fill(Color.white))
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             Button { withAnimation { cast.resumeOffer = nil } } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 13, weight: .bold))
@@ -185,7 +185,7 @@ private struct CastResumeBanner: View {
                     .frame(width: 28, height: 28)
                     .contentShape(Circle())
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .accessibilityLabel("Lukk")
         }
         .padding(.horizontal, 14)
@@ -405,7 +405,7 @@ struct CastExpandedView: View {
                         }
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
                     .accessibilityHint("Spiller denne episoden på TV-en")
                 }
             }

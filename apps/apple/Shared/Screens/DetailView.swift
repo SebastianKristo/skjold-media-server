@@ -724,7 +724,7 @@ struct DetailView: View {
                     .foregroundStyle(.white.opacity(0.88))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .accessibilityHint(d.type == .episode ? "Velg episode" : "Velg sesong")
             }
         }
@@ -915,7 +915,7 @@ struct DetailView: View {
                     phoneCircle(userRating == nil ? "star.bubble" : "star.bubble.fill")
                 }
                 .menuIndicator(.hidden)
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .accessibilityLabel("Vurder")
             }
         case .played:
@@ -934,7 +934,7 @@ struct DetailView: View {
                     phoneCircle("ellipsis").rotationEffect(.degrees(90))
                 }
                 .menuIndicator(.hidden)
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .accessibilityLabel("Flere valg")
             }
         }
@@ -1228,7 +1228,7 @@ struct DetailView: View {
         guard d.type == .season || d.type == .episode, let showId = d.showId else { return title }
         return AnyView(
             Button { navigate(.item(showId)) } label: { title.contentShape(Rectangle()) }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .accessibilityHint("Gå til serien")
         )
     }
@@ -1436,7 +1436,7 @@ struct DetailView: View {
                     .foregroundStyle(.white.opacity(pad ? 1 : 0.85))
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .disabled(d.type == .show && seasons.count <= 1)
                 .accessibilityHint("Velg sesong")
             }
@@ -1783,7 +1783,7 @@ struct DetailView: View {
             } label: {
                 actionCircle("ellipsis", interactive: false)
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .menuIndicator(.hidden)
             .accessibilityLabel("Flere valg")
             actionCaption("Mer")
@@ -1829,7 +1829,7 @@ struct DetailView: View {
             labeledIcon("ellipsis", label: "Mer")
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel("Flere valg")
         #else
         // Bare sirkelen er menyen, teksten står under den (som de andre knappene). Med hele etiketten i menyen
@@ -1840,7 +1840,7 @@ struct DetailView: View {
             } label: {
                 actionCircle("ellipsis", interactive: false)
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .menuIndicator(.hidden)
             .accessibilityLabel("Flere valg")
             actionCaption("Mer")
@@ -2048,7 +2048,7 @@ struct DetailView: View {
                     .foregroundStyle(pad ? PadPlexColor.yellow : (phone ? PadPlexColor.phoneYellow : Theme.accent))
                 }
                 .menuStyle(.button)
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 #if !os(tvOS)
                 .menuIndicator(.hidden)
                 #endif

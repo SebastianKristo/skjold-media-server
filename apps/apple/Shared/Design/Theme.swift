@@ -248,7 +248,7 @@ extension View {
         #if os(tvOS)
         self.buttonStyle(.card)
         #else
-        self.buttonStyle(.plain)
+        self.skjoldPlainButton()
         #endif
     }
 
@@ -310,7 +310,7 @@ struct GlassIconButton: View {
                 .contentShape(Circle())
                 .skjoldGlass(kind, in: Circle(), tint: tint, interactive: true)
         }
-        .buttonStyle(.plain)
+        .skjoldPlainHaptikkButton()
         .accessibilityLabel(label)
         .help(label)
     }

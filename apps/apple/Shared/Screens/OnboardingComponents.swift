@@ -270,6 +270,9 @@ struct OnboardingErrorRow: View {
         .padding(.horizontal, 6)
         .transition(.opacity.combined(with: .move(edge: .top)))
         .accessibilityAddTraits(.isStaticText)
+        // Feil-dunk når feilen dukker opp eller endres
+        .onAppear { Haptikk.feil() }
+        .onChange(of: message) { Haptikk.feil() }
     }
 }
 
@@ -361,7 +364,7 @@ struct OnboardingBackButton: View {
                 .skjoldGlass(in: Circle(), tint: Color(red: 0.30, green: 0.30, blue: 0.55).opacity(0.35), interactive: true)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel("Tilbake")
     }
 }
@@ -396,7 +399,7 @@ struct CapsuleSegmented<Value: Hashable>: View {
                         }
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .accessibilityAddTraits(selection == value ? .isSelected : [])
             }
         }

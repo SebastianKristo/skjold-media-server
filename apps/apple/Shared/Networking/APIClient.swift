@@ -29,6 +29,18 @@ enum APIError: LocalizedError, Sendable {
 struct APIClient: Sendable {
     let baseURL: URL
     let token: String?
+    /// Lokal forbindelse: ved nettverksfeil spør klienten `failover` om en annen adresse og prøver én gang til.
+    /// false for sjekkene av selve rutene (ServerRoutes.probe) og for andre forsøk.
+    var allowsFailover = true
+
+    /// Settes av AppModel (ServerRoutes.recover): gir en ny adresse til samme server etter en nettverksfeil, eller nil.
+    nonisolated(unsafe) static var failover: (@Sendable (URL) async -> URL?)?
+
+    /// Feil der forespørselen aldri nådde serveren – da er det trygt å prøve en POST/PUT/DELETE på nytt.
+    private static let neverReachedServer: [URLError.Code] = [
+        .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed, .notConnectedToInternet,
+        .secureConnectionFailed, .appTransportSecurityRequiresSecureConnection,
+    ]
 
     static let session: URLSession = {
         let config = URLSessionConfiguration.default
@@ -128,6 +140,10 @@ struct APIClient: Sendable {
         } catch let error as URLError where error.code == .cancelled {
             throw CancellationError()
         } catch {
+            // Nettverksfeil (ikke HTTP-feil): sjekk rutene og prøv én gang til på en annen adresse til samme server.
+            if let retry = await failoverClient(after: error, method: method, path: path) {
+                return try await retry.data(method, path, query: query, body: body)
+            }
             throw APIError.transport(error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else { return data }
@@ -141,6 +157,17 @@ struct APIClient: Sendable {
         default:
             throw APIError.server(status: http.statusCode, message: Self.errorMessage(from: data))
         }
+    }
+
+    private func failoverClient(after error: Error, method: String, path: String) async -> APIClient? {
+        guard allowsFailover, !Task.isCancelled, !DemoMode.isActive, let failover = Self.failover,
+              !(path.hasPrefix("http://") || path.hasPrefix("https://")) else { return nil }
+        if method != "GET" {
+            // En POST kan ha kommet fram før forbindelsen brøt; send den bare på nytt når den aldri nådde serveren.
+            guard let urlError = error as? URLError, Self.neverReachedServer.contains(urlError.code) else { return nil }
+        }
+        guard let next = await failover(baseURL), next.absoluteString != baseURL.absoluteString else { return nil }
+        return APIClient(baseURL: next, token: token, allowsFailover: false)
     }
 
     func send<T: Decodable>(_ method: String, _ path: String, query: [URLQueryItem] = [], body: (any Encodable)? = nil, as type: T.Type = T.self) async throws -> T {

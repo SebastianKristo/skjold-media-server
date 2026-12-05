@@ -189,7 +189,7 @@ private struct DownloadRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
     }
 
     private var title: String {

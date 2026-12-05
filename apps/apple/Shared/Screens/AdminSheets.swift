@@ -71,7 +71,7 @@ struct IdentifySheet: View {
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .skjoldPlainButton()
                         .disabled(applyingId != nil)
                     }
                 }

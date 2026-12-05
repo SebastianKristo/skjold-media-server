@@ -548,7 +548,7 @@ struct CustomPlayerView: View {
                     .frame(width: 60, height: 28)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .accessibilityLabel(onMinimize == nil ? "Lukk spilleren" : "Minimer spilleren")
         }
     }
@@ -734,7 +734,7 @@ struct CustomPlayerView: View {
                 .frame(width: 40, height: 40)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel(label)
     }
 

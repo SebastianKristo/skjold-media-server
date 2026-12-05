@@ -85,6 +85,8 @@ final class AppModel {
     @ObservationIgnored private var launchRoute = UserDefaults.standard.string(forKey: "SkjoldOpen")
 
     let network = NetworkMonitor()
+    /// Lokal forbindelse: adressene til serveren og den som brukes nå (Networking/ServerRoutes.swift).
+    let routes = ServerRoutes()
     let progressQueue = ProgressQueue()
     /// «Neste episode»: episoder på rad som har startet av seg selv (lever mellom spillerne, lagres ikke).
     let autoNext = AutoNextChain()
@@ -105,8 +107,35 @@ final class AppModel {
                 UserDefaults.standard.removeObject(forKey: Self.serverKey)
             }
         }
+        if let serverURL { routes.load(entered: serverURL) }
+        routes.allowsLocal = { [weak self] in self?.network.isCellularOnly != true }
+        routes.isEnabled = { [weak self] in self?.isDemo != true }
+        routes.onRouteChange = { [weak self] info in
+            guard let self, !self.isDemo else { return }
+            // Svaret fra den nye ruten: riktig `isRemote` (kvaliteten) og eventuelt ny serverId.
+            self.serverInfo = info
+            if self.routes.learn(info) { self.migrateToken() }
+        }
+        let routeStore = routes
+        APIClient.failover = { [weak routeStore] failed in
+            await routeStore?.recover(after: failed)
+        }
         network.onReconnect = { [weak self] in
-            Task { await self?.refreshSession() }
+            Task { await self?.refreshSession(routeMaxAge: 0) }
+        }
+        network.onPathChange = { [weak self] in
+            self?.checkRoutes(maxAge: 0)
+        }
+        // Forgrunnen: kanskje på et annet nett enn sist. Mac blir «aktiv» ofte, så der holder det med en ny sjekk i minuttet.
+        #if os(macOS)
+        let foreground = NSApplication.didBecomeActiveNotification
+        let foregroundMaxAge: TimeInterval = 60
+        #else
+        let foreground = UIApplication.willEnterForegroundNotification
+        let foregroundMaxAge: TimeInterval = 0
+        #endif
+        _ = NotificationCenter.default.addObserver(forName: foreground, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.checkRoutes(maxAge: foregroundMaxAge) }
         }
         #if !os(tvOS)
         downloads.attach(to: self)
@@ -119,8 +148,11 @@ final class AppModel {
 
     // MARK: Derived
 
+    /// Klienten for neste forespørsel. Går til ruten ServerRoutes har valgt (lokal når den svarer), ellers den
+    /// innskrevne adressen. Lages på nytt for hver forespørsel, så ruten byttes bare mellom forespørsler.
     var api: APIClient {
-        APIClient(baseURL: serverURL ?? URL(string: "http://localhost:7979")!, token: token)
+        let base = isDemo ? serverURL : (routes.active ?? serverURL)
+        return APIClient(baseURL: base ?? URL(string: "http://localhost:7979")!, token: token)
     }
 
     var preferences: Preferences { user?.preferences ?? Preferences() }
@@ -193,7 +225,7 @@ final class AppModel {
             return
         }
         StartupLog.step("bootstrap: leser token fra nøkkelringen")
-        token = Keychain.token(for: serverURL.absoluteString)
+        token = loadToken(for: serverURL)
         #if DEBUG
         // Testkrok (bare Debug): `-SkjoldTestToken <token>` logger inn uten nøkkelringen (oppstartstesten i CI, der et
         // ad hoc-signert bygg ellers får spørsmål om tilgang til nøkkelringen).
@@ -204,7 +236,9 @@ final class AppModel {
         guard token != nil else {
             StartupLog.step("bootstrap: ingen token → innlogging")
             phase = .needsLogin
+            await routes.preferLocalAtLaunch()
             serverInfo = try? await api.systemInfo()
+            if let serverInfo { routes.learn(serverInfo) }
             return
         }
         if let data = UserDefaults.standard.data(forKey: Self.userKey) {
@@ -216,20 +250,29 @@ final class AppModel {
                 UserDefaults.standard.removeObject(forKey: Self.userKey)
             }
         }
+        // Hjemme: bruk den lokale adressen fra første forespørsel (høyst ca. 1,5 s, bare mot hjemmenettet). Ingen
+        // kall ut av huset blokkerer oppstarten; den innskrevne / eksterne sjekkes etterpå i refreshSession.
+        StartupLog.step("bootstrap: lokal forbindelse")
+        await routes.preferLocalAtLaunch()
         StartupLog.step("bootstrap: innlogget → hovedvinduet")
         phase = .ready
-        await refreshSession()
+        await refreshSession(routeMaxAge: 0)
         await loadProfiles(presentIfHousehold: true)
         StartupLog.step("bootstrap: økten er oppdatert")
     }
 
     /// Re-validates the token and refreshes user, server info and qualities. Silent when offline.
-    func refreshSession() async {
+    /// `routeMaxAge`: sjekk rutene først når forrige sjekk er eldre enn dette (0 = alltid).
+    func refreshSession(routeMaxAge: TimeInterval = 30) async {
         guard phase == .ready else { return }
+        if !isDemo { await routes.evaluate(maxAge: routeMaxAge) }
         do {
-            serverInfo = try await api.systemInfo()
+            let info = try await api.systemInfo()
+            serverInfo = info
+            if !isDemo, routes.learn(info) { migrateToken() }
             let me = try await api.me()
             setUser(me)
+            if !isDemo { await refreshEndpoints() }
             if let list = try? await api.qualities(), !list.isEmpty { qualities = list }
             // Demoen rører ikke køen med fremdrift eller nedlastingene fra en ekte server.
             guard !isDemo else { return }
@@ -344,7 +387,12 @@ final class AppModel {
         serverURL = url
         serverInfo = info
         UserDefaults.standard.set(url.absoluteString, forKey: Self.serverKey)
-        token = Keychain.token(for: url.absoluteString)
+        // Tokenet under serverId gjenbrukes bare når adressen alt hører til serverens adressesett. En ny adresse som bare
+        // påstår å ha samme serverId, får ikke tokenet (da logger brukeren inn på nytt).
+        let knownAddress = info.serverId != nil && routes.addresses?.serverId == info.serverId
+            && routes.addresses?.all.contains(where: { ServerRoutes.same($0, url) }) == true
+        routes.connect(entered: url, info: info)
+        token = knownAddress ? loadToken(for: url) : Keychain.token(for: url.absoluteString)
         if token != nil, !info.setupRequired {
             phase = .ready
             await refreshSession()
@@ -463,11 +511,11 @@ final class AppModel {
 
     private func completeSignIn(_ response: AuthResponse) {
         token = response.token
-        if let serverURL { Keychain.setToken(response.token, for: serverURL.absoluteString) }
+        storeToken(response.token)
         setUser(response.user)
         phase = .ready
         Task {
-            await refreshSession()
+            await refreshSession(routeMaxAge: 0)
             await loadProfiles(presentIfHousehold: true)
         }
     }
@@ -497,7 +545,7 @@ final class AppModel {
         await PartySession.shared.leave()
         let response = try await api.switchProfile(profile.id, pin: pin)
         token = response.token
-        if let serverURL { Keychain.setToken(response.token, for: serverURL.absoluteString) }
+        storeToken(response.token)
         setUser(response.user)
         selectedTab = .home
         showProfilePicker = false
@@ -558,6 +606,7 @@ final class AppModel {
         showProfilePicker = false
         qualities = QualityProfile.defaults
         serverURL = UserDefaults.standard.string(forKey: Self.serverKey).flatMap { URL(string: $0) }
+        if let serverURL { routes.load(entered: serverURL) }
         selectedTab = .home
         libraryVersion += 1
         phase = .needsServer
@@ -578,7 +627,7 @@ final class AppModel {
             exitDemo()
             return
         }
-        if let serverURL { Keychain.setToken(nil, for: serverURL.absoluteString) }
+        storeToken(nil)
         PartySession.shared.clear()
         token = nil
         user = nil
@@ -597,6 +646,59 @@ final class AppModel {
         showProfilePicker = false
         phase = .needsServer
         selectedTab = .home
+    }
+
+    // MARK: Lokal forbindelse og tokenet
+
+    /// Sjekker rutene i bakgrunnen (nettet endret, appen i forgrunnen).
+    func checkRoutes(maxAge: TimeInterval) {
+        guard !isDemo, serverURL != nil, phase != .launching else { return }
+        Task {
+            let before = routes.active
+            await routes.evaluate(maxAge: maxAge)
+            // Ny rute mens appen er innlogget: hent økten på nytt (kø med fremdrift, nedlastinger som venter).
+            if phase == .ready, !ServerRoutes.same(before, routes.active) { await refreshSession(routeMaxAge: .infinity) }
+        }
+    }
+
+    /// Henter adressene (`/api/system/endpoints`). Nye lokale adresser: sjekk rutene på nytt med en gang.
+    private func refreshEndpoints() async {
+        guard let endpoints = try? await api.endpoints() else { return }
+        if routes.learn(endpoints), !routes.isLocal { checkRoutes(maxAge: 0) }
+    }
+
+    /// Nøkkelringen: tokenet ligger under `serverId` og gjelder alle adressene til serveren (samme server, samme
+    /// token). Eldre versjoner lagret det under den innskrevne adressen; det flyttes når serverId er kjent.
+    private var tokenAccount: String? {
+        routes.addresses?.serverId ?? serverURL?.absoluteString
+    }
+
+    private func loadToken(for url: URL) -> String? {
+        let legacy = url.absoluteString
+        guard let id = routes.addresses?.serverId else { return Keychain.token(for: legacy) }
+        if let token = Keychain.token(for: id) { return token }
+        guard let old = Keychain.token(for: legacy) else { return nil }
+        Keychain.setToken(old, for: id)
+        Keychain.setToken(nil, for: legacy)
+        StartupLog.step("token flyttet til serverId i nøkkelringen")
+        return old
+    }
+
+    private func storeToken(_ value: String?) {
+        guard !isDemo, let account = tokenAccount else { return }
+        Keychain.setToken(value, for: account)
+        // Ingen gamle kopier under adressen.
+        if let legacy = serverURL?.absoluteString, legacy != account { Keychain.setToken(nil, for: legacy) }
+    }
+
+    /// serverId ble kjent nå: flytt tokenet fra adressen til serverId.
+    private func migrateToken() {
+        guard !isDemo, let token, let id = routes.addresses?.serverId else { return }
+        if Keychain.token(for: id) != token { Keychain.setToken(token, for: id) }
+        if let legacy = serverURL?.absoluteString, legacy != id, Keychain.token(for: legacy) != nil {
+            Keychain.setToken(nil, for: legacy)
+            StartupLog.step("token flyttet til serverId i nøkkelringen")
+        }
     }
 
     private func setUser(_ user: User) {

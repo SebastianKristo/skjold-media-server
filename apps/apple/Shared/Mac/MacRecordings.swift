@@ -784,7 +784,7 @@ struct MacRecordingsView: View {
                         Image(systemName: "ellipsis").frame(width: 28, height: 28)
                     }
                     .menuStyle(.button)
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
                     .menuIndicator(.hidden)
                     .fixedSize()
                 }
@@ -970,7 +970,7 @@ struct MacRecordingsView: View {
                         .background(Capsule().fill(Color.black.opacity(0.66))).padding(8)
                 }
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .disabled(r.itemId == nil)
             VStack(alignment: .leading, spacing: 3) {
                 Text(r.title).font(.web(WebUI.fsBody, .semibold)).lineLimit(1)
@@ -1071,7 +1071,7 @@ struct MacRecordingsView: View {
                 .skjoldGlass(.regular, in: Circle(), interactive: true)
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Komprimer")
@@ -1305,7 +1305,7 @@ struct MacNewRecordingSheet: View {
                         .overlay(RoundedRectangle(cornerRadius: WebUI.rMD, style: .continuous).strokeBorder(program?.id == p.id ? WebUI.accent : .clear, lineWidth: 1))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
                     .disabled(p.recording != nil)
                 }
             }
@@ -1375,7 +1375,7 @@ struct MacNewRecordingSheet: View {
                         .padding(8)
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
                 }
             }
         }
@@ -1526,7 +1526,7 @@ struct MacQualityPicker: View {
                         .overlay(RoundedRectangle(cornerRadius: WebUI.rMD, style: .continuous).strokeBorder(on ? WebUI.accent : WebUI.line, lineWidth: 1))
                         .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
                 }
             }
             if let compress, let opts = compressOptions {
@@ -1590,7 +1590,7 @@ struct MacQualityPicker: View {
                             .overlay(RoundedRectangle(cornerRadius: WebUI.rMD, style: .continuous).strokeBorder(on ? WebUI.accent : WebUI.line, lineWidth: 1))
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .skjoldPlainButton()
                     }
                 }
             }

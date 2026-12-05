@@ -210,7 +210,7 @@ struct HeroCarousel: View {
                 .frame(width: 40, height: 40)
                 .skjoldGlass(.clear, in: Circle(), interactive: true)
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .padding(.horizontal, 16)
         .opacity(items.count > 1 ? 1 : 0)
     }

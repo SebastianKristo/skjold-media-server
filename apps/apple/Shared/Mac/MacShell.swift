@@ -234,7 +234,7 @@ struct MacTopBar: View {
                         .frame(height: 40)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .help("Skjold Media – hjem")
                 .accessibilityLabel("Skjold Media – hjem")
                 if model.isDemo {
@@ -485,7 +485,7 @@ struct MacSidebarRow: View {
             .background(RoundedRectangle(cornerRadius: WebUI.rSM, style: .continuous).fill(hovering ? WebUI.fill : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .padding(.horizontal, 8)
         .overlay(alignment: .leading) {
             if active {

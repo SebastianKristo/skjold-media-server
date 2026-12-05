@@ -306,7 +306,7 @@ private struct PadLibraryHeader: View {
                             .frame(width: 44, height: 44)
                             .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
                     .accessibilityLabel("Tilbake")
                     // ‹ midt på 63,75 fra kanten og 57 ned (33 ned i feltet)
                     .padding(.leading, 41.75)
@@ -365,7 +365,7 @@ private struct PadLibraryTabs: View {
                             }
                             .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
                     .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
@@ -588,7 +588,7 @@ private struct PadLibraryBrowse: View {
                     } label: {
                         PadPill(title: episodes ? "Episoder" : kind.title, systemImage: nil)
                     }
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
                     .accessibilityLabel("Vis \(episodes ? "episoder" : kind.title.lowercased())")
                     if genre == nil {
                         Menu {
@@ -607,7 +607,7 @@ private struct PadLibraryBrowse: View {
                         } label: {
                             PadPill(title: filter.title, systemImage: "line.3.horizontal.decrease")
                         }
-                        .buttonStyle(.plain)
+                        .skjoldPlainButton()
                         .accessibilityLabel("Filter: \(filter.title)")
                     }
                     Menu {
@@ -621,7 +621,7 @@ private struct PadLibraryBrowse: View {
                     } label: {
                         PadPill(title: sort.label, systemImage: "arrow.down.to.line.compact")
                     }
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
                     .accessibilityLabel("Sorter: \(sort.label)")
                     Menu {
                         Button { Task { await reload() } } label: { Label("Oppdater", systemImage: "arrow.clockwise") }
@@ -634,7 +634,7 @@ private struct PadLibraryBrowse: View {
                             .frame(width: PadLibraryMetrics.pillHeight, height: PadLibraryMetrics.pillHeight)
                             .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.10), interactive: true)
                     }
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
                     .accessibilityLabel("Flere valg")
                 }
             }

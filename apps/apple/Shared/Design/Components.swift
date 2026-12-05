@@ -147,7 +147,7 @@ struct CardTextLink: View {
                 .underline(hovering)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel(accessibilityLabel)
         .accessibilityAddTraits(.isLink)
         #if os(iOS)

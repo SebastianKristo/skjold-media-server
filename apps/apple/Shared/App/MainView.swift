@@ -197,6 +197,7 @@ private struct CompactTabs: View {
             }
         }
         .tint(PadPlexColor.highlight)
+        .skjoldValgHaptikk(model.selectedTab)
         // Direkte-TV fra profilmenyen (fanelinjen har ikke plass til en sjette fane)
         .sheet(isPresented: $model.showLiveTV) {
             TabRoot {

@@ -734,7 +734,7 @@ struct NewProfileSheet: View {
                                         .frame(width: 52, height: 52)
                                         .background(Circle().fill(Color.white.opacity(emoji == value ? 0.22 : 0.06)))
                                 }
-                                .buttonStyle(.plain)
+                                .skjoldPlainButton()
                             }
                         }
                         .padding(.vertical, 6)
@@ -748,7 +748,7 @@ struct NewProfileSheet: View {
                                         .frame(width: 40, height: 40)
                                         .overlay(Circle().stroke(Color.white, lineWidth: color == value ? 3 : 0))
                                 }
-                                .buttonStyle(.plain)
+                                .skjoldPlainButton()
                                 .accessibilityLabel("Farge \(value)")
                             }
                         }

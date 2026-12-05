@@ -183,7 +183,7 @@ struct PlayerOptionsView: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -248,7 +248,7 @@ struct SubtitleSearchView: View {
                             }
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .skjoldPlainButton()
                         .disabled(downloadingId != nil)
                     }
                 }

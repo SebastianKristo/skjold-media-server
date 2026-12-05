@@ -19,6 +19,9 @@ extension KeyedDecodingContainer {
 struct SystemInfo: Codable, Hashable, Sendable {
     var name: String
     var version: String
+    /// Fast id for serveren (`serverId.ts`). Lokal forbindelse (ServerRoutes.swift) godtar en lokal adresse bare når
+    /// den svarer med samme id. nil på eldre servere.
+    var serverId: String?
     var setupRequired: Bool
     var remoteUrl: String?
     /// True when the request reached the server via Cloudflare / the internet.
@@ -36,6 +39,7 @@ struct SystemInfo: Codable, Hashable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         name = c.value(.name, "Skjold")
         version = c.value(.version, "")
+        serverId = c.optional(.serverId)
         setupRequired = c.value(.setupRequired, false)
         remoteUrl = c.optional(.remoteUrl)
         isRemote = c.value(.isRemote, false)

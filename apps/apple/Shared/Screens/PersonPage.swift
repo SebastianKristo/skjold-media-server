@@ -216,7 +216,7 @@ struct PersonPage: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .accessibilityHint("Viser hele biografien")
             }
             let facts = lifeFacts
@@ -344,7 +344,7 @@ struct PersonPage: View {
                     Button { library = lib } label: {
                         PersonLibraryCard(library: lib, serverName: serverName, size: metrics.cardSize)
                     }
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
                     .skjoldCardPress()
                 }
             }
@@ -433,7 +433,7 @@ private struct PersonLinkRow: View {
                                 .frame(width: metrics.circle, height: metrics.circle)
                                 .skjoldGlass(.clear, in: Circle(), tint: PersonColor.button, interactive: true)
                         }
-                        .buttonStyle(.plain)
+                        .skjoldPlainButton()
                         .accessibilityLabel(Self.label(link.kind))
                     }
                 }
@@ -450,9 +450,9 @@ private struct PersonLinkRow: View {
             .frame(width: metrics.shareWidth, height: metrics.circle)
             .skjoldGlass(.clear, in: Capsule(), tint: PersonColor.button, interactive: true)
         if let url = shareURL {
-            ShareLink(item: url, subject: Text(person.name)) { label }.buttonStyle(.plain)
+            ShareLink(item: url, subject: Text(person.name)) { label }.skjoldPlainButton()
         } else {
-            ShareLink(item: person.name) { label }.buttonStyle(.plain)
+            ShareLink(item: person.name) { label }.skjoldPlainButton()
         }
     }
 
@@ -583,7 +583,7 @@ private struct PersonVideoCard: View {
             .frame(width: size.width, alignment: .leading)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .skjoldCardPress()
     }
 }
@@ -651,7 +651,7 @@ private struct FilmographyView: View {
                                 }
                                 .contentShape(Capsule())
                         }
-                        .buttonStyle(.plain)
+                        .skjoldPlainButton()
                         .accessibilityAddTraits(isOn ? .isSelected : [])
                     }
                 }
@@ -678,7 +678,7 @@ private struct FilmographyRow: View {
     var body: some View {
         if let itemId = entry.itemId {
             NavigationLink(value: Route.item(itemId)) { content }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
         } else {
             content
         }

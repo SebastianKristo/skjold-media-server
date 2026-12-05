@@ -67,7 +67,7 @@ struct PlayerTitleLinkButton: View {
                     .underline(hovering)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .accessibilityLabel(link.accessibilityLabel)
             .accessibilityAddTraits(.isLink)
             #if os(macOS)

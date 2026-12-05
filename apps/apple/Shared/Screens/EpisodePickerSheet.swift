@@ -67,7 +67,7 @@ struct EpisodePickerSheet: View {
                             .overlay { if on { Capsule().strokeBorder(Color.white.opacity(0.45), lineWidth: 1) } }
                             .contentShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
                 }
             }
             .padding(.horizontal, 20)
@@ -84,7 +84,7 @@ struct EpisodePickerSheet: View {
                 Text("Fikk ikke hentet episodene.").font(.subheadline).foregroundStyle(.white.opacity(0.75))
                 Button("Prøv igjen") { Task { await loadSeasons() } }
                     .font(.subheadline.weight(.semibold))
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
                     .padding(.horizontal, 18).frame(height: 34)
                     .background(Capsule().fill(Color.white.opacity(0.14)))
             }
@@ -146,7 +146,7 @@ struct EpisodePickerSheet: View {
                 .background(Capsule().fill(Color.white.opacity(phone ? 0.1 : 0.12)))
                 .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
     }
 
     // MARK: Data
@@ -252,7 +252,7 @@ private struct EpisodePickerRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel([episode.episodeNumber.map { "Episode \($0)" }, episode.episodeName].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(current ? .isSelected : [])
     }
@@ -301,7 +301,7 @@ private struct EpisodePickerRow: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel([episode.episodeNumber.map { "Episode \($0)" }, episode.episodeName].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(current ? .isSelected : [])
     }

@@ -332,7 +332,7 @@ struct MacCollectionPicker: View {
                                 .padding(8)
                                 .contentShape(Rectangle())
                             }
-                            .buttonStyle(.plain)
+                            .skjoldPlainButton()
                         }
                     }
                 }

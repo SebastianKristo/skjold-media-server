@@ -351,7 +351,7 @@ private struct MacActivityRow: View {
             .background(RoundedRectangle(cornerRadius: WebUI.rSM).fill(hovering ? WebUI.fill : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .padding(.horizontal, -10)
         .onHover { hovering = $0 }
     }

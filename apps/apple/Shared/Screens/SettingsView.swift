@@ -252,7 +252,14 @@ struct SettingsView: View {
             if let version = model.serverInfo?.version, !version.isEmpty {
                 LabeledContent("Versjon", value: version)
             }
-            LabeledContent("Tilkobling", value: model.serverInfo?.isRemote == true ? "Via internett" : "Lokalt nettverk")
+            // Lokal forbindelse (Networking/ServerRoutes.swift): hvilken adresse appen bruker nå, som et glassmerke.
+            LabeledContent("Tilkobling") {
+                ConnectionRouteBadge(routes: model.routes)
+            }
+            Toggle("Foretrekk lokal forbindelse", isOn: Binding(
+                get: { model.routes.preferLocal },
+                set: { model.routes.preferLocal = $0 }
+            ))
             #if !os(tvOS)
             if model.isAdmin, let url = model.serverURL {
                 Button("Åpne administrasjon i nettleseren") { openURL(url) }
@@ -262,8 +269,11 @@ struct SettingsView: View {
         } header: {
             Text("Server")
         } footer: {
-            if model.isAdmin {
-                Text("Biblioteker, brukere, metadata-nøkler og fjerntilgang administreres i nettleseren.")
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Hjemme bruker appen serverens lokale adresse, så den virker selv om internett er nede.")
+                if model.isAdmin {
+                    Text("Biblioteker, brukere, metadata-nøkler og fjerntilgang administreres i nettleseren.")
+                }
             }
         }
     }
@@ -320,7 +330,7 @@ struct SettingsView: View {
                 }
             }
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel(choice.title)
         .accessibilityAddTraits(selected ? .isSelected : [])
     }

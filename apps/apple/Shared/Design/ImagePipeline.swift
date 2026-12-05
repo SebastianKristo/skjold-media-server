@@ -174,6 +174,12 @@ final class ImagePipeline: @unchecked Sendable {
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return url.absoluteString }
         components.queryItems = components.queryItems?.filter { $0.name != "token" }
         if components.queryItems?.isEmpty == true { components.queryItems = nil }
+        // Serverens egne bilder: samme nøkkel på alle adressene (lokal forbindelse bytter mellom LAN og internett).
+        if components.path.hasPrefix("/api/images/"), components.host != DemoMode.baseURL.host() {
+            components.scheme = nil
+            components.host = nil
+            components.port = nil
+        }
         return components.string ?? url.absoluteString
     }
 

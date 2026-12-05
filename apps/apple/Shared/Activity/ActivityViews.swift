@@ -29,7 +29,7 @@ private struct ActivityRingButtonContent: View {
                 .frame(width: PhoneMetrics.regular ? 40 : 36, height: 36)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel(running > 0 ? "Aktivitet – \(running) \(running == 1 ? "oppgave kjører" : "oppgaver kjører")" : "Aktivitet")
         .popover(isPresented: $open) {
             ActivityPanel { open = false }
@@ -268,7 +268,7 @@ private struct ActivityScanAllButton: View {
                 .contentShape(Capsule())
                 .skjoldGlass(in: Capsule(), interactive: true)
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
     }
 }
 
@@ -309,7 +309,7 @@ struct LibraryAdminChip: View {
                     .contentShape(Circle())
                     .skjoldGlass(in: Circle(), interactive: true)
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .accessibilityLabel("Flere valg for \(kind.title)")
         }
     }

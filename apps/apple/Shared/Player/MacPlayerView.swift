@@ -461,7 +461,7 @@ struct MacPlayerScreen: View {
                     .contentShape(Circle())
                     .skjoldGlass(.clear, in: Circle(), tint: Color.black.opacity(0.6), interactive: true)
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .accessibilityLabel(controller.isPaused ? "Spill av" : "Pause")
             .help(controller.isPaused ? "Spill av (mellomrom)" : "Pause (mellomrom)")
             barButton("goforward.30", label: "Frem 30 sekunder", size: 16) { controller.skip(by: 30); poke() }
@@ -524,7 +524,7 @@ struct MacPlayerScreen: View {
                                 .padding(.vertical, 10)
                                 .skjoldGlass(in: Capsule(), interactive: true)
                         }
-                        .buttonStyle(.plain)
+                        .skjoldPlainButton()
                         .keyboardShortcut("s", modifiers: [])
                         .skjoldGlassID("playerAction", in: glassSpace)
                         .transition(.opacity.combined(with: .move(edge: .trailing)))
@@ -610,7 +610,7 @@ struct MacPlayerScreen: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .help("Åpne spilleren")
                 .accessibilityLabel("Åpne spilleren")
                 GlassGroup(spacing: 8) {
@@ -658,7 +658,7 @@ struct MacPlayerScreen: View {
                 .contentShape(Circle())
                 .skjoldGlass(.clear, in: Circle(), tint: Color.black.opacity(0.35), interactive: true)
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel(label)
         .help(label)
     }
@@ -712,7 +712,7 @@ struct MacPlayerScreen: View {
                 .frame(width: 34, height: 34)
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel(label)
         .help(help ?? label)
     }
@@ -1017,7 +1017,7 @@ struct MacPlaybackSettingsPanel: View {
                                 .foregroundStyle(Theme.accent)
                                 .frame(minWidth: 62)
                         }
-                        .buttonStyle(.plain)
+                        .skjoldPlainButton()
                         .help("Nullstill")
                         step("+0,1", 0.1)
                         step("+1", 1)
@@ -1120,7 +1120,7 @@ struct MacPlaybackSettingsPanel: View {
             .contentShape(Rectangle())
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .menuIndicator(.hidden)
         .fixedSize()
     }
@@ -1144,7 +1144,7 @@ struct MacPlaybackSettingsPanel: View {
                 .frame(minWidth: 34, minHeight: 22)
                 .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(Color.white.opacity(0.12)))
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel("\(title) sekund")
     }
 }
@@ -1217,7 +1217,7 @@ struct MacPlayerMoreMenu: View {
             .frame(height: 32)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
     }
 }
 

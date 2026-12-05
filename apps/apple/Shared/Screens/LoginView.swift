@@ -114,7 +114,7 @@ struct LoginView: View {
                                 .frame(width: 40, height: 40)
                                 .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .skjoldPlainButton()
                         .accessibilityLabel(showPassword ? "Skjul passord" : "Vis passord")
                     }
                 }
@@ -258,7 +258,7 @@ struct LoginView: View {
             .contentShape(Capsule())
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         #if !os(tvOS)
         .menuIndicator(.hidden)
         #endif

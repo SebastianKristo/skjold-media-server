@@ -245,7 +245,7 @@ private struct MacDetailView: View {
             Group {
                 if let showId = (isEpisode || isSeason) ? detail.showId : nil {
                     Button { router.go(.item(showId)) } label: { Text(mainTitle) }
-                        .buttonStyle(.plain)
+                        .skjoldPlainButton()
                 } else {
                     Text(mainTitle)
                 }
@@ -300,7 +300,7 @@ private struct MacDetailView: View {
             HStack(spacing: 0) {
                 if let s = detail.seasonNumber {
                     if let seasonId = detail.seasonId {
-                        Button("Sesong \(s)") { router.go(.item(seasonId)) }.buttonStyle(.plain)
+                        Button("Sesong \(s)") { router.go(.item(seasonId)) }.skjoldPlainButton()
                     } else {
                         Text("Sesong \(s)")
                     }
@@ -504,7 +504,7 @@ private struct MacDetailView: View {
                 .contentShape(Circle())
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .menuIndicator(.hidden)
         .fixedSize()
         .help("Flere valg")
@@ -533,7 +533,7 @@ private struct MacDetailView: View {
                     .font(.web(WebUI.fsControl, .semibold))
                     .foregroundStyle(WebUI.text)
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
             }
         }
         .frame(maxWidth: 860, alignment: .leading)
@@ -623,7 +623,7 @@ private struct MacDetailView: View {
                 Button { router.go(.person(credit.personId)) } label: {
                     Text(credit.name + (index < list.count - 1 ? ", " : ""))
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
             }
         }
     }
@@ -641,7 +641,7 @@ private struct MacDetailView: View {
             pickLabel(subLabel)
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .menuIndicator(.hidden)
         .fixedSize()
     }
@@ -658,7 +658,7 @@ private struct MacDetailView: View {
             pickLabel(versionName(current, detail.mediaSources.firstIndex(of: current) ?? 0))
         }
         .menuStyle(.button)
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .menuIndicator(.hidden)
         .fixedSize()
     }

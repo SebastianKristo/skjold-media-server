@@ -221,7 +221,7 @@ struct LibraryView: View {
             .contentShape(Capsule())
             .skjoldGlass(in: Capsule(), interactive: true)
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel("Sorter: \(sort.label)")
         .onChange(of: sort) { _, newValue in
             ascending = newValue.defaultAscending
@@ -335,7 +335,7 @@ struct FilterChip: View {
         .buttonStyle(.bordered)
         .tint(isOn ? Theme.accent : nil)
         #else
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         #endif
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }

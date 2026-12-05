@@ -578,7 +578,7 @@ struct LivePlayerView: View {
                 .frame(height: 38)
                 .skjoldGlass(in: Capsule(), tint: LiveColor.live.opacity(0.85), interactive: true)
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityHint("Hopp til direktesendingen")
         #endif
     }
@@ -613,7 +613,7 @@ struct LivePlayerView: View {
                 .contentShape(Circle())
                 .skjoldGlass(.clear, in: Circle(), interactive: true)
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
         .accessibilityLabel(label)
@@ -733,7 +733,7 @@ struct LivePlayerView: View {
         .buttonStyle(LiveRowButtonStyle())
         .focused($focus, equals: .channel(channel.id))
         #else
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         #endif
         .accessibilityAddTraits(isCurrent ? .isSelected : [])
     }

@@ -206,7 +206,7 @@ struct MacTopSearch: View {
                 .frame(width: 28, height: 28)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .help(label)
         .accessibilityLabel(label)
     }
@@ -295,7 +295,7 @@ struct MacSearchDropdown: View {
                 .frame(height: 42)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
         }
         .webPopSurface()
         .task(id: query) { await load() }
@@ -361,7 +361,7 @@ private struct MacSearchHitRow: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             if case .item = hit, active {
                 Button(action: onPlay) {
                     Image(systemName: "play.fill")
@@ -504,7 +504,7 @@ private struct MacActivityPanel: View {
                     .frame(maxWidth: .infinity, minHeight: 36)
                     .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
         }
         .padding(8)
         .frame(width: 340)
@@ -661,7 +661,7 @@ private struct MacAppSwitcherPanel: View {
                         .frame(width: 84)
                         .opacity(app.url == nil && app.her != true ? 0.45 : 1)
                     }
-                    .buttonStyle(.plain)
+                    .skjoldPlainButton()
                     .disabled(app.url == nil)
                     .help(app.description ?? (app.name ?? app.id))
                 }
@@ -729,7 +729,7 @@ struct MacAccountButton: View {
             .background(Capsule().fill(hovering || open ? WebUI.fill : .clear))
             .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .onHover { hovering = $0 }
         .help("Konto")
         .accessibilityLabel("Konto: \(model.user?.displayName ?? "")")
@@ -843,7 +843,7 @@ struct MacMenuRow: View {
             .background(RoundedRectangle(cornerRadius: WebUI.rSM, style: .continuous).fill(hovering ? WebUI.fillHover : .clear))
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .onHover { hovering = $0 }
     }
 }

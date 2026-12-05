@@ -270,7 +270,7 @@ struct MacPosterCard: View {
                 .skjoldGlass(.clear, in: Circle(), interactive: true)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .help(label)
         .accessibilityLabel(label)
     }
@@ -687,7 +687,7 @@ struct MacShelf<Element, Card: View>: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .font(.web(WebUI.fsHeading, .bold))
             .foregroundStyle(WebUI.text)
         } else {
@@ -749,7 +749,7 @@ struct MacPageHeader<Tools: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 if let onTitle {
                     Button(action: onTitle) { Text(title) }
-                        .buttonStyle(.plain)
+                        .skjoldPlainButton()
                         .font(.web(WebUI.fsHeadline, .semibold))
                 } else {
                     Text(title).font(.web(WebUI.fsHeadline, .semibold))
@@ -817,7 +817,7 @@ struct MacUnderlineTab: View {
                 }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.2), value: active)
         .accessibilityAddTraits(active ? .isSelected : [])
@@ -851,7 +851,7 @@ struct MacCapsuleTabs<Value: Hashable>: View {
                         }
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .accessibilityAddTraits(active ? .isSelected : [])
             }
         }
@@ -896,7 +896,7 @@ struct MacLibraryMenu: View {
                     .contentShape(Circle())
             }
             .menuStyle(.button)
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .menuIndicator(.hidden)
             .fixedSize()
             .help("Valg for \(library.name)")

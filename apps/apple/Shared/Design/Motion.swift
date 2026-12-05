@@ -167,6 +167,7 @@ struct PressScaleStyle: ButtonStyle {
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
                 .opacity(configuration.isPressed ? 0.9 : 1)
                 .animation(Motion.press, value: configuration.isPressed)
+                .skjoldTrykkHaptikk(configuration.isPressed)
             #endif
         }
     }
@@ -190,10 +191,117 @@ struct CardPressStyle: ButtonStyle {
                 .scaleEffect(configuration.isPressed && !reduceMotion ? 0.97 : 1)
                 .opacity(configuration.isPressed ? 0.92 : 1)
                 .animation(Motion.press, value: configuration.isPressed)
+                .skjoldTrykkHaptikk(configuration.isPressed)
+        }
+    }
+}
+
+/// Knapper som før var `.plain` (ikonknapper, rader, lenker): dempes og krymper litt mens de holdes, med et lett dunk.
+/// Store flater (over 220 pt høye, f.eks. et usynlig lag over hele spilleren) dempes bare. Ser ellers ut som `.plain`.
+/// Brukes via `skjoldPlainButton()`, som gir `.plain` på Mac og Apple TV (der har knappene systemets egen respons).
+struct TrykkPlainStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        TrykkPlainBody(configuration: configuration)
+    }
+
+    private struct TrykkPlainBody: View {
+        let configuration: ButtonStyleConfiguration
+        @Environment(\.accessibilityReduceMotion) private var reduceMotion
+        @Environment(\.isEnabled) private var isEnabled
+        @State private var hoyde: CGFloat = 0
+
+        var body: some View {
+            let trykket = configuration.isPressed && isEnabled
+            let liten = hoyde < 220
+            configuration.label
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { hoyde = $0 }
+                .opacity(trykket ? (liten ? 0.6 : 0.85) : 1)
+                .scaleEffect(trykket && liten && !reduceMotion ? 0.96 : 1)
+                .animation(Motion.press, value: configuration.isPressed)
+                .skjoldTrykkHaptikk(trykket)
         }
     }
 }
 #endif
+
+#if os(iOS)
+/// `.plain` med et lett dunk når knappen trykkes ned.
+struct KunHaptikkStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.skjoldTrykkHaptikk(configuration.isPressed)
+    }
+}
+#endif
+
+// MARK: - Haptikk (iPhone og iPad)
+//
+// Lett dunk når en knapp trykkes ned, valg-dunk når fanen byttes, og varsel ved feil og suksess.
+// Mac og Apple TV har ingen haptikk her.
+
+enum Haptikk {
+    static func lett() {
+        #if os(iOS)
+        UIImpactFeedbackGenerator(style: .light).impactOccurred(intensity: 0.8)
+        #endif
+    }
+    static func valg() {
+        #if os(iOS)
+        UISelectionFeedbackGenerator().selectionChanged()
+        #endif
+    }
+    static func suksess() {
+        #if os(iOS)
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+        #endif
+    }
+    static func feil() {
+        #if os(iOS)
+        UINotificationFeedbackGenerator().notificationOccurred(.error)
+        #endif
+    }
+}
+
+extension View {
+    /// Lett dunk når `pressed` blir sann (knappen trykkes ned).
+    @ViewBuilder
+    func skjoldTrykkHaptikk(_ pressed: Bool) -> some View {
+        #if os(iOS)
+        self.sensoryFeedback(.impact(weight: .light, intensity: 0.8), trigger: pressed) { _, ny in ny }
+        #else
+        self
+        #endif
+    }
+
+    /// Valg-dunk når `verdi` endres (faner, filtre, segmenter).
+    @ViewBuilder
+    func skjoldValgHaptikk<V: Equatable>(_ verdi: V) -> some View {
+        #if os(iOS)
+        self.sensoryFeedback(.selection, trigger: verdi)
+        #else
+        self
+        #endif
+    }
+
+    /// Som `.plain`, men med et lett dunk på iPhone og iPad. For glassknapper som har systemets egen trykkeffekt.
+    @ViewBuilder
+    func skjoldPlainHaptikkButton() -> some View {
+        #if os(iOS)
+        self.buttonStyle(KunHaptikkStyle())
+        #else
+        self.buttonStyle(.plain)
+        #endif
+    }
+
+    /// Trykkrespons for knapper som ellers ville vært `.plain` (se `TrykkPlainStyle`).
+    @ViewBuilder
+    func skjoldPlainButton() -> some View {
+        #if os(iOS)
+        self.buttonStyle(TrykkPlainStyle())
+        #else
+        self.buttonStyle(.plain)
+        #endif
+    }
+}
 
 extension View {
     /// Trykkrespons for kort: `CardPressStyle` på iPhone, iPad og Mac, `.plain` på Apple TV (fokusløftet tar over).

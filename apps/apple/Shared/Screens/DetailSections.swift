@@ -262,7 +262,7 @@ struct SeasonPickerSheet: View {
                             .padding(.vertical, 10)
                             .contentShape(Rectangle())
                         }
-                        .buttonStyle(.plain)
+                        .skjoldPlainButton()
                         Rectangle().fill(Color.white.opacity(0.1)).frame(height: 0.5).padding(.horizontal, 16)
                     }
                 }
@@ -278,7 +278,7 @@ struct SeasonPickerSheet: View {
                         .background(Capsule().fill(Color.white.opacity(0.12)))
                         .contentShape(Capsule())
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .padding(.horizontal, 24)
                 .padding(.vertical, 18)
             }
@@ -378,7 +378,7 @@ struct CreditsListSheet: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
     }
 }
 #endif

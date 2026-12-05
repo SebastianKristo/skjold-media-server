@@ -565,7 +565,7 @@ struct PartyRoomView: View {
                 } label: {
                     Image(systemName: "xmark").font(.footnote.weight(.bold)).frame(width: 30, height: 30)
                 }
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .foregroundStyle(.white.opacity(0.6))
                 .accessibilityLabel("Fjern forslaget \(s.item.mainTitle)")
             }
@@ -651,7 +651,7 @@ struct PartyRoomView: View {
                     Image(systemName: "ellipsis").frame(width: 28, height: 28)
                 }
                 .menuStyle(.button)
-                .buttonStyle(.plain)
+                .skjoldPlainButton()
                 .foregroundStyle(.white.opacity(0.6))
                 .accessibilityLabel("Valg for \(member.name)")
             }

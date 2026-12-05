@@ -105,7 +105,7 @@ struct MacPersonPage: View {
                                     }
                                     .font(.web(WebUI.fsControl, .semibold))
                                 }
-                                .buttonStyle(.plain)
+                                .skjoldPlainButton()
                             }
                         }
                         .frame(maxWidth: 860, alignment: .leading)
@@ -349,7 +349,7 @@ private struct MacCollectionTile: View {
             }
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.2), value: hovering)
     }
@@ -431,7 +431,7 @@ struct MacCollectionPage: View {
                                     .contentShape(Circle())
                             }
                             .menuStyle(.button)
-                            .buttonStyle(.plain)
+                            .skjoldPlainButton()
                             .menuIndicator(.hidden)
                             .fixedSize()
                         }

@@ -107,7 +107,7 @@ private struct MiniPlayerBar: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .skjoldPlainButton()
             .accessibilityLabel("Åpne spilleren")
             .accessibilityHint("Viser spilleren i full skjerm igjen")
 
@@ -211,7 +211,7 @@ private struct MiniPlayerButton: View {
                 .frame(width: 42, height: 42)
                 .contentShape(Circle())
         }
-        .buttonStyle(.plain)
+        .skjoldPlainButton()
         .accessibilityLabel(label)
     }
 }
