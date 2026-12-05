@@ -110,6 +110,7 @@ final class AppModel {
         if let serverURL { routes.load(entered: serverURL) }
         routes.allowsLocal = { [weak self] in self?.network.isCellularOnly != true }
         routes.isEnabled = { [weak self] in self?.isDemo != true }
+        routes.vpnActive = { [weak self] in self?.network.isVPN == true }
         routes.onRouteChange = { [weak self] info in
             guard let self, !self.isDemo else { return }
             // Svaret fra den nye ruten: riktig `isRemote` (kvaliteten) og eventuelt ny serverId.
@@ -657,6 +658,16 @@ final class AppModel {
             let before = routes.active
             await routes.evaluate(maxAge: maxAge)
             // Ny rute mens appen er innlogget: hent økten på nytt (kø med fremdrift, nedlastinger som venter).
+            if phase == .ready, !ServerRoutes.same(before, routes.active) { await refreshSession(routeMaxAge: .infinity) }
+        }
+    }
+
+    /// «Sjekk tilkoblingen» i Innstillinger: let på hjemmenettet på nytt og bytt til den lokale adressen hvis den finnes.
+    func recheckConnection() {
+        guard !isDemo, serverURL != nil, phase != .launching else { return }
+        Task {
+            let before = routes.active
+            await routes.recheck()
             if phase == .ready, !ServerRoutes.same(before, routes.active) { await refreshSession(routeMaxAge: .infinity) }
         }
     }

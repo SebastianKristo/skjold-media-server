@@ -11,6 +11,8 @@ final class NetworkMonitor {
     private(set) var isConstrained = false
     /// Mobilnett uten Wi-Fi og kabel: lokal forbindelse (ServerRoutes) hopper over de lokale adressene.
     private(set) var isCellularOnly = false
+    /// En VPN (eller et annet tunnel-grensesnitt) bærer trafikken. Brukes bare i forklaringen om lokal forbindelse.
+    private(set) var isVPN = false
 
     /// Called on the main actor when connectivity comes back.
     @ObservationIgnored var onReconnect: (() -> Void)?
@@ -28,6 +30,7 @@ final class NetworkMonitor {
             let connected = path.status == .satisfied
             let expensive = path.isExpensive
             let constrained = path.isConstrained
+            let vpn = path.usesInterfaceType(.other)
             let wifiOrWired = path.usesInterfaceType(.wifi) || path.usesInterfaceType(.wiredEthernet)
                 || path.availableInterfaces.contains { $0.type == .wifi || $0.type == .wiredEthernet }
             let cellularOnly = !wifiOrWired && (path.usesInterfaceType(.cellular)
@@ -38,18 +41,19 @@ final class NetworkMonitor {
                 + path.gateways.map { "\($0)" }).joined(separator: "|")
             Task { @MainActor in
                 self.apply(connected: connected, expensive: expensive, constrained: constrained,
-                           cellularOnly: cellularOnly, signature: signature)
+                           cellularOnly: cellularOnly, vpn: vpn, signature: signature)
             }
         }
         monitor.start(queue: DispatchQueue(label: "no.skjold.network-monitor"))
     }
 
-    private func apply(connected: Bool, expensive: Bool, constrained: Bool, cellularOnly: Bool, signature: String) {
+    private func apply(connected: Bool, expensive: Bool, constrained: Bool, cellularOnly: Bool, vpn: Bool, signature: String) {
         let cameBack = connected && !isConnected
         if isConnected != connected { isConnected = connected }
         if isExpensive != expensive { isExpensive = expensive }
         if isConstrained != constrained { isConstrained = constrained }
         if isCellularOnly != cellularOnly { isCellularOnly = cellularOnly }
+        if isVPN != vpn { isVPN = vpn }
         if cameBack { onReconnect?() }
         // Første svar ved oppstart er ingen endring (oppstarten sjekker rutene selv).
         let previous = self.signature

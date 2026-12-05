@@ -256,6 +256,15 @@ struct SettingsView: View {
             LabeledContent("Tilkobling") {
                 ConnectionRouteBadge(routes: model.routes)
             }
+            if let note = model.routes.localNote {
+                Text(note)
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            if !model.routes.isLocal {
+                Button(model.routes.isSearching ? "Leter på hjemmenettet …" : "Sjekk tilkoblingen") { model.recheckConnection() }
+                    .disabled(model.routes.isSearching || model.routes.isChecking)
+            }
             Toggle("Foretrekk lokal forbindelse", isOn: Binding(
                 get: { model.routes.preferLocal },
                 set: { model.routes.preferLocal = $0 }

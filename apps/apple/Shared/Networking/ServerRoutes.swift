@@ -35,10 +35,17 @@ struct ServerAddressSet: Codable, Equatable, Sendable {
     var entered: URL
     var remote: URL?
     var local: [URL] = []
+    /// Lokale adresser appen fant selv på hjemmenettet (LocalDiscovery), når serveren ikke kjente noen.
+    var found: [URL]? = nil
+
+    /// Lokale adresser: serverens og de appen fant selv.
+    var localCandidates: [URL] {
+        ServerRoutes.unique(local + (found ?? []))
+    }
 
     /// Alle adressene, uten like.
     var all: [URL] {
-        ServerRoutes.unique([entered] + local + [remote].compactMap { $0 })
+        ServerRoutes.unique([entered] + localCandidates + [remote].compactMap { $0 })
     }
 }
 
@@ -57,6 +64,12 @@ final class ServerRoutes {
     /// Siste sjekk fant ingen adresse som svarte.
     private(set) var unreachable = false
     private(set) var isChecking = false
+    /// Leter etter serveren på hjemmenettet (LocalDiscovery).
+    private(set) var isSearching = false
+    /// Lokale adresser som ikke svarte ved siste sjekk.
+    private(set) var silentLocal: [URL] = []
+    /// Siste søk på hjemmenettet fant ikke serveren.
+    private(set) var searchMissed = false
 
     /// «Foretrekk lokal forbindelse» (på som standard). Av: den innskrevne og den eksterne prøves først.
     var preferLocal: Bool {
@@ -73,6 +86,10 @@ final class ServerRoutes {
     @ObservationIgnored var allowsLocal: () -> Bool = { true }
     /// Demoen bruker ingen ruter.
     @ObservationIgnored var isEnabled: () -> Bool = { true }
+    /// En VPN er på (bare for forklaringen: en VPN uten «tillat lokalt nettverk» stenger for hjemmenettet).
+    @ObservationIgnored var vpnActive: () -> Bool = { false }
+    /// Nettet vi sist lette på, og når: samme nett søkes høyst hvert tiende minutt.
+    @ObservationIgnored private var lastSearch: (key: String, at: Date)?
 
     @ObservationIgnored private var inFlight: Task<Void, Never>?
     @ObservationIgnored private var lastCheck = Date.distantPast
@@ -113,7 +130,10 @@ final class ServerRoutes {
     func connect(entered: URL, info: SystemInfo) {
         let old = addresses
         var set = ServerAddressSet(serverId: info.serverId, entered: entered, remote: Self.url(info.remoteUrl))
-        if let id = info.serverId, old?.serverId == id { set.local = old?.local ?? [] }
+        if let id = info.serverId, old?.serverId == id {
+            set.local = old?.local ?? []
+            set.found = old?.found
+        }
         addresses = set
         save()
         use(entered, kind: .entered)
@@ -127,7 +147,10 @@ final class ServerRoutes {
         var newId = false
         if let id = info.serverId, id != set.serverId {
             // Lokale adresser fra en annen server hører ikke til denne.
-            if set.serverId != nil { set.local = [] }
+            if set.serverId != nil {
+                set.local = []
+                set.found = nil
+            }
             set.serverId = id
             newId = true
         }
@@ -187,8 +210,8 @@ final class ServerRoutes {
     /// Oppstart: bare de lokale adressene (høyst ca. 1,5 s), så biblioteket hjemme lastes lokalt fra første stund.
     /// Ingenting her går ut av huset.
     func preferLocalAtLaunch() async {
-        guard isEnabled(), preferLocal, allowsLocal(), let set = addresses, let id = set.serverId, !set.local.isEmpty else { return }
-        if let hit = await Self.firstMatching(set.local, serverId: id, timeout: Self.localTimeout) {
+        guard isEnabled(), preferLocal, allowsLocal(), let set = addresses, let id = set.serverId, !set.localCandidates.isEmpty else { return }
+        if let hit = await Self.firstMatching(set.localCandidates, serverId: id, timeout: Self.localTimeout) {
             use(hit.url, kind: .local, info: hit.info)
         }
     }
@@ -200,23 +223,65 @@ final class ServerRoutes {
             isChecking = false
             lastCheck = Date()
         }
-        let canLocal = allowsLocal() && set.serverId != nil && !set.local.isEmpty
+        let locals = set.localCandidates
+        let canLocal = allowsLocal() && set.serverId != nil && !locals.isEmpty
+        silentLocal = []
         // 1. Hjemme: de lokale adressene, med kort tidsavbrudd. Godtas bare med riktig serverId.
-        if preferLocal, canLocal, let id = set.serverId,
-           let hit = await Self.firstMatching(set.local, serverId: id, timeout: Self.localTimeout) {
-            use(hit.url, kind: .local, info: hit.info)
-            return
+        if preferLocal, canLocal, let id = set.serverId {
+            if let hit = await Self.firstMatching(locals, serverId: id, timeout: Self.localTimeout) {
+                use(hit.url, kind: .local, info: hit.info)
+                return
+            }
+            silentLocal = locals
         }
         // 2. Ellers: den innskrevne, så den eksterne (og de lokale til slutt når «Foretrekk lokal» er av).
         var order = [set.entered] + [set.remote].compactMap { $0 }
-        if !preferLocal, canLocal { order += set.local }
+        if !preferLocal, canLocal { order += locals }
         order = Self.unique(order)
         if let hit = await Self.firstInOrder(order, serverId: set.serverId, timeout: Self.fallbackTimeout) {
             use(hit.url, kind: Self.kind(of: hit.url, in: set), info: hit.info)
+            // 3. Ikke lokalt, men på Wi-Fi eller kabel: let etter serveren på hjemmenettet i bakgrunnen.
+            if !isLocal { searchLocalNetwork() }
             return
         }
+        searchLocalNetwork()
         // Ingen svarte: behold ruten (den kan komme tilbake), men vis at vi ikke er tilkoblet.
         unreachable = true
+    }
+
+    /// Spør hjemmenettet etter serveren (LocalDiscovery) når ingen kjent lokal adresse svarte. Blokkerer ingenting:
+    /// funnet byttes ruten til den lokale adressen, og den huskes til neste gang.
+    private func searchLocalNetwork() {
+        guard isEnabled(), preferLocal, allowsLocal(), !isSearching, let set = addresses, let id = set.serverId,
+              let subnet = LocalDiscovery.currentSubnet() else { return }
+        if let last = lastSearch, last.key == subnet.key, Date().timeIntervalSince(last.at) < 600 { return }
+        lastSearch = (subnet.key, Date())
+        let ports = LocalDiscovery.ports(for: set)
+        isSearching = true
+        searchMissed = false
+        StartupLog.step("rute: leter etter serveren på \(subnet.key)")
+        Task {
+            let hit = await LocalDiscovery.scan(hosts: subnet.hosts, ports: ports, serverId: id)
+            isSearching = false
+            guard let hit else {
+                searchMissed = true
+                return
+            }
+            guard var current = addresses, current.serverId == id else { return }
+            current.found = Self.unique([hit.url] + (current.found ?? []))
+            addresses = current
+            save()
+            silentLocal = []
+            StartupLog.step("rute: fant serveren på hjemmenettet \(hit.url.host() ?? "")")
+            if preferLocal, !isLocal { use(hit.url, kind: .local, info: hit.info) }
+        }
+    }
+
+    /// «Sjekk tilkoblingen»: let på hjemmenettet på nytt selv om vi nettopp gjorde det.
+    func recheck() async {
+        lastSearch = nil
+        searchMissed = false
+        await evaluate(maxAge: 0)
     }
 
     private func use(_ url: URL, kind: ServerRouteKind, info: SystemInfo? = nil) {
@@ -256,6 +321,29 @@ final class ServerRoutes {
         if unreachable { return "Får ikke kontakt med serveren" }
         if isLocal { return "Tilkoblet lokalt (\(active.host() ?? ""))" }
         return "Tilkoblet via internett"
+    }
+
+    /// Hvorfor appen ikke bruker den lokale adressen (vises under merket i Innstillinger). nil når alt er som det skal.
+    var localNote: String? {
+        guard preferLocal, active != nil, !isLocal, let set = addresses else { return nil }
+        if !allowsLocal() { return "På mobilnett går tilkoblingen via internett. Lokal forbindelse brukes på Wi-Fi og kabel." }
+        if set.serverId == nil { return "Serveren må oppdateres før appen kan bruke lokal forbindelse." }
+        if isSearching { return "Leter etter serveren på hjemmenettet …" }
+        var text: String
+        if !silentLocal.isEmpty {
+            let list = silentLocal.map { url in [url.host(), url.port.map(String.init)].compactMap { $0 }.joined(separator: ":") }
+            text = "Den lokale adressen svarte ikke (\(list.joined(separator: ", ")))."
+        } else if searchMissed {
+            text = "Fant ikke serveren på dette nettet."
+        } else {
+            return nil
+        }
+        if vpnActive() {
+            text += " En VPN er på: tillat lokalt nettverk (LAN) i VPN-appen, eller slå den av hjemme."
+        } else if searchMissed {
+            text += " En administrator kan legge inn «Lokal adresse» under Fjerntilgang i nettleseren."
+        }
+        return text
     }
 
     var isLocal: Bool {
@@ -341,7 +429,7 @@ final class ServerRoutes {
     }
 
     private static func kind(of url: URL, in set: ServerAddressSet) -> ServerRouteKind {
-        if set.local.contains(where: { same($0, url) }) { return .local }
+        if set.localCandidates.contains(where: { same($0, url) }) { return .local }
         if same(set.remote, url) { return .remote }
         return .entered
     }

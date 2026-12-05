@@ -301,8 +301,15 @@ private struct MacAccountSettings: View {
                     Button("Bytt server") { model.changeServer() }.buttonStyle(.web)
                 }
                 // Lokal forbindelse (Networking/ServerRoutes.swift)
-                MacSettingsRow(title: "Tilkobling", detail: "Hjemme bruker appen serverens lokale adresse, så den virker selv om internett er nede.") {
-                    ConnectionRouteBadge(routes: model.routes)
+                MacSettingsRow(title: "Tilkobling", detail: model.routes.localNote ?? "Hjemme bruker appen serverens lokale adresse, så den virker selv om internett er nede.") {
+                    HStack(spacing: 10) {
+                        if !model.routes.isLocal {
+                            Button(model.routes.isSearching ? "Leter …" : "Sjekk tilkoblingen") { model.recheckConnection() }
+                                .buttonStyle(.web)
+                                .disabled(model.routes.isSearching || model.routes.isChecking)
+                        }
+                        ConnectionRouteBadge(routes: model.routes)
+                    }
                 }
                 MacSettingsRow(title: "Foretrekk lokal forbindelse", detail: "Prøv den lokale adressen først når Macen er på samme nett som serveren.") {
                     MacSwitch(isOn: Binding(get: { model.routes.preferLocal }, set: { model.routes.preferLocal = $0 }))
