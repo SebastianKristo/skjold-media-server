@@ -138,6 +138,13 @@ struct CardTextLink: View {
         accessibilityLabel = "Åpne episoden \(text)"
     }
 
+    /// «S1» på episodesiden: åpner sesongen.
+    init(seasonId: String, number: Int) {
+        text = "S\(number)"
+        route = .item(seasonId)
+        accessibilityLabel = "Gå til sesong \(number)"
+    }
+
     var body: some View {
         #if os(tvOS)
         Text(text)

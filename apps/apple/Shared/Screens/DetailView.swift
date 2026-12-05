@@ -693,23 +693,10 @@ struct DetailView: View {
     }
 
     /// Logoen (høyst 370 × 125, bunnstilt og midtstilt) og – på sesonger og episoder – tittelen med ⌄ under.
+    /// På sesonger og episoder tar logoen (serienavnet) deg til serien, som på iPad.
     private func phoneTitleBlock(_ d: ItemDetail) -> some View {
         VStack(spacing: PhoneDetailMetrics.logoToTitle) {
-            if let logo = d.logoUrl {
-                RemoteImage(url: model.api.imageURL(logo, width: ImageWidth.logo), contentMode: .fit, placeholderSymbol: nil)
-                    .frame(maxWidth: PhoneDetailMetrics.logoWidth, maxHeight: PhoneDetailMetrics.logoHeight, alignment: .bottom)
-                    .frame(width: PhoneDetailMetrics.logoWidth, height: PhoneDetailMetrics.logoHeight, alignment: .bottom)
-                    .accessibilityLabel(d.showTitle ?? d.title)
-            } else {
-                Text(d.type == .episode || d.type == .season ? (d.showTitle ?? d.title) : d.title)
-                    .font(.system(size: 34, weight: .heavy))
-                    .tracking(-0.6)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(3)
-                    .minimumScaleFactor(0.7)
-                    .shadow(color: .black.opacity(0.35), radius: 10)
-                    .frame(maxWidth: PhoneDetailMetrics.logoWidth)
-            }
+            goToShowLink(d, AnyView(phoneTitle(d)))
             if d.type == .season || d.type == .episode {
                 Button {
                     Task { await openSeasonPicker(d) }
@@ -727,6 +714,26 @@ struct DetailView: View {
                 .skjoldPlainButton()
                 .accessibilityHint(d.type == .episode ? "Velg episode" : "Velg sesong")
             }
+        }
+    }
+
+    /// Logoen eller (uten logo) serienavnet/tittelen i tung skrift.
+    @ViewBuilder
+    private func phoneTitle(_ d: ItemDetail) -> some View {
+        if let logo = d.logoUrl {
+            RemoteImage(url: model.api.imageURL(logo, width: ImageWidth.logo), contentMode: .fit, placeholderSymbol: nil)
+                .frame(maxWidth: PhoneDetailMetrics.logoWidth, maxHeight: PhoneDetailMetrics.logoHeight, alignment: .bottom)
+                .frame(width: PhoneDetailMetrics.logoWidth, height: PhoneDetailMetrics.logoHeight, alignment: .bottom)
+                .accessibilityLabel(d.showTitle ?? d.title)
+        } else {
+            Text(d.type == .episode || d.type == .season ? (d.showTitle ?? d.title) : d.title)
+                .font(.system(size: 34, weight: .heavy))
+                .tracking(-0.6)
+                .multilineTextAlignment(.center)
+                .lineLimit(3)
+                .minimumScaleFactor(0.7)
+                .shadow(color: .black.opacity(0.35), radius: 10)
+                .frame(maxWidth: PhoneDetailMetrics.logoWidth)
         }
     }
 
@@ -758,7 +765,7 @@ struct DetailView: View {
         HStack(spacing: 9) {
             switch d.type {
             case .episode:
-                if let s = d.seasonNumber, let e = d.episodeNumber { Text("S\(s) • E\(e)") }
+                if let s = d.seasonNumber, let e = d.episodeNumber { episodeCode(d, season: s, episode: e) }
                 if let date = Format.shortDate(d.premiereDate) { Text(date).accessibilityLabel("Sendt \(date)") }
                 if let runtime = Format.compactRuntime(d.runtime) { Text(runtime) }
             default:
@@ -1297,13 +1304,27 @@ struct DetailView: View {
         d.type != .season && (Format.rating(d.rating) != nil || d.summary.criticRating != nil)
     }
 
+    /// «S1 • E5» på episodesiden: «S1» er en lenke til sesongen (E5 er siden du står på). Samme regel som tittelen i
+    /// spilleren (PlayerTitleLinks.swift). Uten sesong-id (og på Apple TV) står den som vanlig tekst.
+    @ViewBuilder
+    private func episodeCode(_ d: ItemDetail, season: Int, episode: Int) -> some View {
+        if let seasonId = d.seasonId, CardTextLink.isAvailable {
+            HStack(spacing: 0) {
+                CardTextLink(seasonId: seasonId, number: season)
+                Text(" • E\(episode)")
+            }
+        } else {
+            Text("S\(season) • E\(episode)")
+        }
+    }
+
     /// «S3 • E1  20. nov. 2026  39m [TV-PG]» / «2023  45m  Family, Drama [TV-PG]»: 12 pt hvit, 10 mellom, og
     /// aldersgrensen i en mørk boks (22 høy, hjørner 5, hårfin lys kant, 12 pt halvfet).
     private func padMetaLine(_ d: ItemDetail) -> some View {
         HStack(spacing: 10) {
             switch d.type {
             case .episode:
-                if let s = d.seasonNumber, let e = d.episodeNumber { Text("S\(s) • E\(e)") }
+                if let s = d.seasonNumber, let e = d.episodeNumber { episodeCode(d, season: s, episode: e) }
                 if let date = Format.shortDate(d.premiereDate) { Text(date).accessibilityLabel("Sendt \(date)") }
                 if let runtime = Format.compactRuntime(d.runtime) { Text(runtime) }
             default:
