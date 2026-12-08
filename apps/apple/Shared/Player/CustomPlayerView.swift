@@ -171,6 +171,45 @@ final class CustomPlayerHostingController: UIHostingController<AnyView> {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
+    // MARK: Piltastene (iPad med tastatur)
+
+    /// ← / → = 10 s, ⇧← / ⇧→ = 1 minutt. Som UIKeyCommand med `wantsPriorityOverSystemBehavior`, ellers tar iPadOS
+    /// piltastene til fokus og tastaturnavigasjon før spilleren får dem. SwiftUI-snarveiene (mellomrom, Esc, C, Q)
+    /// kommer fra `super.keyCommands` og beholdes.
+    override var keyCommands: [UIKeyCommand]? {
+        let arrows: [(String, UIKeyModifierFlags, String)] = [
+            (UIKeyCommand.inputLeftArrow, [], "Tilbake 10 sekunder"),
+            (UIKeyCommand.inputRightArrow, [], "Frem 10 sekunder"),
+            (UIKeyCommand.inputLeftArrow, .shift, "Tilbake 1 minutt"),
+            (UIKeyCommand.inputRightArrow, .shift, "Frem 1 minutt"),
+        ]
+        let mine = arrows.map { input, flags, title in
+            let command = UIKeyCommand(title: title, action: #selector(keyboardSkip(_:)), input: input, modifierFlags: flags)
+            command.wantsPriorityOverSystemBehavior = true
+            return command
+        }
+        return mine + (super.keyCommands ?? [])
+    }
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        // Uten noe som har fokus kommer tastetrykkene ikke fram til spilleren.
+        becomeFirstResponder()
+    }
+
+    @objc private func keyboardSkip(_ sender: UIKeyCommand) {
+        let step: Double = sender.modifierFlags.contains(.shift) ? 60 : 10
+        let seconds = sender.input == UIKeyCommand.inputLeftArrow ? -step : step
+        if let skip = controller.onKeyboardSkip {
+            skip(seconds)
+        } else {
+            let target = min(max(0, controller.currentTime + seconds), max(controller.totalDuration - 1, 0))
+            controller.seek(to: target)
+        }
+    }
+
     override var prefersStatusBarHidden: Bool { !showsStatusBar }
     override var preferredStatusBarStyle: UIStatusBarStyle { .lightContent }
     override var preferredStatusBarUpdateAnimation: UIStatusBarAnimation { .fade }
@@ -343,7 +382,16 @@ struct CustomPlayerView: View {
         .defersSystemGestures(on: controller.queue.isEmpty ? [] : .bottom)
         .animation(.easeInOut(duration: 0.25), value: controlsVisible)
         .animation(.easeInOut(duration: 0.3), value: controller.isExternalPlaybackActive)
-        .onAppear { scheduleHide() }
+        .onAppear {
+            scheduleHide()
+            // Piltastene tas i CustomPlayerHostingController (de må gå foran iPadOS sin tastaturnavigasjon).
+            controller.onKeyboardSkip = { seconds in
+                guard controller.postPlay == nil else { return }
+                skip(seconds)
+            }
+        }
+        // Lukkingen bryter ringen spiller → lukning → visning → spiller.
+        .onDisappear { controller.onKeyboardSkip = nil }
         .onChange(of: controller.isExternalPlaybackActive) { _, external in
             if external { showControls(autoHide: false) } else { scheduleHide() }
         }
@@ -680,7 +728,7 @@ struct CustomPlayerView: View {
 
     // MARK: Hardware keyboard (iPad)
 
-    /// Space = spill/pause, ← / → = 10 s, ⇧← / ⇧→ = 60 s, Esc = lukk (først spillekøen), C = undertekster, Q = spillekø.
+    /// Space = spill/pause, ← / → = 10 s (i CustomPlayerHostingController), ⇧← / ⇧→ = 60 s, Esc = lukk (først spillekøen), C = undertekster, Q = spillekø.
     private var keyboardShortcuts: some View {
         ZStack {
             Button("Spill av / pause") {
@@ -690,10 +738,8 @@ struct CustomPlayerView: View {
                 showControls(autoHide: true)
             }
             .keyboardShortcut(.space, modifiers: [])
-            Button("Tilbake 10 sekunder") { skip(-10) }.keyboardShortcut(.leftArrow, modifiers: [])
-            Button("Frem 10 sekunder") { skip(10) }.keyboardShortcut(.rightArrow, modifiers: [])
-            Button("Tilbake 1 minutt") { skip(-60) }.keyboardShortcut(.leftArrow, modifiers: .shift)
-            Button("Frem 1 minutt") { skip(60) }.keyboardShortcut(.rightArrow, modifiers: .shift)
+            // ← / → og ⇧← / ⇧→ ligger i CustomPlayerHostingController.keyCommands: SwiftUI-snarveier på piltastene
+            // taper mot iPadOS sin tastaturnavigasjon (fokus), så de virket ikke.
             Button("Lukk") {
                 if controller.postPlay != nil {
                     controller.closePostPlay()

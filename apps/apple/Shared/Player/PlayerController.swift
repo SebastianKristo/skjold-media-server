@@ -91,6 +91,8 @@ final class PlayerController {
     @ObservationIgnored var onRequestDismiss: (() -> Void)?
     /// Helsiden etter avspilling åpnes / lukkes (iPhone/iPad viser statuslinjen mens den er åpen).
     @ObservationIgnored var onPostPlayChange: ((Bool) -> Void)?
+    /// ← / → på tastaturet (iPad): spilleren spoler og viser kontrollene (CustomPlayerView). Settes av spillervisningen.
+    @ObservationIgnored var onKeyboardSkip: ((Double) -> Void)?
     /// iPhone/iPad slår på helsiden etter avspilling (eierens ønske 1.12.2026, som Plex): kortet «Neste episode» kommer
     /// uten nedtelling når rulleteksten starter, og de siste ~10 sekundene tar helsiden over med nedtellingen.
     /// Mac og Apple TV lar den være av og beholder kortet med nedtelling.
