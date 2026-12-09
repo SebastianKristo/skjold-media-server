@@ -294,9 +294,9 @@ struct MacCalendarPage: View {
         }
         .task(id: "\(Self.key(weekStart))-\(mine)-\(model.libraryVersion)") { await load() }
         .sheet(item: $requestTarget) { target in
-            ArrRequestSheet(target: target) { _ in Task { await load() } }
+            MacArrRequestSheet(target: target) { _ in Task { await load() } }
                 .environment(model)
-                .frame(minWidth: 520, minHeight: 480)
+                .environment(router)
         }
     }
 
@@ -544,7 +544,7 @@ struct MacRequestPage: View {
                 if !model.arrEnabled {
                     WebEmptyState(systemImage: "icloud.and.arrow.down", title: "Sonarr og Radarr er ikke satt opp",
                                   message: "Koble til Sonarr (serier) og Radarr (filmer) under Administrer server › Nedlastere.") {
-                        Button("Åpne innstillingene") { router.go(.settings(.server)) }.buttonStyle(.webPrimary)
+                        Button("Åpne innstillingene") { router.go(.settings(.nedlastere)) }.buttonStyle(.webPrimary)
                     }
                 } else {
                     searchField.padding(.horizontal, WebUI.gutter)
@@ -556,9 +556,9 @@ struct MacRequestPage: View {
         }
         .task(id: "\(kind)-\(query)") { await search() }
         .sheet(item: $target) { target in
-            ArrRequestSheet(target: target) { status in statusOverride[target.id] = status }
+            MacArrRequestSheet(target: target) { status in statusOverride[target.id] = status }
                 .environment(model)
-                .frame(minWidth: 520, minHeight: 480)
+                .environment(router)
         }
     }
 

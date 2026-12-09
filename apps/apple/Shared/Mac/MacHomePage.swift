@@ -77,7 +77,7 @@ private struct MacHomeHubs: View {
                           message: model.isAdmin ? "Legg til en mappe med filmer eller serier for å komme i gang."
                                                  : "Ingen filmer eller serier er lagt til ennå.") {
                 if model.isAdmin {
-                    Button("Legg til bibliotek") { router.go(.settings(.server)) }
+                    Button("Legg til bibliotek") { router.go(.settings(.biblioteker)) }
                         .buttonStyle(.webPrimary)
                 }
             }
@@ -86,7 +86,7 @@ private struct MacHomeHubs: View {
                 if tmdbMissing && !tmdbDismissed {
                     MacBanner(systemImage: "sparkles", title: "Få plakater, beskrivelser og skuespillere",
                               text: "Legg inn en gratis TMDB-nøkkel, så henter Skjold metadata automatisk.",
-                              action: "Legg inn nøkkel", onAction: { router.go(.settings(.server)) },
+                              action: "Legg inn nøkkel", onAction: { router.go(.settings(.metadata)) },
                               onClose: { tmdbDismissed = true })
                         .padding(.horizontal, WebUI.gutter)
                         .padding(.top, 4)

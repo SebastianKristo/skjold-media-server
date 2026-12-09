@@ -53,8 +53,14 @@ struct RootView: View {
         case .ready:
             MainView()
                 .sheet(item: Binding(get: { model.linkRequest }, set: { model.linkRequest = $0 })) { request in
+                    #if os(macOS)
+                    // Mac: samme dialog som /link på web (Shared/Mac/MacLinkDevice.swift).
+                    MacLinkDeviceSheet(initialCode: request.code)
+                        .environment(model)
+                    #else
                     LinkDeviceSheet(initialCode: request.code)
                         .environment(model)
+                    #endif
                 }
                 .modifier(ProfilePickerPresenter())
                 #if !os(macOS)

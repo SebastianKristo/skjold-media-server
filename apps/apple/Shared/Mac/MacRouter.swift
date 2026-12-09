@@ -54,13 +54,86 @@ struct MacLibraryFilters: Hashable {
     var isEmpty: Bool { self == .none }
 }
 
-/// Sidene i innstillingene (samme grupper som web/src/pages/settings/nav.ts).
+/// Sidene i innstillingene – samme menyer, grupper, rekkefølge, ikoner og farger som web/src/pages/settings/nav.ts.
+/// «Denne nettleseren» heter «Denne Macen» her, og har i tillegg Nedlastinger (filmer og episoder lagret på Macen).
 enum MacSettingsPage: String, Hashable, CaseIterable, Identifiable {
+    // «<brukernavn>» (kontoen)
     case konto, innlogging, enheter, profiler
+    // Denne Macen (web: «Denne nettleseren» – Utseende, Avspilling, Undertekster)
     case generelt, avspilling, undertekster, nedlastinger
+    // «<servernavn>»: Generelt øverst, så underoverskriftene
     case server
+    case biblioteker, visning, metadata
+    case transkoding, intro
+    case fjerntilgang, brukere
+    case direkteTV, gratisFilmer, plexSynk, nedlastere
+    case oppgaver, avansert
+    // Status
+    case dashbord, aktivitet, foresporsler, historikk, statistikk, logger
 
     var id: String { rawValue }
+
+    enum Group: CaseIterable { case user, mac, server, status }
+
+    /// Underoverskriftene i servergruppen (`SERVER_SECTIONS` i nav.ts), i rekkefølge.
+    static let serverSections = ["Bibliotek og innhold", "Avspilling og omkoding", "Tilgang og deling", "Tillegg", "Vedlikehold"]
+
+    var group: Group {
+        switch self {
+        case .konto, .innlogging, .enheter, .profiler: .user
+        case .generelt, .avspilling, .undertekster, .nedlastinger: .mac
+        case .dashbord, .aktivitet, .foresporsler, .historikk, .statistikk, .logger: .status
+        default: .server
+        }
+    }
+
+    /// Underoverskriften i servergruppen (Generelt står øverst uten).
+    var section: String? {
+        switch self {
+        case .biblioteker, .visning, .metadata: "Bibliotek og innhold"
+        case .transkoding, .intro: "Avspilling og omkoding"
+        case .fjerntilgang, .brukere: "Tilgang og deling"
+        case .direkteTV, .gratisFilmer, .plexSynk, .nedlastere: "Tillegg"
+        case .oppgaver, .avansert: "Vedlikehold"
+        default: nil
+        }
+    }
+
+    var isAdmin: Bool { group == .server || group == .status }
+
+    /// Adressen under /settings/ på web.
+    var webPath: String {
+        switch self {
+        case .konto: "konto"
+        case .innlogging: "innlogging"
+        case .enheter: "enheter"
+        case .profiler: "profiler"
+        case .generelt: "web/generelt"
+        case .avspilling: "web/avspilling"
+        case .undertekster: "web/undertekster"
+        case .nedlastinger: "konto"
+        case .server: "server/generelt"
+        case .biblioteker: "server/biblioteker"
+        case .visning: "server/visning"
+        case .metadata: "server/metadata"
+        case .transkoding: "server/transkoding"
+        case .intro: "server/intro"
+        case .fjerntilgang: "server/fjerntilgang"
+        case .brukere: "server/brukere"
+        case .direkteTV: "server/direkte-tv"
+        case .gratisFilmer: "server/gratis-filmer"
+        case .plexSynk: "server/plex-synk"
+        case .nedlastere: "server/nedlastere"
+        case .oppgaver: "server/oppgaver"
+        case .avansert: "server/avansert"
+        case .dashbord: "status/dashbord"
+        case .aktivitet: "status/aktivitet"
+        case .foresporsler: "status/foresporsler"
+        case .historikk: "status/historikk"
+        case .statistikk: "status/statistikk"
+        case .logger: "status/logger"
+        }
+    }
 
     var title: String {
         switch self {
@@ -68,29 +141,136 @@ enum MacSettingsPage: String, Hashable, CaseIterable, Identifiable {
         case .innlogging: "Innlogging og sikkerhet"
         case .enheter: "Enheter"
         case .profiler: "Profiler"
-        case .generelt: "Generelt"
+        case .generelt: "Utseende"
         case .avspilling: "Avspilling"
         case .undertekster: "Undertekster"
         case .nedlastinger: "Nedlastinger"
-        case .server: "Administrer server"
+        case .server: "Generelt"
+        case .biblioteker: "Biblioteker"
+        case .visning: "Forside og visning"
+        case .metadata: "Metadata og plugins"
+        case .transkoding: "Transkoding"
+        case .intro: "Intro og forhåndsbilder"
+        case .fjerntilgang: "Fjerntilgang"
+        case .brukere: "Brukere og deling"
+        case .direkteTV: "Direkte-TV"
+        case .gratisFilmer: "Gratis filmer"
+        case .plexSynk: "Plex-synk"
+        case .nedlastere: "Sonarr og Radarr"
+        case .oppgaver: "Planlagte oppgaver"
+        case .avansert: "Avansert"
+        case .dashbord: "Dashbord"
+        case .aktivitet: "Aktivitet"
+        case .foresporsler: "Forespørsler"
+        case .historikk: "Historikk"
+        case .statistikk: "Statistikk"
+        case .logger: "Logger og varsler"
         }
     }
 
+    /// Setningen under tittelen (`Page description` på web).
+    var summary: String {
+        switch self {
+        case .konto: "Navnet og bildet ditt, passordet og koblingen til Skjold-kontoen."
+        case .innlogging: "Logg inn uten passord med passkeys, en kode fra en annen enhet eller Skjold-kontoen."
+        case .enheter: "Enheter som er logget inn. «Logg ut» tilbakekaller tilgangen med en gang."
+        case .profiler: "Profilen din i «Hvem ser på?» og de andre i husstanden."
+        case .generelt: "Appikonet, bildebufferen, tilkoblingen og versjonen du bruker på denne Macen."
+        case .avspilling: "Kvalitet, neste episode, hopp over, lyd og temamusikk. Du kan alltid endre kvaliteten i spilleren."
+        case .undertekster: "Når undertekster vises, og på hvilket språk. Gjelder kontoen din."
+        case .nedlastinger: "Filmer og episoder lagret på denne Macen, så du kan se dem uten nett."
+        case .server: "Navnet på serveren, språket for metadata, versjonen og systeminformasjon."
+        case .biblioteker: "Mappene med filmer og serier, helsen deres og hvordan de skannes."
+        case .visning: "Radene på forsiden, «Fortsett å se», når noe regnes som sett, samlinger og temamusikk – for alle brukerne."
+        case .metadata: "Motoren som skanner og henter informasjon, kildene for metadata og undertekster, og plugins."
+        case .transkoding: "Hvordan serveren gjør om video som enheten ikke kan spille direkte."
+        case .intro: "Når intro, rulletekst og forhåndsbilder i tidslinjen lages, hvilke serier og filmer som har dem – og start jobbene selv."
+        case .fjerntilgang: "Nå serveren utenfor hjemmenettet – med Skjold Cloud eller din egen adresse."
+        case .brukere: "Hvem som har tilgang til serveren, og hva de kan gjøre."
+        case .direkteTV: "TV-kanaler med programoversikt. Bare lovlige, gratis strømmer som kanalene selv tilbyr – Jellyfin åpner strømmene og leser tablåen."
+        case .gratisFilmer: "Lovlige gratis filmer fra Internet Archive, offisielle YouTube-kanaler, Blender Studio og Wikimedia Commons. Strømmes rett fra kilden, og kan lastes ned til biblioteket."
+        case .plexSynk: "Hold sett / ikke sett, hvor langt du har kommet og sist sett likt i Plex og Skjold – begge veier."
+        case .nedlastere: "Koble til Sonarr og Radarr for kalenderen og for å søke etter og laste ned filmer og serier."
+        case .oppgaver: "Vedlikehold kjører én oppgave om gangen innenfor vinduet, og stopper når vinduet slutter."
+        case .avansert: "Valg du sjelden trenger: databasebufferen og «Logg inn med Skjold» med en egen OIDC-klient."
+        case .dashbord: "Status for serveren, det som spilles nå og trafikken ut."
+        case .aktivitet: "Det som spilles og kjører på serveren akkurat nå. Oppdateres automatisk."
+        case .foresporsler: "Filmer og serier brukerne har bedt om. Godkjente forespørsler sendes til Sonarr eller Radarr med en gang."
+        case .historikk: "Avsluttede avspillinger med metode, sett tid og logg."
+        case .statistikk: "Hva som er sett, hvor lenge, og hva som spilles akkurat nå."
+        case .logger: "Feil og advarsler fra skanninger, oppgaver, ffmpeg, Skjold Cloud og Jellyfin – og hele serverloggen."
+        }
+    }
+
+    /// Innstillingene på siden (`keywords` i nav.ts) – brukes av søket øverst i menyen.
+    var keywords: [String] {
+        switch self {
+        case .konto: ["Navn", "Profilbilde", "Passord", "Skjold-konto", "Logg ut"]
+        case .innlogging: ["Passkeys", "Koble til en enhet", "Logg inn med Skjold"]
+        case .enheter: ["Del enheten med husstanden", "Logg ut enhet", "IP-adresse"]
+        case .profiler: ["Husstand", "Barneprofil", "Aldersgrense", "PIN-kode", "Ny profil"]
+        case .generelt: ["Appikon", "Bildebuffer", "Tilkobling", "Foretrekk lokal forbindelse", "Bytt server", "Versjon"]
+        case .avspilling: ["Kvalitet hjemme", "Kvalitet utenfra", "Spill av neste episode automatisk", "Hopp over", "Intro", "Sammendrag", "Rulletekst", "Reklamepauser", "Spol tilbake når du fortsetter", "Lydspråk", "Temamusikk"]
+        case .undertekster: ["Vis undertekster", "Undertekstspråk"]
+        case .nedlastinger: ["Brukt plass", "Slett alle nedlastinger"]
+        case .server: ["Servernavn", "Metadataspråk", "Versjon", "Se etter oppdateringer", "Medie-motor", "Systeminformasjon", "Plattform", "ffmpeg", "Grafikkenheter", "Datamappe"]
+        case .biblioteker: ["Legg til bibliotek", "Skann alle", "Skann biblioteker automatisk", "Skann jevnlig", "Papirkurv", "Tillat sletting av media", "Rydd i katalogen", "Uten treff", "Mapper å se på"]
+        case .visning: ["Forsiden", "Fortsett å se", "Regnes som sett etter", "Samlinger", "Temamusikk på detaljsider"]
+        case .metadata: ["Motor", "Jellyfin", "Plugins", "OpenSubtitles", "TMDB", "Undertekstfiler", "Plugin-kilder"]
+        case .transkoding: ["Transkoderkvalitet", "Maskinvareakselerasjon", "HDR-tonemapping", "Maks samtidige transkodinger", "Nedlasting til enheter"]
+        case .intro: ["Hopp over intro", "Intromarkører", "Rulletekstmarkører", "Trickplay", "Forhåndsbilder"]
+        case .fjerntilgang: ["Skjold Cloud", "Ekstern adresse", "Egen adresse", "Cloudflare", "Lokal adresse", "Casting"]
+        case .brukere: ["Legg til bruker", "Administrator", "Nytt passord", "Del serveren med familie og venner"]
+        case .direkteTV: ["TV-kanaler", "TV-guide", "NRK", "M3U", "XMLTV", "Programoversikt"]
+        case .gratisFilmer: ["Internet Archive", "YouTube", "Blender", "Wikimedia Commons"]
+        case .plexSynk: ["Plex", "Synk nå", "Retning", "Webhook", "Sett og fremdrift"]
+        case .nedlastere: ["Nedlastere", "Sonarr", "Radarr", "Kvalitetsprofil", "Rotmappe", "Brukere kan be om innhold"]
+        case .oppgaver: ["Vedlikeholdsvindu", "Sikkerhetskopier databasen", "Optimaliser databasen", "Oppdater metadata"]
+        case .avansert: ["Databasebuffer", "OIDC"]
+        case .dashbord: ["Trenger oppmerksomhet", "Aktive strømmer", "Utgående trafikk", "Lagring"]
+        case .aktivitet: ["Spilles nå", "Stopp avspilling", "Bakgrunnsoppgaver"]
+        case .foresporsler: ["Godkjenn", "Avslå", "Ventende"]
+        case .historikk: ["FFmpeg-logg", "Fullført", "Delvis", "Avspillingshistorikk"]
+        case .statistikk: ["Sett tid", "Mest sette filmer", "Mest sette serier", "Per bruker"]
+        case .logger: ["Serverlogg", "Varsler", "Feil", "Advarsler"]
+        }
+    }
+
+    /// Ikonet (SF Symbol for AIcon-navnet i nav.ts).
     var symbol: String {
         switch self {
-        case .konto: "person.crop.circle"
+        case .konto: "person"
         case .innlogging: "key"
-        case .enheter: "desktopcomputer"
+        case .enheter: "display"
         case .profiler: "person.2"
-        case .generelt: "globe"
+        case .generelt: "macwindow"
         case .avspilling: "play"
         case .undertekster: "captions.bubble"
         case .nedlastinger: "arrow.down.to.line"
         case .server: "server.rack"
+        case .biblioteker: "books.vertical"
+        case .visning: "house"
+        case .metadata: "puzzlepiece"
+        case .transkoding: "cpu"
+        case .intro: "film"
+        case .fjerntilgang: "cloud"
+        case .brukere: "person.2"
+        case .direkteTV: "tv"
+        case .gratisFilmer: "film.stack"
+        case .plexSynk: "arrow.triangle.2.circlepath"
+        case .nedlastere: "icloud.and.arrow.down"
+        case .oppgaver: "clock"
+        case .avansert: "slider.horizontal.3"
+        case .dashbord: "gauge.with.dots.needle.33percent"
+        case .aktivitet: "waveform.path.ecg"
+        case .foresporsler: "tray"
+        case .historikk: "calendar"
+        case .statistikk: "chart.bar"
+        case .logger: "doc.text"
         }
     }
 
-    /// Fargen på flisen (samme som `tint` i nav.ts).
+    /// Fargen på ikonet (samme som `tint` i nav.ts).
     var tint: UInt32 {
         switch self {
         case .konto: 0x5E8BFF
@@ -101,7 +281,26 @@ enum MacSettingsPage: String, Hashable, CaseIterable, Identifiable {
         case .avspilling: 0x22C55E
         case .undertekster: 0xF59E0B
         case .nedlastinger: 0x14B8A6
-        case .server: 0xEF4444
+        case .server: 0x64748B
+        case .biblioteker: 0xD9A441
+        case .visning: 0xF97316
+        case .metadata: 0xEC4899
+        case .transkoding: 0xEF4444
+        case .intro: 0x8B80F5
+        case .fjerntilgang: 0x38BDF8
+        case .brukere: 0xA78BFA
+        case .direkteTV: 0xE53935
+        case .gratisFilmer: 0x10B981
+        case .plexSynk: 0x22B8CF
+        case .nedlastere: 0x14B8A6
+        case .oppgaver: 0xF97316
+        case .avansert: 0x94A3B8
+        case .dashbord: 0x22C55E
+        case .aktivitet: 0x0EA5E9
+        case .foresporsler: 0xFB923C
+        case .historikk: 0x6366F1
+        case .statistikk: 0xD9A441
+        case .logger: 0xF43F5E
         }
     }
 }
