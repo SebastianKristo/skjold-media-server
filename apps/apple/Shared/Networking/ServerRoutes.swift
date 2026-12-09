@@ -450,7 +450,8 @@ final class ServerRoutes {
 
 // MARK: - Visning i Innstillinger
 
-/// Diskret merke for tilkoblingen: «Tilkoblet lokalt (192.168.1.20)» eller «Tilkoblet via internett». Liquid Glass.
+/// Diskret merke for tilkoblingen: «Tilkoblet lokalt (192.168.1.20)» eller «Tilkoblet via internett». Liquid Glass
+/// på iPhone, iPad og Apple TV; på Mac en kapsel med webens fyll og kant (ingen glass på Mac, 9.12.2026).
 struct ConnectionRouteBadge: View {
     let routes: ServerRoutes
 
@@ -465,7 +466,12 @@ struct ConnectionRouteBadge: View {
         .font(font)
         .padding(.horizontal, horizontalPadding)
         .padding(.vertical, verticalPadding)
+        #if os(macOS)
+        .background(Capsule().fill(WebUI.fill))
+        .overlay(Capsule().strokeBorder(WebUI.line, lineWidth: 1))
+        #else
         .skjoldGlass(in: Capsule())
+        #endif
         .accessibilityElement(children: .combine)
     }
 

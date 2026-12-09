@@ -262,17 +262,7 @@ struct MacPosterCard: View {
     }
 
     private func cardTool(_ symbol: String, _ label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 32, height: 32)
-                .skjoldGlass(.clear, in: Circle(), interactive: true)
-                .contentShape(Circle())
-        }
-        .skjoldPlainButton()
-        .help(label)
-        .accessibilityLabel(label)
+        MacCardToolButton(symbol: symbol, label: label, action: action)
     }
 
     @ViewBuilder
@@ -857,7 +847,6 @@ struct MacCapsuleTabs<Value: Hashable>: View {
         }
         .padding(4)
         .background(Capsule().fill(WebUI.fill))
-        .skjoldGlass(.regular, in: Capsule())
         .overlay(Capsule().strokeBorder(WebUI.lineStrong, lineWidth: 1))
         .animation(.spring(duration: 0.3), value: selected)
     }
@@ -912,6 +901,32 @@ struct MacLibraryMenu: View {
                 router.show(error.localizedDescription, tone: .error)
             }
         }
+    }
+}
+#endif
+
+#if os(macOS)
+/// `.card__tool--edit` på web: rund 32 pt knapp uten flate, `--fill-active` ved hover (ingen Liquid Glass på Mac).
+private struct MacCardToolButton: View {
+    let symbol: String
+    let label: String
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 32, height: 32)
+                .background(Circle().fill(hovering ? WebUI.fillActive : .clear))
+                .contentShape(Circle())
+        }
+        .skjoldPlainButton()
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        .help(label)
+        .accessibilityLabel(label)
     }
 }
 #endif

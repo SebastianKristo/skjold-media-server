@@ -105,9 +105,13 @@ extension EnvironmentValues {
 
 // MARK: - Liquid Glass
 //
-// Build with Xcode 26 to get Liquid Glass. On iOS / iPadOS / macOS / tvOS 26 the system chrome
+// Build with Xcode 26 to get Liquid Glass. On iOS / iPadOS / tvOS 26 the system chrome
 // (tab bar, sidebar, toolbars, sheets, menus, search) becomes glass automatically; the helpers below
 // add glass to Skjold's own controls and fall back to system materials on older OS versions.
+//
+// Mac (eierens beslutning 9.12.2026): ingen Liquid Glass. Mac-appen følger webklienten, så hjelperne gir webens
+// flater der: fyll + 1 px kant (`--surface-pop`/`--line-strong`, eller `.btn--glass`-fyllet over bilder), uten
+// materiale og uskarphet. Det fanger også de delte visningene (spilleren, varsler, innlogging) på Mac.
 
 /// Which Liquid Glass variant to use. `.clear` is more transparent – for controls over artwork/video.
 enum SkjoldGlassKind {
@@ -131,7 +135,9 @@ extension View {
     ///   - interactive: glass reacts to touch/pointer (scale, shimmer) – use for tappable controls.
     @ViewBuilder
     func skjoldGlass<S: Shape>(_ kind: SkjoldGlassKind = .regular, in shape: S, tint: Color? = nil, interactive: Bool = false) -> some View {
-        #if compiler(>=6.2)
+        #if os(macOS)
+        self.macWebSurface(kind, in: shape, tint: tint)
+        #elseif compiler(>=6.2)
         if #available(iOS 26, macOS 26, tvOS 26, *) {
             self.glassEffect(makeGlass(kind, tint: tint, interactive: interactive), in: shape)
         } else {
@@ -147,6 +153,25 @@ extension View {
         skjoldGlass(kind, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous), tint: tint, interactive: interactive)
     }
 
+    #if os(macOS)
+    /// Mac: webens flate i stedet for glass. `.regular` = `--surface-pop` med `--line-strong` (menyer, kort, paneler);
+    /// `.clear` = `.btn--glass`/`.icon-btn--glass` over bilder og video (rgba(20, 20, 22, 0.45) med lys kant), uten blur.
+    /// En `tint` legges oppå fyllet (aksent for valgt, mørkere over video).
+    private func macWebSurface<S: Shape>(_ kind: SkjoldGlassKind, in shape: S, tint: Color?) -> some View {
+        self
+            .background {
+                ZStack {
+                    shape.fill(kind == .clear ? Color(.sRGB, red: 20 / 255, green: 20 / 255, blue: 22 / 255, opacity: 0.45) : WebUI.surfacePop)
+                    if let tint { shape.fill(tint) }
+                }
+            }
+            .overlay {
+                shape.stroke(kind == .clear ? Color.white.opacity(0.22) : WebUI.lineStrong, lineWidth: 1)
+                    .allowsHitTesting(false)
+            }
+    }
+    #endif
+
     private func legacyGlass<S: Shape>(in shape: S, tint: Color?) -> some View {
         self.background {
             ZStack {
@@ -160,7 +185,9 @@ extension View {
     /// Lets glass shapes inside a `GlassGroup` morph into each other when they appear/disappear.
     @ViewBuilder
     func skjoldGlassID<ID: Hashable & Sendable>(_ id: ID, in namespace: Namespace.ID) -> some View {
-        #if compiler(>=6.2)
+        #if os(macOS)
+        self
+        #elseif compiler(>=6.2)
         if #available(iOS 26, macOS 26, tvOS 26, *) {
             self.glassEffectID(id, in: namespace)
         } else {
@@ -175,7 +202,9 @@ extension View {
     /// on iPad / Mac / Apple TV – the signature Liquid Glass "edge-to-edge" look.
     @ViewBuilder
     func skjoldBackgroundExtension() -> some View {
-        #if compiler(>=6.2)
+        #if os(macOS)
+        self
+        #elseif compiler(>=6.2)
         if #available(iOS 26, macOS 26, tvOS 26, *) {
             self.backgroundExtensionEffect()
         } else {
@@ -189,7 +218,7 @@ extension View {
     /// Soft fade of content under the floating glass navigation bar / toolbar.
     @ViewBuilder
     func skjoldSoftScrollEdge() -> some View {
-        #if compiler(>=6.2) && !os(tvOS)
+        #if compiler(>=6.2) && os(iOS)
         if #available(iOS 26, macOS 26, *) {
             self.scrollEdgeEffectStyle(.soft, for: .top)
         } else {
@@ -217,7 +246,10 @@ extension View {
     /// Prominent (accent) button – glass prominent on 26, bordered prominent elsewhere.
     @ViewBuilder
     func skjoldPrimaryButton() -> some View {
-        #if compiler(>=6.2)
+        #if os(macOS)
+        // Mac som web: `.btn--primary` (hvit med mørk tekst)
+        self.buttonStyle(WebButtonStyle(kind: .primary))
+        #elseif compiler(>=6.2)
         if #available(iOS 26, macOS 26, tvOS 26, *) {
             self.buttonStyle(.glassProminent).tint(Theme.accent)
         } else {
@@ -231,7 +263,10 @@ extension View {
     /// Secondary button – glass on 26, bordered elsewhere.
     @ViewBuilder
     func skjoldSecondaryButton() -> some View {
-        #if compiler(>=6.2)
+        #if os(macOS)
+        // Mac som web: `.btn` (grå flate med tynn kant)
+        self.buttonStyle(WebButtonStyle())
+        #elseif compiler(>=6.2)
         if #available(iOS 26, macOS 26, tvOS 26, *) {
             self.buttonStyle(.glass)
         } else {
@@ -316,13 +351,15 @@ struct GlassIconButton: View {
     }
 }
 
-/// Groups glass elements so they blend/morph together on 26; plain container elsewhere.
+/// Groups glass elements so they blend/morph together on 26; plain container elsewhere (and always on Mac).
 struct GlassGroup<Content: View>: View {
     var spacing: CGFloat = 12
     @ViewBuilder var content: Content
 
     var body: some View {
-        #if compiler(>=6.2)
+        #if os(macOS)
+        content
+        #elseif compiler(>=6.2)
         if #available(iOS 26, macOS 26, tvOS 26, *) {
             GlassEffectContainer(spacing: spacing) { content }
         } else {

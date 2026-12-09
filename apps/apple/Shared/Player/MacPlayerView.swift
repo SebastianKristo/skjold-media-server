@@ -19,7 +19,7 @@ import SwiftUI
 // Den store spilleren har egne kontroller over et vanlig AVPlayerLayer (ingen AVPlayerView-kontroller):
 // Topp: et tynt mørkt felt med ⌄ (minimer) og fullskjerm.
 // Bunn: en tidslinje i hele bredden (gull for avspilt, bufret, intro / sammendrag i blåfiolett, rulletekst i rosa)
-// over et mørkt glassfelt: titler + tid, transport i midten (forrige, −10 s, spill / pause, +30 s, neste, stopp), og
+// over et mørkt felt (som `.pbar` på web, uten glass): titler + tid, transport i midten (forrige, −10 s, spill / pause, +30 s, neste, stopp), og
 // Mer / Avspillingsinnstillinger / volum til høyre. Innstillingene glir opp over feltet.
 
 /// Avspillingen i Mac-appen: hva som spilles, og om spilleren er stor eller mini.
@@ -168,7 +168,6 @@ struct MacPlayerScreen: View {
     @State private var muted = false
     @State private var pip = MacPictureInPicture()
     @State private var miniHover = false
-    @Namespace private var glassSpace
 
     static let barHeight: CGFloat = 90
     static let timelineHeight: CGFloat = 14
@@ -364,7 +363,8 @@ struct MacPlayerScreen: View {
         .frame(maxWidth: .infinity)
         // Dra i feltet for å flytte vinduet (som toppfeltet i skallet).
         .background { if !isFullScreen { MacWindowDragArea() } }
-        .skjoldGlass(.regular, in: Rectangle(), tint: Color.black.opacity(0.55))
+        // `.player__top` på web: mørk flate uten glass (Mac følger webklienten, 9.12.2026)
+        .background(Color(.sRGB, red: 14 / 255, green: 14 / 255, blue: 15 / 255, opacity: 0.72))
     }
 
     private func bottomBar(_ controller: PlayerController) -> some View {
@@ -397,7 +397,7 @@ struct MacPlayerScreen: View {
             .padding(.horizontal, 20)
             .frame(height: Self.barHeight)
             .frame(maxWidth: .infinity)
-            .skjoldGlass(.regular, in: Rectangle(), tint: Color.black.opacity(0.6))
+            .background(MacPlayerBarBackground())
         }
     }
 
@@ -458,8 +458,9 @@ struct MacPlayerScreen: View {
                     .animation(Motion.quick, value: controller.isPaused)
                     .foregroundStyle(.white)
                     .frame(width: 46, height: 46)
+                    .background(Circle().fill(Color.black.opacity(0.55)))
+                    .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
                     .contentShape(Circle())
-                    .skjoldGlass(.clear, in: Circle(), tint: Color.black.opacity(0.6), interactive: true)
             }
             .skjoldPlainButton()
             .accessibilityLabel(controller.isPaused ? "Spill av" : "Pause")
@@ -483,6 +484,7 @@ struct MacPlayerScreen: View {
                         moreOpen = false
                         if action == .search { showSearch = true }
                     }
+                    .presentationBackground(WebUI.surfacePop)
                 }
             barButton("slider.horizontal.3", label: "Avspillingsinnstillinger", size: 14, active: settingsOpen) {
                 settingsOpen.toggle()
@@ -504,31 +506,29 @@ struct MacPlayerScreen: View {
         }
     }
 
-    /// Skip intro / recap pill and the next-episode card share one glass container (they morph on macOS 26).
+    /// «Hopp over intro» (`.skip-pill` på web: mørk kapsel uten glass) og «Neste episode»-kortet nede til høyre.
     private func skipAndNext(_ controller: PlayerController) -> some View {
         VStack {
             Spacer()
-            GlassGroup(spacing: 16) {
-                HStack(alignment: .bottom, spacing: 12) {
-                    Spacer()
-                    if controller.nextEpisode != nil {
-                        nextEpisodeCard(controller)
-                            .skjoldGlassID("playerAction", in: glassSpace)
-                    } else if controller.activeSkipSegment != nil {
-                        Button {
-                            controller.skipActiveSegment()
-                        } label: {
-                            Label(controller.skipTitle, systemImage: "forward.fill")
-                                .font(.headline)
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 10)
-                                .skjoldGlass(in: Capsule(), interactive: true)
-                        }
-                        .skjoldPlainButton()
-                        .keyboardShortcut("s", modifiers: [])
-                        .skjoldGlassID("playerAction", in: glassSpace)
-                        .transition(.opacity.combined(with: .move(edge: .trailing)))
+            HStack(alignment: .bottom, spacing: 12) {
+                Spacer()
+                if controller.nextEpisode != nil {
+                    nextEpisodeCard(controller)
+                } else if controller.activeSkipSegment != nil {
+                    Button {
+                        controller.skipActiveSegment()
+                    } label: {
+                        Label(controller.skipTitle, systemImage: "forward.fill")
+                            .font(.headline)
+                            .padding(.horizontal, 18)
+                            .padding(.vertical, 10)
+                            .background(Capsule().fill(Color(.sRGB, red: 40 / 255, green: 40 / 255, blue: 46 / 255, opacity: 0.7)))
+                            .overlay(Capsule().strokeBorder(WebUI.lineStrong, lineWidth: 1))
+                            .shadow(color: .black.opacity(0.55), radius: 24, y: 18)
                     }
+                    .skjoldPlainButton()
+                    .keyboardShortcut("s", modifiers: [])
+                    .transition(.opacity.combined(with: .move(edge: .trailing)))
                 }
             }
             .padding(.trailing, 28)
@@ -549,7 +549,8 @@ struct MacPlayerScreen: View {
                 .font(.system(size: mini ? 26 : 56))
                 .foregroundStyle(Theme.accent)
                 .frame(width: mini ? 54 : 112, height: mini ? 54 : 112)
-                .skjoldGlass(.clear, in: Circle())
+                .background(Circle().fill(Color.black.opacity(0.55)))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.16), lineWidth: 1))
             if !mini {
                 Text("Spilles på \(controller.externalDeviceName ?? "AirPlay-enhet")")
                     .font(.title3.weight(.semibold))
@@ -578,7 +579,7 @@ struct MacPlayerScreen: View {
                     .font(.system(size: 11, weight: .bold))
                     .foregroundStyle(.white)
                     .frame(width: 28, height: 28)
-                    .skjoldGlass(.clear, in: Circle(), tint: Color.black.opacity(0.45))
+                    .background(Circle().fill(Color.black.opacity(0.55)))
                     .padding(8)
                     .transition(.opacity)
             }
@@ -613,14 +614,12 @@ struct MacPlayerScreen: View {
                 .skjoldPlainButton()
                 .help("Åpne spilleren")
                 .accessibilityLabel("Åpne spilleren")
-                GlassGroup(spacing: 8) {
-                    HStack(spacing: 6) {
-                        miniButton(controller.isPaused ? "play.fill" : "pause.fill",
-                                   label: controller.isPaused ? "Spill av" : "Pause", size: 14) {
-                            controller.togglePlayPause()
-                        }
-                        miniButton("xmark", label: "Stopp og lukk", size: 12) { host.close() }
+                HStack(spacing: 6) {
+                    miniButton(controller.isPaused ? "play.fill" : "pause.fill",
+                               label: controller.isPaused ? "Spill av" : "Pause", size: 14) {
+                        controller.togglePlayPause()
                     }
+                    miniButton("xmark", label: "Stopp og lukk", size: 12) { host.close() }
                 }
             }
             .padding(.leading, 14)
@@ -628,7 +627,10 @@ struct MacPlayerScreen: View {
             .padding(.vertical, 10)
         }
         .foregroundStyle(.white)
-        .skjoldGlass(.regular, in: Rectangle(), tint: Color.black.opacity(0.55))
+        // `.player--mini` på web: koksgrå gradient uten glass
+        .background(LinearGradient(colors: [Color(.sRGB, red: 34 / 255, green: 34 / 255, blue: 37 / 255, opacity: 0.97),
+                                            Color(.sRGB, red: 18 / 255, green: 18 / 255, blue: 19 / 255, opacity: 0.98)],
+                                   startPoint: .top, endPoint: .bottom))
     }
 
     /// «Serie» / «S1 · E2 — Episode» for episoder, filmnavnet og tiden ellers.
@@ -655,8 +657,9 @@ struct MacPlayerScreen: View {
                 .contentTransition(.symbolEffect(.replace))
                 .foregroundStyle(.white)
                 .frame(width: 34, height: 34)
+                .background(Circle().fill(WebUI.fill))
+                .overlay(Circle().strokeBorder(WebUI.line, lineWidth: 1))
                 .contentShape(Circle())
-                .skjoldGlass(.clear, in: Circle(), tint: Color.black.opacity(0.35), interactive: true)
         }
         .skjoldPlainButton()
         .accessibilityLabel(label)
@@ -1055,7 +1058,9 @@ struct MacPlaybackSettingsPanel: View {
         .padding(.bottom, 22)
         .padding(.horizontal, 20)
         .frame(maxWidth: .infinity)
-        .skjoldGlass(.regular, in: Rectangle(), tint: Color(white: 0.28).opacity(0.55))
+        // Menyflaten i spilleren på web (`--surface-pop` med `--line-strong` øverst), uten glass
+        .background(WebUI.surfacePop)
+        .overlay(alignment: .top) { Rectangle().fill(WebUI.lineStrong).frame(height: 1) }
         .environment(\.colorScheme, .dark)
     }
 
@@ -1332,5 +1337,21 @@ struct MacWindowReader: NSViewRepresentable {
     }
 
     func updateNSView(_ view: NSView, context: Context) {}
+}
+/// `.pbar` på web: koksgrå med en myk gradient – lysere øverst mot tidslinjen, mørkere nederst – og en tynn lys linje
+/// øverst. Ingen glass (Mac følger webklienten, eierens beslutning 9.12.2026).
+private struct MacPlayerBarBackground: View {
+    var body: some View {
+        ZStack {
+            LinearGradient(stops: [
+                .init(color: Color(.sRGB, red: 44 / 255, green: 44 / 255, blue: 46 / 255, opacity: 0.94), location: 0),
+                .init(color: Color(.sRGB, red: 30 / 255, green: 30 / 255, blue: 31 / 255, opacity: 0.94), location: 0.55),
+                .init(color: Color(.sRGB, red: 22 / 255, green: 22 / 255, blue: 23 / 255, opacity: 0.96), location: 1),
+            ], startPoint: .top, endPoint: .bottom)
+            RadialGradient(colors: [Color.white.opacity(0.07), Color.white.opacity(0)],
+                           center: .topLeading, startRadius: 0, endRadius: 420)
+        }
+        .overlay(alignment: .top) { Rectangle().fill(Color.white.opacity(0.05)).frame(height: 1) }
+    }
 }
 #endif

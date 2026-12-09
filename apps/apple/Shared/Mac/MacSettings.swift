@@ -399,7 +399,10 @@ private struct MacGeneralSettings: View {
                                     Text(choice.title).font(.web(WebUI.fsSmall)).foregroundStyle(icon == choice ? WebUI.accent : WebUI.text)
                                 }
                                 .padding(10)
-                                .skjoldGlass(.regular, cornerRadius: WebUI.rMD, tint: icon == choice ? WebUI.accent.opacity(0.2) : nil, interactive: true)
+                                .background(RoundedRectangle(cornerRadius: WebUI.rMD, style: .continuous)
+                                    .fill(icon == choice ? WebUI.accentSoft : WebUI.fill))
+                                .overlay(RoundedRectangle(cornerRadius: WebUI.rMD, style: .continuous)
+                                    .strokeBorder(icon == choice ? WebUI.accent.opacity(0.4) : WebUI.line, lineWidth: 1))
                             }
                             .skjoldPlainButton()
                         }

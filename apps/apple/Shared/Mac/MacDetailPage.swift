@@ -71,6 +71,7 @@ private struct MacDetailView: View {
     @State private var canDelete = false
     @State private var overviewOpen = false
     @State private var busy = false
+    @State private var moreHover = false
     @State private var theme = MacThemeMusic.shared
 
     init(detail: ItemDetail, setDetail: @escaping (ItemDetail) -> Void, reload: @escaping () -> Void) {
@@ -426,28 +427,26 @@ private struct MacDetailView: View {
             } else if isSeason && episodes == nil {
                 ProgressView().controlSize(.small).frame(width: 90, height: 38)
             }
-            GlassGroup(spacing: 4) {
-                HStack(spacing: 4) {
-                    action(detail.userData.favorite ? "bookmark.fill" : "bookmark",
-                           detail.userData.favorite ? "Fjern fra favoritter" : "Legg til i favoritter",
-                           isOn: detail.userData.favorite) { Task { await toggleFavorite() } }
-                    if trailerAvailable {
-                        action("film", "Spill av trailer") { playTrailer() }
-                    }
-                    action(detail.userData.played ? "checkmark.circle.fill" : "checkmark.circle",
-                           detail.userData.played ? "Sett – merk som usett" : "Merk som sett",
-                           isOn: detail.userData.played, size: 22) { Task { await togglePlayed() } }
-                    action("arrow.down.to.line", "Last ned") { downloadTarget = isShow ? nil : detail.summary }
-                        .disabled(isShow)
-                    if model.isAdmin {
-                        action("pencil", "Rediger") { sheet = .edit }
-                    }
-                    action("square.and.arrow.up", "Del – kopier lenke") { share() }
-                    moreMenu
-                    if theme.available(for: themeOwner) {
-                        action(theme.muted ? "speaker.slash" : "speaker.wave.2", theme.muted ? "Slå på temamusikken" : "Demp temamusikken",
-                               isOn: !theme.muted) { theme.toggleMute() }
-                    }
+            HStack(spacing: 4) {
+                action(detail.userData.favorite ? "bookmark.fill" : "bookmark",
+                       detail.userData.favorite ? "Fjern fra favoritter" : "Legg til i favoritter",
+                       isOn: detail.userData.favorite) { Task { await toggleFavorite() } }
+                if trailerAvailable {
+                    action("film", "Spill av trailer") { playTrailer() }
+                }
+                action(detail.userData.played ? "checkmark.circle.fill" : "checkmark.circle",
+                       detail.userData.played ? "Sett – merk som usett" : "Merk som sett",
+                       isOn: detail.userData.played, size: 22) { Task { await togglePlayed() } }
+                action("arrow.down.to.line", "Last ned") { downloadTarget = isShow ? nil : detail.summary }
+                    .disabled(isShow)
+                if model.isAdmin {
+                    action("pencil", "Rediger") { sheet = .edit }
+                }
+                action("square.and.arrow.up", "Del – kopier lenke") { share() }
+                moreMenu
+                if theme.available(for: themeOwner) {
+                    action(theme.muted ? "speaker.slash" : "speaker.wave.2", theme.muted ? "Slå på temamusikken" : "Demp temamusikken",
+                           isOn: !theme.muted) { theme.toggleMute() }
                 }
             }
             if busy { ProgressView().controlSize(.small).padding(.leading, 6) }
@@ -456,7 +455,7 @@ private struct MacDetailView: View {
 
     private func action(_ symbol: String, _ label: String, isOn: Bool = false, size: CGFloat = 19,
                         perform: @escaping () -> Void) -> some View {
-        WebIconButton(systemImage: symbol, label: label, size: 40, iconSize: size, isOn: isOn, glass: true, action: perform)
+        WebIconButton(systemImage: symbol, label: label, size: 40, iconSize: size, isOn: isOn, action: perform)
     }
 
     /// «Flere valg» – samme valg og rekkefølge som på web.
@@ -500,13 +499,15 @@ private struct MacDetailView: View {
                 .font(.system(size: 19, weight: .semibold))
                 .foregroundStyle(Color.white.opacity(0.85))
                 .frame(width: 40, height: 40)
-                .skjoldGlass(.clear, in: Circle(), interactive: true)
+                .background(Circle().fill(moreHover ? WebUI.fillHover : .clear))
                 .contentShape(Circle())
         }
         .menuStyle(.button)
         .skjoldPlainButton()
         .menuIndicator(.hidden)
         .fixedSize()
+        .onHover { moreHover = $0 }
+        .animation(.easeOut(duration: 0.14), value: moreHover)
         .help("Flere valg")
         .accessibilityLabel("Flere valg")
     }
@@ -933,19 +934,24 @@ private struct MacDetailView: View {
         }
     }
 
+    /// «Fiks treff …» under «Avansert» i «Rediger …» (bare filmer og serier): bytter til «Fiks treff».
+    private var identifyFromEditor: (() -> Void)? {
+        guard isMovie || isShow else { return nil }
+        return { sheet = .identify }
+    }
+
     @ViewBuilder
     private func sheetContent(_ kind: MacDetailSheet) -> some View {
         Group {
             switch kind {
+            // Webdialogene (MacEditDialogs.swift, MacMediaInfoDialog.swift), ikke iOS-skjemaene
             case .identify:
-                NavigationStack { IdentifySheet(item: detail) { updated in setDetail(updated) } }
-                    .frame(minWidth: 560, minHeight: 560)
+                MacIdentifyDialog(item: detail) { updated in setDetail(updated) }
             case .edit:
-                NavigationStack { MetadataEditSheet(item: detail) { updated in setDetail(updated) } }
-                    .frame(minWidth: 560, minHeight: 620)
+                MacEditMetadataDialog(item: detail, onDone: { updated in setDetail(updated) },
+                                      onIdentify: identifyFromEditor)
             case .segments:
-                NavigationStack { SegmentEditorSheet(item: detail) { reload() } }
-                    .frame(minWidth: 560, minHeight: 520)
+                MacSegmentsDialog(item: detail) { reload() }
             case .subtitles:
                 MacSubtitlesSheet(detail: detail, source: source) { reload() }
             case .rating:
@@ -953,17 +959,16 @@ private struct MacDetailView: View {
                                rating: myRating) { myRating = $0 }
             case .mediainfo:
                 // «Slett filer»: til serien (episoder) eller forsiden, som «Slett fra disk»
-                NavigationStack {
-                    MediaInfoSheet(itemId: detail.id) {
-                        router.show("Slettet fra disken", tone: .success)
-                        if let showId = detail.showId, !isShow { router.go(.item(showId)) } else { router.go(.start) }
-                    }
+                MacMediaInfoDialog(itemId: detail.id) {
+                    router.show("Slettet fra disken", tone: .success)
+                    if let showId = detail.showId, !isShow { router.go(.item(showId)) } else { router.go(.start) }
                 }
             }
         }
         .environment(model)
         .environment(router)
         .tint(WebUI.accent)
+        .presentationBackground(WebUI.surfacePop)
     }
 }
 

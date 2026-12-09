@@ -5,7 +5,8 @@ import AppKit
 // Mac-appen er en kopi av webklienten (eierens ønske 01.12.2026: «Mac-appen skal være en kopi av web siden, bare laget i
 // app format og kode»). Verdiene her er de samme som i web/src/styles/tokens.css (docs/DESIGN.md «Designsystemet på
 // web»): koksgrå flate #1f1f1f, systemskrift for tekst, Sora bare i ordmerket, IBM Plex Mono for små etiketter.
-// Flytende kontroller får Liquid Glass på macOS 26 (CLAUDE.md regel 2) via hjelperne i Design/Theme.swift.
+// Ingen Liquid Glass på Mac (eierens beslutning 9.12.2026, unntak fra regel 2 i CLAUDE.md): flytende kontroller har
+// webens flater – fyll + 1 px kant – og hjelperne i Design/Theme.swift gir det samme på macOS.
 
 extension Color {
     /// Farge fra en sekssifret hex-verdi (0x1F1F1F).
@@ -181,8 +182,8 @@ extension ButtonStyle where Self == WebButtonStyle {
     static var webGhost: WebButtonStyle { WebButtonStyle(kind: .ghost) }
 }
 
-/// Rund ikonknapp (`.dbtn`, `.phead__icon`, `.shelf__arrow`, `.topbar__icon`): gjennomsiktig, lys flate ved hover.
-/// På macOS 26 er den flytende varianten (`glass: true`) Liquid Glass.
+/// Rund ikonknapp (`.dbtn`, `.phead__icon`, `.shelf__arrow`, `.topbar__icon`, `.modal__close`): gjennomsiktig,
+/// lys flate ved hover.
 struct WebIconButton: View {
     let systemImage: String
     let label: String
@@ -190,7 +191,6 @@ struct WebIconButton: View {
     var iconSize: CGFloat = 18
     var isOn = false
     var tint: Color? = nil
-    var glass = false
     var weight: Font.Weight = .regular
     let action: () -> Void
 
@@ -203,12 +203,7 @@ struct WebIconButton: View {
                 .font(.system(size: iconSize, weight: weight))
                 .foregroundStyle(foreground)
                 .frame(width: size, height: size)
-                .background {
-                    if !glass {
-                        Circle().fill(hovering ? WebUI.fillHover : .clear)
-                    }
-                }
-                .modifier(OptionalGlass(on: glass, shape: Circle()))
+                .background(Circle().fill(hovering ? WebUI.fillHover : .clear))
                 .contentShape(Circle())
         }
         .buttonStyle(PressScaleStyle())
@@ -223,21 +218,6 @@ struct WebIconButton: View {
         if let tint { return tint }
         if isOn { return WebUI.accent }
         return hovering ? .white : Color.white.opacity(0.82)
-    }
-}
-
-/// Liquid Glass når `on` (interaktivt glass på macOS 26, materiale ellers).
-struct OptionalGlass<S: Shape>: ViewModifier {
-    let on: Bool
-    let shape: S
-    var kind: SkjoldGlassKind = .clear
-
-    func body(content: Content) -> some View {
-        if on {
-            content.skjoldGlass(kind, in: shape, interactive: true)
-        } else {
-            content
-        }
     }
 }
 
@@ -404,13 +384,11 @@ extension View {
         onHover { hovering.wrappedValue = $0 }
     }
 
-    /// Flytende flater (menyer, lister, søkelisten): `--surface-pop` + `--line-strong` + `--shadow-pop`.
-    /// På macOS 26 med Liquid Glass over flaten.
+    /// Flytende flater (menyer, lister, søkelisten, varsler): `--surface-pop` + `--line-strong` + `--shadow-pop`.
     func webPopSurface(cornerRadius: CGFloat = WebUI.rLG) -> some View {
         let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
         return self
             .background(shape.fill(WebUI.surfacePop))
-            .skjoldGlass(.regular, in: shape)
             .overlay(shape.strokeBorder(WebUI.lineStrong, lineWidth: 1))
             .clipShape(shape)
             .shadow(color: .black.opacity(0.55), radius: 24, y: 18)

@@ -1014,7 +1014,7 @@ struct MacRecordingsView: View {
         .background(card)
     }
 
-    /// «Komprimerer … 42 %» med stripe, eller «2,1 GB → 540 MB» og kodeken (glass-kapsel)
+    /// «Komprimerer … 42 %» med stripe, eller «2,1 GB → 540 MB» og kodeken (kapsel med fyll og kant, som web)
     private func compressionLine(_ r: MacRecording, _ text: String) -> some View {
         let c = r.compression
         let tone: Color = c?.status == "failed" ? WebUI.danger : c?.status == "done" ? WebUI.accent : WebUI.text2
@@ -1028,7 +1028,8 @@ struct MacRecordingsView: View {
             .foregroundStyle(tone)
             .padding(.horizontal, 10)
             .frame(height: 24)
-            .skjoldGlass(.regular, in: Capsule(), tint: tone.opacity(0.12))
+            .background(Capsule().fill(tone.opacity(0.12)))
+            .overlay(Capsule().strokeBorder(tone.opacity(0.3), lineWidth: 1))
             .help(c?.error ?? c?.encoder ?? "")
             if c?.status == "running" {
                 GeometryReader { geo in
@@ -1068,7 +1069,8 @@ struct MacRecordingsView: View {
             }
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).frame(width: 32, height: 32)
-                .skjoldGlass(.regular, in: Circle(), interactive: true)
+                .background(Circle().fill(WebUI.fill))
+                .overlay(Circle().strokeBorder(WebUI.line, lineWidth: 1))
         }
         .menuStyle(.button)
         .skjoldPlainButton()
@@ -1158,7 +1160,7 @@ struct MacNewRecordingSheet: View {
                 Image(systemName: "record.circle").foregroundStyle(WebUI.accent)
                 Text(kindTitle).font(.web(WebUI.fsHeading, .bold))
                 Spacer()
-                WebIconButton(systemImage: "xmark", label: "Lukk", size: 32, iconSize: 13, glass: true) { dismiss() }
+                WebIconButton(systemImage: "xmark", label: "Lukk", size: 32, iconSize: 13) { dismiss() }
             }
             .padding(20)
             ScrollView {
@@ -1569,8 +1571,7 @@ struct MacQualityPicker: View {
                 Text("Standard: \(MacRecordingFormat.compressLabel(opts.default)) · \(codecHint(opts.codecLabel))")
                     .font(.web(WebUI.fsCaption)).foregroundStyle(WebUI.text3)
             }
-            GlassGroup(spacing: 8) {
-                HStack(spacing: 8) {
+            HStack(spacing: 8) {
                     ForEach(["off", "small", "medium", "custom"], id: \.self) { c in
                         let on = mode == c
                         let per = opts.options.first { $0.id == c }?.bytesPerHour
@@ -1586,13 +1587,12 @@ struct MacQualityPicker: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(10)
-                            .skjoldGlass(.regular, cornerRadius: WebUI.rMD, tint: on ? WebUI.accent.opacity(0.22) : nil, interactive: true)
+                            .background(RoundedRectangle(cornerRadius: WebUI.rMD, style: .continuous).fill(on ? WebUI.accentSoft : WebUI.fill))
                             .overlay(RoundedRectangle(cornerRadius: WebUI.rMD, style: .continuous).strokeBorder(on ? WebUI.accent : WebUI.line, lineWidth: 1))
                             .contentShape(Rectangle())
                         }
                         .skjoldPlainButton()
                     }
-                }
             }
             if mode == "custom", let compressMb {
                 HStack(spacing: 8) {
@@ -1602,7 +1602,8 @@ struct MacQualityPicker: View {
                         .monospacedDigit()
                         .padding(.horizontal, 10)
                         .frame(width: 110, height: 30)
-                        .skjoldGlass(.regular, cornerRadius: WebUI.rMD, interactive: true)
+                        .background(RoundedRectangle(cornerRadius: WebUI.rMD, style: .continuous).fill(WebUI.surface3))
+                        .overlay(RoundedRectangle(cornerRadius: WebUI.rMD, style: .continuous).strokeBorder(WebUI.lineStrong, lineWidth: 1))
                 }
             }
             if let bph {
@@ -1652,7 +1653,7 @@ struct MacRuleEditSheet: View {
                 Image(systemName: rule.kind == "manual" ? "clock" : "square.stack").foregroundStyle(WebUI.accent)
                 Text(rule.title).font(.web(WebUI.fsHeading, .bold))
                 Spacer()
-                WebIconButton(systemImage: "xmark", label: "Lukk", size: 32, iconSize: 13, glass: true) { dismiss() }
+                WebIconButton(systemImage: "xmark", label: "Lukk", size: 32, iconSize: 13) { dismiss() }
             }
             Text("\(rule.channelName ?? "") · endringene gjelder også det som er planlagt.").font(.web(WebUI.fsSmall)).foregroundStyle(WebUI.text2)
             if rule.kind != "manual" {
@@ -1722,7 +1723,7 @@ struct MacWatchFromStartSheet: View {
             } else {
                 ProgressView().tint(.white)
             }
-            WebIconButton(systemImage: "xmark", label: "Lukk", size: 36, iconSize: 14, glass: true) { dismiss() }
+            WebIconButton(systemImage: "xmark", label: "Lukk", size: 36, iconSize: 14) { dismiss() }
                 .padding(12)
         }
         .frame(minWidth: 960, minHeight: 540)

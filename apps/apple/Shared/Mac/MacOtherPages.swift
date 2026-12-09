@@ -850,7 +850,7 @@ private struct MacLivePlayerSheet: View {
             } else {
                 ProgressView().tint(.white)
             }
-            WebIconButton(systemImage: "xmark", label: "Lukk", size: 36, iconSize: 14, glass: true) { dismiss() }
+            WebIconButton(systemImage: "xmark", label: "Lukk", size: 36, iconSize: 14) { dismiss() }
                 .padding(12)
         }
         .frame(minWidth: 960, minHeight: 540)

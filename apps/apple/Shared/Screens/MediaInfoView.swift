@@ -131,7 +131,8 @@ extension APIClient {
 
 // MARK: - Formatering
 
-private enum MediaInfoFormat {
+/// Delt med Medieinfo-dialogen på Mac (Mac/MacEditDialogs.swift).
+enum MediaInfoFormat {
     static func number(_ value: Double, digits: Int = 0) -> String {
         let f = NumberFormatter()
         f.locale = Locale(identifier: "nb_NO")
@@ -197,14 +198,14 @@ private enum MediaInfoFormat {
 
 private typealias MIF = MediaInfoFormat
 
-private struct InfoRowData: Identifiable {
+struct InfoRowData: Identifiable {
     let label: String
     let value: String?
     var mono = true
     var id: String { label }
 }
 
-private func videoRows(_ v: MediaInfoVideo) -> [InfoRowData] {
+func videoRows(_ v: MediaInfoVideo) -> [InfoRowData] {
     return [
         .init(label: "Kodek", value: MIF.upper(v.codec)),
         .init(label: "Visningsnavn", value: v.displayTitle, mono: false),
@@ -233,7 +234,7 @@ private func videoRows(_ v: MediaInfoVideo) -> [InfoRowData] {
     ]
 }
 
-private func audioRows(_ a: MediaInfoAudio) -> [InfoRowData] {
+func audioRows(_ a: MediaInfoAudio) -> [InfoRowData] {
     return [
         .init(label: "Kodek", value: MIF.upper(a.codec)),
         .init(label: "Kanaler", value: MIF.int(a.channels)),
@@ -252,7 +253,7 @@ private func audioRows(_ a: MediaInfoAudio) -> [InfoRowData] {
     ]
 }
 
-private func subtitleRows(_ s: MediaInfoSubtitle) -> [InfoRowData] {
+func subtitleRows(_ s: MediaInfoSubtitle) -> [InfoRowData] {
     return [
         .init(label: "Format", value: MIF.upper(s.format)),
         .init(label: "Kodek", value: s.codec),

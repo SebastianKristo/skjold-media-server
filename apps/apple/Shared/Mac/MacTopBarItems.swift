@@ -442,6 +442,7 @@ struct MacActivityButton: View {
             .popover(isPresented: $open, arrowEdge: .bottom) {
                 MacActivityPanel { open = false }
                     .environment(model)
+                    .presentationBackground(WebUI.surfacePop)
             }
             .task {
                 while !Task.isCancelled {
@@ -578,6 +579,7 @@ struct MacCastButton: View {
                 }
                 .padding(8)
                 .frame(width: 320)
+                .presentationBackground(WebUI.surfacePop)
             }
     }
 
@@ -608,6 +610,7 @@ struct MacAppSwitcherButton: View {
             .popover(isPresented: $open, arrowEdge: .bottom) {
                 MacAppSwitcherPanel { open = false }
                     .environment(model)
+                    .presentationBackground(WebUI.surfacePop)
             }
     }
 }
@@ -735,6 +738,7 @@ struct MacAccountButton: View {
         .accessibilityLabel("Konto: \(model.user?.displayName ?? "")")
         .popover(isPresented: $open, arrowEdge: .bottom) {
             MacMenuPanel(heading: heading, items: items) { open = false }
+                .presentationBackground(WebUI.surfacePop)
         }
         .task { await countNew() }
     }

@@ -2,7 +2,7 @@
 import SwiftUI
 
 // Biblioteksidene (web/src/pages/LibraryPage.tsx, styles/library.css): Silo-hodet med stien «BIBLIOTEK / FILMER» i
-// IBM Plex Mono, «Bland» og fanene «Anbefalt / Bibliotek / Samlinger» i en glasskapsel. Anbefalt = rader med
+// IBM Plex Mono, «Bland» og fanene «Anbefalt / Bibliotek / Samlinger» i en kapsel med fyll og kant (som web). Anbefalt = rader med
 // «UTFORSK ALLE»; Bibliotek = sortering, Filtre, plakatstørrelse og et rutenett i full bredde med A–Å-skinne.
 
 struct MacLibraryPage: View {
@@ -67,7 +67,6 @@ struct MacLibraryPage: View {
                 }
             }
             .buttonStyle(WebButtonStyle(pill: true))
-            .skjoldGlass(.clear, in: Capsule(), interactive: true)
             .disabled(shuffling)
             MacCapsuleTabs(options: MacLibraryTab.visible.map { ($0, $0.title) }, selected: tab) { next in
                 router.replace(.library(library, tab: next, filters: next == .library ? filters : .none))
@@ -539,7 +538,6 @@ struct MacSelectLabel: View {
         .frame(height: 36)
         .background(Capsule().fill(hovering ? WebUI.fillHover : WebUI.fill))
         .overlay(Capsule().strokeBorder(isOn ? WebUI.accent.opacity(0.45) : WebUI.line, lineWidth: 1))
-        .skjoldGlass(.clear, in: Capsule())
         .contentShape(Capsule())
         .onHover { hovering = $0 }
     }
