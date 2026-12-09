@@ -320,7 +320,12 @@ struct WebSizeSlider: View {
     @AppStorage("skjold.posterSize") private var size: Double = WebUI.posterDefault
 
     var body: some View {
-        Slider(value: $size, in: WebUI.posterMin...WebUI.posterMax, step: 2)
+        // Uten `step:`: på macOS 26 tegner en Slider med trinn en prikkete rad med merker under sporet (eieren
+        // 9.12.2026). Verdien rundes til nærmeste 2 pt i stedet, som før.
+        Slider(value: Binding(
+            get: { size },
+            set: { size = ($0 / 2).rounded() * 2 }
+        ), in: WebUI.posterMin...WebUI.posterMax)
             .controlSize(.small)
             .tint(.white)
             .frame(width: 104)
