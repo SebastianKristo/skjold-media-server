@@ -637,8 +637,9 @@ struct DetailView: View {
             }
         }
         .frame(width: 26, height: 26)
+        .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
         .frame(width: 44, height: 44)
-        .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.08), interactive: true)
+        .skjoldGlass(.clear, in: Circle(), tint: PhoneDetailCircleButton.glassTint, interactive: true)
     }
 
     private func phoneHeader(_ d: ItemDetail) -> some View {

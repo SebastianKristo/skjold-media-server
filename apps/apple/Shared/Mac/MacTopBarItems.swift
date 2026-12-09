@@ -621,7 +621,7 @@ private struct MacAppSwitcherPanel: View {
 
     private static let standard: [(String, String)] = [
         ("media", "Media"), ("musikk", "Musikk"), ("bilder", "Bilder"), ("drive", "Drive"), ("kontor", "Kontor"),
-        ("notat", "Notat"), ("skriv", "Skriv"), ("stack", "Stack"), ("backup", "Backup"),
+        ("notat", "Notat"), ("skriv", "Skriv"), ("stack", "Stack"), ("backup", "Backup"), ("lab", "Lab"), ("kalender", "Kalender"),
     ]
 
     var body: some View {

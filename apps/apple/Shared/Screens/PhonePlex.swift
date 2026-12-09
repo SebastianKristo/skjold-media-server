@@ -410,6 +410,9 @@ struct PhoneEpisodeRow: View {
 
 /// Den runde knappen oppe i kortet (✕ / ‹ og Cast): 44 pt Liquid Glass, 16 fra kanten og 16 under kortets topp.
 struct PhoneDetailCircleButton: View {
+    /// Klart glass med et mørkt skjær: hvitt ikon synes også mot lys himmel og snø i bildet bak (eieren 9.12.2026).
+    static let glassTint = Color.black.opacity(0.32)
+
     let symbol: String
     let label: String
     let action: () -> Void
@@ -419,9 +422,10 @@ struct PhoneDetailCircleButton: View {
             Image(systemName: symbol)
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(.white)
+                .shadow(color: .black.opacity(0.35), radius: 2, y: 1)
                 .frame(width: 44, height: 44)
                 .contentShape(Circle())
-                .skjoldGlass(.clear, in: Circle(), tint: Color.white.opacity(0.08), interactive: true)
+                .skjoldGlass(.clear, in: Circle(), tint: Self.glassTint, interactive: true)
         }
         .skjoldPlainButton()
         .accessibilityLabel(label)
