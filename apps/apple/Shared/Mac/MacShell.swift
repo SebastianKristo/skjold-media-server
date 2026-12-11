@@ -13,6 +13,8 @@ struct MacWebShell: View {
     @State private var router = MacRouter()
     @State private var data = MacShellData()
     @State private var search = MacSearchState()
+    /// Hvilke biblioteker som er festet i sidepanelet, og rekkefølgen (lagres per bruker, som på web).
+    @State private var sidebarPrefs = MacSidebarPrefs()
     /// Hamburgeren: fullt sidepanel ↔ ikonskinne (som `skjold.sidebarCollapsed` på web).
     @AppStorage("skjold.sidebarCollapsed") private var collapsed = false
     /// «Kompakt visning»: sidepanelet skjules helt (`skjold.compactLayout`).
@@ -73,6 +75,7 @@ struct MacWebShell: View {
         .environment(router)
         .environment(data)
         .environment(search)
+        .environment(sidebarPrefs)
         .environment(\.navigate, NavigateAction { route in router.go(MacRoute(route, data: data)) })
         .environment(\.colorScheme, .dark)
         .foregroundStyle(WebUI.text)
@@ -82,7 +85,14 @@ struct MacWebShell: View {
             await data.load(model)
             StartupLog.step("Mac-skallet: bibliotekene er lastet")
         }
-        .onChange(of: model.libraryVersion) { _, _ in Task { await data.load(model) } }
+        .onChange(of: model.libraryVersion) { _, _ in
+            Task {
+                await data.load(model)
+                await sidebarPrefs.load(model)
+            }
+        }
+        // Festing og rekkefølge i sidepanelet følger brukeren (preferences.sidebarHidden / sidebarOrder)
+        .task(id: model.user?.id) { await sidebarPrefs.load(model) }
         // «Noe nytt i biblioteket» for alle brukere, som web og ActivityModel på iPhone, iPad og Apple TV
         .task(id: model.user?.id) { await watchLibraryChanges() }
         .onChange(of: model.user?.id) { _, _ in router.reset() }
@@ -316,16 +326,34 @@ struct MacSidebar: View {
     @Environment(AppModel.self) private var model
     @Environment(MacRouter.self) private var router
     @Environment(MacShellData.self) private var data
+    @Environment(MacSidebarPrefs.self) private var prefs
     var rail: Bool
     @AppStorage("skjold.sidebarMore") private var moreOpen = false
+    /// «Endre rekkefølge» er åpen (ReorderLibraries på web).
+    @State private var reorder = false
 
     var body: some View {
         ScrollView(.vertical, showsIndicators: false) {
             VStack(spacing: 2) {
                 link("Hjem", "house", active: isHome) { router.go(.start) }
-                ForEach(libraries, id: \.self) { ref in
-                    link(ref.name, ref.kind == .shows ? "tv" : "film", active: isLibrary(ref)) {
-                        router.go(.library(ref, tab: .recommended, filters: .none))
+                if reorder && !rail {
+                    MacReorderLibraries(libraries: pinned, onDone: { ids in
+                        prefs.setOrder(ids, libraries: data.libraries ?? [])
+                        reorder = false
+                    }, onCancel: { reorder = false })
+                } else {
+                    ForEach(pinned, id: \.id) { library in
+                        MacSidebarLibraryRow(library: library, rail: rail, active: isLibrary(MacLibraryRef(library)),
+                                             onReorder: { reorder = true })
+                    }
+                }
+                // Ingen biblioteker ennå: Filmer og Serier uten «⋮», som på web
+                if data.libraries?.isEmpty == true {
+                    ForEach([LibraryKind.movies, .shows], id: \.self) { kind in
+                        let ref = MacLibraryRef(kind: kind)
+                        link(ref.name, kind == .shows ? "tv" : "film", active: isLibrary(ref)) {
+                            router.go(.library(ref, tab: .recommended, filters: .none))
+                        }
                     }
                 }
                 link("Nedlastinger", "arrow.down.to.line", active: router.current == .downloads,
@@ -340,6 +368,11 @@ struct MacSidebar: View {
                 moreButton
                 if moreOpen || onMore {
                     VStack(spacing: 2) {
+                        // Biblioteker som er tatt ut av sidepanelet
+                        ForEach(unpinned, id: \.id) { library in
+                            MacSidebarLibraryRow(library: library, rail: rail, active: isLibrary(MacLibraryRef(library)),
+                                                 isSub: true)
+                        }
                         sub("Søk", "magnifyingglass", active: isSearch) { router.go(.search(router.searchText)) }
                         sub("Sjangre", "tag", active: isCategories) { router.go(genresRoute) }
                         sub("Favoritter", "bookmark", active: router.current == .favorites) { router.go(.favorites) }
@@ -360,15 +393,20 @@ struct MacSidebar: View {
         .background(RoundedRectangle(cornerRadius: WebUI.rLG, style: .continuous).fill(WebUI.surface1))
         .clipShape(RoundedRectangle(cornerRadius: WebUI.rLG, style: .continuous))
         .animation(.easeOut(duration: 0.2), value: moreOpen)
+        .animation(.easeOut(duration: 0.2), value: reorder)
+        // Ikonskinnen har ikke «⋮», og rekkefølgen kan bare endres i det fulle sidepanelet
+        .onChange(of: rail) { _, isRail in
+            if isRail { reorder = false }
+        }
     }
 
     // MARK: Data
 
-    private var libraries: [MacLibraryRef] {
-        guard let list = data.libraries else { return [] }
-        if list.isEmpty { return [MacLibraryRef(kind: .movies), MacLibraryRef(kind: .shows)] }
-        return list.map(MacLibraryRef.init)
-    }
+    /// Bibliotekene som er festet i sidepanelet, i brukerens rekkefølge.
+    private var pinned: [Library] { prefs.pinned(data.libraries ?? []) }
+
+    /// Bibliotekene som er tatt ut (vises under «Mer»).
+    private var unpinned: [Library] { prefs.unpinned(data.libraries ?? []) }
 
     private var activeDownloads: Int {
         model.downloads.entries.filter { $0.state == .downloading || $0.state == .preparing }.count
@@ -380,7 +418,8 @@ struct MacSidebar: View {
     }
 
     private var genresRoute: MacRoute {
-        let first = data.libraries(of: .movies).first.map(MacLibraryRef.init) ?? libraries.first ?? MacLibraryRef(kind: .movies)
+        let first = data.libraries(of: .movies).first.map(MacLibraryRef.init)
+            ?? data.libraries?.first.map(MacLibraryRef.init) ?? MacLibraryRef(kind: .movies)
         return .library(first, tab: .categories, filters: .none)
     }
 
@@ -414,7 +453,12 @@ struct MacSidebar: View {
     private var onMore: Bool {
         switch router.current {
         case .search, .favorites, .discover, .party, .collections, .collection, .freeFilms, .settings: return true
-        default: return isCategories
+        case .library(let ref, let tab, _):
+            // Et bibliotek som ligger under «Mer» er åpent
+            if tab == .categories { return true }
+            guard let id = ref.id else { return false }
+            return unpinned.contains { $0.id == id }
+        default: return false
         }
     }
 
@@ -447,6 +491,8 @@ struct MacSidebarRow: View {
     var isSub = false
     var trailingChevron = false
     var chevronOpen = false
+    /// Plass til «⋮» til høyre (`.sidebar__row .sidebar__link`: 44 px).
+    var menuSpace = false
     let action: () -> Void
     @State private var hovering = false
 
@@ -479,7 +525,7 @@ struct MacSidebarRow: View {
             }
             .foregroundStyle(active ? WebUI.accent : (hovering ? WebUI.text : Color.white.opacity(0.82)))
             .padding(.leading, rail ? 0 : (isSub ? 22 : 14))
-            .padding(.trailing, rail ? 0 : 14)
+            .padding(.trailing, rail ? 0 : (menuSpace ? 44 : 14))
             .frame(maxWidth: .infinity, alignment: rail ? .center : .leading)
             .frame(height: isSub ? 44 : 48)
             .background(RoundedRectangle(cornerRadius: WebUI.rSM, style: .continuous).fill(hovering ? WebUI.fill : .clear))

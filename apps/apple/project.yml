@@ -101,7 +101,8 @@ targets:
     info:
       path: Generated/iOS-Info.plist
       properties:
-        CFBundleDisplayName: Skjold
+        # Kort navn under ikonet. PRODUCT_NAME (Skjold.app) og navnet i App Store er uendret.
+        CFBundleDisplayName: Media
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleLocalizations: [nb]
@@ -174,7 +175,8 @@ targets:
     info:
       path: Generated/tvOS-Info.plist
       properties:
-        CFBundleDisplayName: Skjold
+        # Kort navn under ikonet. PRODUCT_NAME (Skjold.app) og navnet i App Store er uendret.
+        CFBundleDisplayName: Media
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleLocalizations: [nb]
@@ -233,7 +235,10 @@ targets:
     info:
       path: Generated/macOS-Info.plist
       properties:
-        CFBundleDisplayName: Skjold
+        # Kort navn under ikonet. PRODUCT_NAME (Skjold.app) og navnet i App Store er uendret.
+        CFBundleDisplayName: Media
+        # Navnet i menylinja på Mac. Filnavnet Skjold.app (PRODUCT_NAME) er uendret.
+        CFBundleName: Media
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         CFBundleLocalizations: [nb]

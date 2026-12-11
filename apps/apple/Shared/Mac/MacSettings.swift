@@ -951,6 +951,7 @@ private struct MacDownloadsSettingsPage: View {
 /// et kort som åpner siden i nettleseren.
 private struct MacServerWebPage: View {
     @Environment(AppModel.self) private var model
+    @Environment(MacRouter.self) private var router
     @Environment(\.openURL) private var openURL
     let page: MacSettingsPage
 
@@ -977,10 +978,16 @@ private struct MacServerWebPage: View {
                 }
             }
         }
+        .onDisappear {
+            if router.settingsQuery?.page == page { router.settingsQuery = nil }
+        }
     }
 
+    /// Kom du fra «Rediger …» eller «Gi tilgang …» i bibliotekmenyen, åpnes siden for det biblioteket
+    /// (`?rediger=` / `?bibliotek=`, som på web).
     private func open() {
-        if let url = model.api.url("/settings/\(page.webPath)") { openURL(url) }
+        let query = router.settingsQuery?.page == page ? router.settingsQuery?.items ?? [] : []
+        if let url = model.api.url("/settings/\(page.webPath)", query: query) { openURL(url) }
     }
 }
 

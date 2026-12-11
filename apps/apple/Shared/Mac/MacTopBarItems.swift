@@ -424,6 +424,7 @@ private struct MacSearchHitRow: View {
 
 struct MacActivityButton: View {
     @Environment(AppModel.self) private var model
+    @Environment(MacRouter.self) private var router
     @State private var open = false
     @State private var busy = 0
 
@@ -444,7 +445,8 @@ struct MacActivityButton: View {
                     .environment(model)
                     .presentationBackground(WebUI.surfacePop)
             }
-            .task {
+            // «Skann bibliotekfiler» i bibliotekmenyen øker `activityPoke`: da spør den med en gang (pokeActivity på web).
+            .task(id: router.activityPoke) {
                 while !Task.isCancelled {
                     let api = model.api
                     async let tasks = try? api.macTasks()

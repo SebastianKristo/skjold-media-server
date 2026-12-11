@@ -357,6 +357,12 @@ final class MacRouter {
     var pendingDetailAction: MacDetailAction?
     /// Kort melding nederst i vinduet (som `useToast` på web).
     private(set) var toast: MacToast?
+    /// Øker når noe startes på serveren («Skann bibliotekfiler»): aktiviteten i toppfeltet spør med en gang
+    /// (`pokeActivity` på web).
+    var activityPoke = 0
+    /// Biblioteket «Rediger …» og «Gi tilgang …» gjelder (`?rediger=` / `?bibliotek=` på web): tas med når
+    /// innstillingssiden åpnes i nettleseren.
+    var settingsQuery: MacSettingsQuery?
 
     var canGoBack: Bool { !back.isEmpty }
     var canGoForward: Bool { !forward.isEmpty }
@@ -399,6 +405,12 @@ final class MacRouter {
         current = .start
     }
 
+    /// Åpner en side i innstillingene, med valg som følger med til nettleseren.
+    func openSettings(_ page: MacSettingsPage, query: [URLQueryItem] = []) {
+        settingsQuery = query.isEmpty ? nil : MacSettingsQuery(page: page, items: query)
+        go(.settings(page))
+    }
+
     func open(item id: String, action: MacDetailAction? = nil) {
         pendingDetailAction = action
         go(.item(id))
@@ -414,6 +426,11 @@ final class MacRouter {
             }
         }
     }
+}
+
+struct MacSettingsQuery: Equatable {
+    var page: MacSettingsPage
+    var items: [URLQueryItem]
 }
 
 enum MacDetailAction: String, Hashable {

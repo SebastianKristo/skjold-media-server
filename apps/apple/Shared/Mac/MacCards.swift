@@ -1,6 +1,7 @@
 #if os(macOS)
 import SwiftUI
 import AppKit
+import Combine
 
 // Kortene, hyllene og sidehodet fra webklienten (MediaCard.tsx, Shelf.tsx, PageHeader.tsx, styles/browse.css).
 
@@ -860,43 +861,176 @@ struct MacPosterSize: DynamicProperty {
 #endif
 
 #if os(macOS)
-/// ⋮ ved biblioteknavnet (administratorer): skann, oppdater metadata, rediger biblioteket (LibraryMenu.tsx).
+/// «⋮» for et bibliotek (LibraryMenu.tsx): ved navnet i sidehodet og på hver bibliotekrad i sidepanelet. Samme valg og
+/// rekkefølge som på web: festing og rekkefølge i sidepanelet for alle, så «Administrer» for administratorer (skann,
+/// tilgang og undermenyen med rediger, metadata, analyse, papirkurv og sletting).
 struct MacLibraryMenu: View {
+    enum Style { case header, sidebar }
+
     @Environment(AppModel.self) private var model
     @Environment(MacRouter.self) private var router
-    @Environment(\.openURL) private var openURL
+    @Environment(MacShellData.self) private var data
+    @Environment(MacSidebarPrefs.self) private var sidebar
     let library: MacLibraryRef
+    /// «Endre rekkefølge» (bare i sidepanelet, som `onReorder` på web).
+    var onReorder: (() -> Void)? = nil
+    /// `.phead__more` ved navnet i sidehodet, eller `.sidebar__row-btn` i sidepanelet.
+    var style: Style = .header
+    /// Meldes når menyen åpnes og lukkes: raden i sidepanelet viser «⋮» hele tiden mens menyen er åpen
+    /// (`.sidebar__row-menu:has([aria-expanded='true'])` på web).
+    var onOpenChange: ((Bool) -> Void)? = nil
+    @State private var hovering = false
+    @State private var confirmDelete = false
+    /// Menyen som er åpen fra denne knappen (NSMenu-en SwiftUI viser), så undermenyer ikke lukker «åpen».
+    @State private var openMenu: ObjectIdentifier?
 
     var body: some View {
-        if model.isAdmin, let id = library.id {
+        if model.user != nil, let id = library.id {
             Menu {
-                Button { scan(id, full: false) } label: { Label("Skann bibliotek", systemImage: "arrow.clockwise") }
-                Button { scan(id, full: true) } label: { Label("Oppdater metadata", systemImage: "arrow.down.circle") }
-                Divider()
-                Button {
-                    if let url = model.api.url("/settings/server/biblioteker") { openURL(url) }
-                } label: { Label("Rediger bibliotek", systemImage: "pencil") }
+                entries(id)
             } label: {
-                Image(systemName: "ellipsis")
-                    .rotationEffect(.degrees(90))
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Color.white.opacity(0.8))
-                    .frame(width: 32, height: 32)
-                    .contentShape(Circle())
+                label
             }
             .menuStyle(.button)
             .skjoldPlainButton()
             .menuIndicator(.hidden)
             .fixedSize()
+            .onHover { inside in
+                hovering = inside
+                // Reserve: kom aldri «lukket»-meldingen, slipper vi «åpen» når pekeren kommer tilbake
+                if inside, openMenu != nil {
+                    openMenu = nil
+                    onOpenChange?(false)
+                }
+            }
+            // SwiftUI sier ikke fra når en `Menu` åpnes. En meny som begynner mens pekeren er på knappen, er vår.
+            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { note in
+                guard hovering, openMenu == nil, let menu = note.object as? NSMenu else { return }
+                openMenu = ObjectIdentifier(menu)
+                onOpenChange?(true)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { note in
+                guard let openMenu, let menu = note.object as? NSMenu, ObjectIdentifier(menu) == openMenu else { return }
+                self.openMenu = nil
+                onOpenChange?(false)
+            }
             .help("Valg for \(library.name)")
+            .accessibilityLabel("Valg for \(library.name)")
+            .sheet(isPresented: $confirmDelete) {
+                MacDeleteLibraryDialog(name: library.name, onCancel: { confirmDelete = false }) {
+                    confirmDelete = false
+                    delete(id)
+                }
+            }
         }
     }
 
-    private func scan(_ id: String, full: Bool) {
+    @ViewBuilder
+    private var label: some View {
+        switch style {
+        case .header:
+            Image(systemName: "ellipsis")
+                .rotationEffect(.degrees(90))
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Color.white.opacity(0.8))
+                .frame(width: 32, height: 32)
+                .contentShape(Circle())
+        case .sidebar:
+            // 30 × 30, rund, `--text-2`; `--surface-3` og `--text` ved hover og mens menyen er åpen
+            let lit = hovering || openMenu != nil
+            Image(systemName: "ellipsis")
+                .rotationEffect(.degrees(90))
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(lit ? WebUI.text : WebUI.text2)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(lit ? WebUI.surface3 : .clear))
+                .contentShape(Circle())
+        }
+    }
+
+    @ViewBuilder
+    private func entries(_ id: String) -> some View {
+        let pinned = sidebar.isPinned(id)
+        if pinned {
+            Button {
+                sidebar.setPinned(id, false)
+                router.show("\(library.name) ligger nå under «Mer»", tone: .info)
+            } label: { Label("Fjern fra sidepanelet", systemImage: "pin.slash") }
+        } else {
+            Button { sidebar.setPinned(id, true) } label: { Label("Fest til sidepanelet", systemImage: "pin") }
+        }
+        if let onReorder, pinned, sidebar.pinned(data.libraries ?? []).count >= 2 {
+            Button(action: onReorder) { Label("Endre rekkefølge", systemImage: "arrow.up.arrow.down") }
+        }
+        if model.isAdmin {
+            Section("Administrer") {
+                Button { scan(id) } label: { Label("Skann bibliotekfiler", systemImage: "viewfinder") }
+                Button {
+                    router.openSettings(.brukere, query: [URLQueryItem(name: "bibliotek", value: id)])
+                } label: { Label("Gi tilgang …", systemImage: "person.2") }
+                Menu {
+                    Button {
+                        router.openSettings(.biblioteker, query: [URLQueryItem(name: "rediger", value: id)])
+                    } label: { Label("Rediger …", systemImage: "pencil") }
+                    Button {
+                        run("Oppdaterer metadata for \(library.name) …") { try await $0.macRefreshLibraryMetadata(id) }
+                    } label: { Label("Oppdater all metadata", systemImage: "arrow.clockwise") }
+                    Button {
+                        run("Analyserer \(library.name) …") { try await $0.macAnalyzeLibrary(id) }
+                    } label: { Label("Analyser", systemImage: "waveform") }
+                    // Jellyfin fjerner manglende filer selv – papirkurven finnes bare med den innebygde skanneren
+                    if data.extras?.usesJellyfin != true {
+                        Button {
+                            run("Papirkurven er tømt") { try await $0.macEmptyTrash(libraryId: id) }
+                        } label: { Label("Tøm papirkurven", systemImage: "trash") }
+                    }
+                    Divider()
+                    Button(role: .destructive) { confirmDelete = true } label: {
+                        Label("Slett bibliotek …", systemImage: "trash")
+                    }
+                } label: {
+                    Label("Administrer bibliotek", systemImage: "books.vertical")
+                }
+            }
+        }
+    }
+
+    /// Svar med en gang: melding nå, og aktiviteten oppe til høyre spør serveren med en gang (resultatet kommer når
+    /// skanningen er ferdig).
+    private func scan(_ id: String) {
+        let api = model.api
+        let name = library.name
         Task {
             do {
-                try await model.api.macScanLibrary(id, full: full)
-                router.show(full ? "Oppdaterer metadata i \(library.name) …" : "Skanner \(library.name) …", tone: .success)
+                let label = try await api.macScanLibraryLabel(id)
+                router.show("\(label ?? "Skanner \(name)") …", tone: .info)
+                router.activityPoke += 1
+            } catch {
+                router.show(error.localizedDescription, tone: .error)
+            }
+        }
+    }
+
+    private func run(_ ok: String, _ work: @escaping (APIClient) async throws -> Void) {
+        let api = model.api
+        Task {
+            do {
+                try await work(api)
+                router.show(ok, tone: .success)
+            } catch {
+                router.show(error.localizedDescription, tone: .error)
+            }
+        }
+    }
+
+    private func delete(_ id: String) {
+        let api = model.api
+        Task {
+            do {
+                try await api.macDeleteLibrary(id)
+                router.show("Biblioteket er slettet", tone: .success)
+                model.libraryVersion += 1
+                router.go(.start)
             } catch {
                 router.show(error.localizedDescription, tone: .error)
             }
