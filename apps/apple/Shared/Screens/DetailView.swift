@@ -49,6 +49,11 @@ struct DetailView: View {
     /// iPhone: tittelen midt i toppen når logoen er rullet bort, og avspillingsknappen festet under den.
     @State private var phoneScrolled = false
     @State private var phonePinPlay = false
+    /// Dra ned for å lukke (iPhone): hvor langt siden er dratt ned forbi toppen, og om slipp nå lukker den.
+    @State private var phonePull: CGFloat = 0
+    @State private var phonePullBase: CGFloat?
+    @State private var phonePullArmed = false
+    @State private var phonePullDone = false
     /// iPhone: «Trailere og ekstra», «Mer fra <studio>», «Mer med <skuespiller>» og brukerens egen vurdering.
     @State private var extras: [ItemExtra] = []
     @State private var studioName: String?
@@ -202,11 +207,15 @@ struct DetailView: View {
             Button("OK", role: .cancel) {}
         }
         #if !os(tvOS)
-        .confirmationDialog("Velg kvalitet for nedlasting",
+        .confirmationDialog("Last ned for reise – velg kvalitet",
                             isPresented: Binding(get: { downloadTarget != nil }, set: { if !$0 { downloadTarget = nil } }),
                             titleVisibility: .visible,
                             presenting: downloadTarget) { target in
-            ForEach(model.qualities) { quality in
+            // «Last ned for reise»: fire enkle valg først, så de andre kvalitetene
+            ForEach(TravelPreset.all) { preset in
+                Button(preset.label) { startDownload(target, quality: preset.quality) }
+            }
+            ForEach(TravelPreset.others(model.qualities)) { quality in
                 Button(quality.label) { startDownload(target, quality: quality.id) }
             }
             Button("Avbryt", role: .cancel) {}
@@ -508,6 +517,8 @@ struct DetailView: View {
     /// 16 under og teksten under knappene 5 under dem. Så omtalen, «Regissert av …» og tabellen.
     private enum PhoneDetailMetrics {
         static let cardRadius: CGFloat = 40
+        /// Så langt må siden dras ned fra toppen før slipp lukker den.
+        static let dismissPull: CGFloat = 110
         static let titleBlockBottom: CGFloat = 391.5
         static let logoWidth: CGFloat = 370
         static let logoHeight: CGFloat = 125
@@ -554,6 +565,7 @@ struct DetailView: View {
             .scrollIndicators(.hidden)
             .coordinateSpace(name: "phoneDetail")
             .onPreferenceChange(PhoneDetailScrollKey.self) { offset in
+                trackPhonePull(offset)
                 let scrolled = offset < -(PhoneDetailMetrics.titleBlockBottom - 50)
                 if scrolled != phoneScrolled {
                     withAnimation(.easeInOut(duration: 0.2)) { phoneScrolled = scrolled }
@@ -563,12 +575,16 @@ struct DetailView: View {
                 let pin = top < PhoneDetailMetrics.pinnedPlayTop
                 if pin != phonePinPlay { phonePinPlay = pin }
             }
+            .modifier(PullToDismissRelease(armed: phonePullArmed) { dismissFromPull() })
             .task(id: d.id) { await scrollForLaunchHook(proxy) }
         }
         .background { PadTintBackground(field: tintField) }
         .overlay(alignment: .top) { AnyView(phoneTopBar(d)) }
+        .overlay(alignment: .top) { phonePullHint }
         .clipShape(UnevenRoundedRectangle(topLeadingRadius: PhoneDetailMetrics.cardRadius,
                                           topTrailingRadius: PhoneDetailMetrics.cardRadius, style: .continuous))
+        .scaleEffect(1 - min(phonePull, 240) / 2400, anchor: .bottom)
+        .sensoryFeedback(.impact(weight: .light), trigger: phonePullArmed) { _, armed in armed }
         .ignoresSafeArea(edges: .bottom)
         .environment(\.layout, layout)
     }
@@ -583,6 +599,39 @@ struct DetailView: View {
             return
         }
         proxy.scrollTo("phone-\(target)", anchor: .top)
+    }
+
+    /// Dra ned for å lukke: måler hvor langt toppen er dratt forbi hvilestillingen. Slipp etter
+    /// `dismissPull` punkter lukker siden (iOS 18+ ved slipp, eldre iOS straks grensen nås).
+    private func trackPhonePull(_ offset: CGFloat) {
+        guard offset.isFinite else { return }
+        if phonePullBase == nil { phonePullBase = offset }
+        let pull = max(0, offset - (phonePullBase ?? offset))
+        if abs(pull - phonePull) > 0.5 { phonePull = pull }
+        let armed = pull > PhoneDetailMetrics.dismissPull
+        if armed != phonePullArmed { phonePullArmed = armed }
+        if #unavailable(iOS 18), armed { dismissFromPull() }
+    }
+
+    private func dismissFromPull() {
+        guard !phonePullDone else { return }
+        phonePullDone = true
+        dismiss()
+    }
+
+    /// Liten pil øverst som dukker opp mens siden dras ned, og fylles når slipp vil lukke den.
+    private var phonePullHint: some View {
+        let progress = min(1, phonePull / PhoneDetailMetrics.dismissPull)
+        return Image(systemName: phonePullArmed ? "chevron.down.circle.fill" : "chevron.down")
+            .font(.system(size: 20, weight: .semibold))
+            .foregroundStyle(.white)
+            .shadow(color: .black.opacity(0.4), radius: 4, y: 1)
+            .opacity(progress)
+            .scaleEffect(0.8 + 0.2 * progress)
+            .padding(.top, 22)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .animation(.easeOut(duration: 0.15), value: phonePullArmed)
     }
 
     /// ✕ (første side) eller ‹ og Cast i runde glassknapper; når siden er rullet: tittelen i midten og, på filmer og
@@ -2458,3 +2507,21 @@ private struct ActionCircleBackground: ViewModifier {
         }
     }
 }
+
+#if os(iOS)
+/// Dra ned for å lukke: lukker når fingeren slippes mens siden er dratt langt nok ned (iOS 18+).
+private struct PullToDismissRelease: ViewModifier {
+    let armed: Bool
+    let onRelease: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.onScrollPhaseChange { old, new in
+                if old == .interacting, new != .interacting, armed { onRelease() }
+            }
+        } else {
+            content
+        }
+    }
+}
+#endif

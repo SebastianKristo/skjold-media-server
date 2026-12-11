@@ -86,15 +86,18 @@ final class DownloadManager {
     // MARK: Commands
 
     /// Starts a download for a movie / episode, or every episode of a season / show.
-    func download(_ item: ItemSummary, quality: String, audioIndex: Int? = nil) async throws {
+    /// `deleteWatched` nil = brukerens standard («Slett etter sett» i innstillingene).
+    func download(_ item: ItemSummary, quality: String, audioIndex: Int? = nil, deleteWatched: Bool? = nil) async throws {
         // Demoen («Prøv uten server») har ingen server å laste ned fra.
         if DemoMode.isActive { throw DemoMode.unavailableError }
         guard let api = model?.api else { return }
-        let jobs = try await api.createDownload(itemId: item.id, quality: quality, audioIndex: audioIndex)
+        let wantsDelete = deleteWatched ?? model?.preferences.downloadsDeleteWatched ?? false
+        let jobs = try await api.createDownload(itemId: item.id, quality: quality, audioIndex: audioIndex, deleteWatched: wantsDelete)
         for job in jobs where !entries.contains(where: { $0.id == job.id }) {
             let summary = job.item ?? item
             var entry = OfflineEntry(id: job.id, itemId: job.itemId.isEmpty ? summary.id : job.itemId,
                                      quality: job.quality, item: summary, detail: nil, state: .preparing)
+            entry.deleteWatched = job.deleteWatched ?? wantsDelete
             entry.serverProgress = job.progress
             entry.subtitles = []
             entries.append(entry)
@@ -122,6 +125,26 @@ final class DownloadManager {
 
     func deleteAll() {
         for entry in entries { delete(entry) }
+    }
+
+    /// «Slett etter sett»: tittelen er sett ferdig – lokale kopier merket for det slettes (serveren rydder sin egen).
+    /// Returnerer true når noe ble slettet.
+    @discardableResult
+    func watchedToEnd(itemId: String) -> Bool {
+        let done = entries.filter { $0.itemId == itemId && $0.deleteWatched == true }
+        for entry in done { delete(entry) }
+        return !done.isEmpty
+    }
+
+    /// «Slett etter sett» av / på for én nedlasting (lokalt; serveren får beskjed når den kan nås).
+    func setDeleteWatched(_ entry: OfflineEntry, _ on: Bool) {
+        guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        entries[index].deleteWatched = on
+        save()
+        if let api = model?.api {
+            let id = entry.id
+            Task { try? await api.setDownloadDeleteWatched(id, on) }
+        }
     }
 
     func retry(_ entry: OfflineEntry) {

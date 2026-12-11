@@ -96,8 +96,9 @@ struct ItemExtra: Decodable, Identifiable, Hashable, Sendable {
 }
 private struct SegmentBody: Encodable { var type: String; var start: Double; var end: Double }
 private struct SegmentsBody: Encodable { var segments: [SegmentBody] }
-private struct DownloadBody: Encodable { var itemId: String; var quality: String; var audioIndex: Int? }
+private struct DownloadBody: Encodable { var itemId: String; var quality: String; var audioIndex: Int?; var deleteWatched: Bool? }
 private struct SubtitlePatch: Encodable { var offsetMs: Int }
+private struct DeleteWatchedBody: Encodable { var deleteWatched: Bool }
 private struct SubtitleDownloadBody: Encodable { var provider: String; var id: FlexibleID }
 
 /// Decodes either a single object or an array of objects (POST /api/downloads).
@@ -360,14 +361,19 @@ extension APIClient {
 
     // MARK: Downloads
 
-    func createDownload(itemId: String, quality: String, audioIndex: Int?) async throws -> [DownloadJob] {
+    func createDownload(itemId: String, quality: String, audioIndex: Int?, deleteWatched: Bool? = nil) async throws -> [DownloadJob] {
         let wrapper: OneOrMany<DownloadJob> = try await send("POST", "/api/downloads",
-                                                            body: DownloadBody(itemId: itemId, quality: quality, audioIndex: audioIndex))
+                                                            body: DownloadBody(itemId: itemId, quality: quality, audioIndex: audioIndex,
+                                                                               deleteWatched: deleteWatched))
         return wrapper.values
     }
 
     func downloadJob(_ id: String) async throws -> DownloadJob {
         try await get("/api/downloads/\(p(id))")
+    }
+
+    func setDownloadDeleteWatched(_ id: String, _ on: Bool) async throws {
+        try await perform("PATCH", "/api/downloads/\(p(id))", body: DeleteWatchedBody(deleteWatched: on))
     }
 
     func deleteDownload(_ id: String) async throws {

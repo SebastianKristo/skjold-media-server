@@ -4,7 +4,7 @@ import Observation
 
 // «Se sammen» i spilleren (samme regler som web/src/party/usePartySync.ts): hver deltaker strømmer selv, bare tidslinjen
 // følger rommet.
-//  · Deltakerne spoler når de er mer enn 1,5 s unna, og justerer farten (0,95× / 1,05×) for mindre avvik.
+//  · Deltakerne spoler når de er mer enn 2 s unna, og justerer farten (0,95× / 1,05×) for mindre avvik.
 //  · Verten er klokka: spill av / pause / spoling går til rommet, og når vertens egen video glir fra tidslinjen
 //    (bufring, treg start) ankres den på nytt («sync»). I et «Alle stemmer»-rom kan alle spille av, pause og spole.
 //  · I et «Verten velger»-rom sendes ikke deltakernes pause / spoling – spilleren forklarer hvorfor.
@@ -45,7 +45,7 @@ final class PartyPlayerSync {
     @ObservationIgnored private var armed = false
     @ObservationIgnored private var stopped = false
 
-    private static let hardDrift = 1.5
+    private static let hardDrift = 2.0
     private static let softDrift = 0.25
     private static let hostDrift = 1.0
 

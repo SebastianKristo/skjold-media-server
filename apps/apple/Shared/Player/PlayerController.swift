@@ -150,6 +150,8 @@ final class PlayerController {
     @ObservationIgnored private var lastTick = Date()
     @ObservationIgnored private var hasReportedStart = false
     @ObservationIgnored private var autoSkipped: Set<String> = []
+    /// Tittelen er sett ferdig (≥ 90 % eller rulleteksten har startet) – brukes av «Slett etter sett».
+    @ObservationIgnored private var reachedEnd = false
     @ObservationIgnored private var countdownRemaining: Double?
     @ObservationIgnored private var autoplayCancelled = false
     /// «Lukk» på kortet: skjult til rulleteksten er forbi (eller episoden er ferdig).
@@ -286,6 +288,7 @@ final class PlayerController {
         onDeckTask = nil
         onDeckItems = nil
         autoSkipped = []
+        reachedEnd = false
         hasReportedStart = false
         nextCandidate = nil
         previousEpisode = nil
@@ -702,6 +705,10 @@ final class PlayerController {
             updateSubtitleText()
         }
         updateSkipSegment(time)
+        if !reachedEnd, duration > 0 {
+            let creditsStart = segments.filter { $0.type == .credits }.map(\.start).max()
+            reachedEnd = time >= duration * 0.9 || (creditsStart.map { time >= $0 } ?? false)
+        }
         updateNextEpisode(time, elapsed: isPaused ? 0 : min(delta, 1))
         if postPlayActive, onDeckItems == nil, onDeckTask == nil, duration > 0, time >= duration - 90 {
             // «På dekk» hentes litt før slutten, så helsiden er klar når den kommer.
@@ -725,12 +732,23 @@ final class PlayerController {
         if text != currentSubtitleText { currentSubtitleText = text }
     }
 
-    private func updateSkipSegment(_ time: Double) {
-        let ads = model.preferences.skipCommercials
-        let segment = segments.first {
-            ($0.type == .intro || $0.type == .recap || ($0.type == .commercial && ads != "off")) && time >= $0.start && time < $0.end - 0.5
+    /// «Hopp over» for en segmenttype: "auto" / "ask" / "off" (brukerens valg, likt i alle klientene).
+    private func skipMode(_ type: SegmentType) -> String {
+        let p = model.preferences
+        switch type {
+        case .intro: return p.skipIntro
+        case .recap: return p.skipRecap
+        case .commercial: return p.skipCommercials
+        default: return "off"
         }
-        let auto = segment?.type == .commercial ? ads == "auto" : model.preferences.autoSkipIntro
+    }
+
+    private func updateSkipSegment(_ time: Double) {
+        let segment = segments.first {
+            ($0.type == .intro || $0.type == .recap || $0.type == .commercial) && skipMode($0.type) != "off"
+                && time >= $0.start && time < $0.end - 0.5
+        }
+        let auto = segment.map { skipMode($0.type) == "auto" } ?? false
         if let segment, auto, !autoSkipped.contains(segment.id), partySync?.follower != true {
             autoSkipped.insert(segment.id)
             skipSegment(to: segment.end)
@@ -746,7 +764,9 @@ final class PlayerController {
             clearNextOffer()
             return
         }
-        let credits = segments.filter { $0.type == .credits }.max { $0.start < $1.start }
+        // «Rulletekst» = Av: rulleteksten spilles, og neste episode vises først de siste 30 sekundene.
+        let creditsMode = model.preferences.skipCredits
+        let credits = creditsMode == "off" ? nil : segments.filter { $0.type == .credits }.max { $0.start < $1.start }
         let creditsStart = credits?.start ?? max(duration - 30, duration * 0.96)
         if !nextPrefetched, !isOffline, time >= min(creditsStart, duration - 120) - 60 {
             // Hent neste episode litt før rulleteksten, så den kan bestilles med en gang den skal starte.
@@ -773,6 +793,12 @@ final class PlayerController {
             // iPhone/iPad: kortet kommer når rulleteksten starter, uten nedtelling («Spill av» / «Lukk»). De siste
             // ~10 sekundene tar helsiden over (og teller ned).
             guard postPlay == nil else { return }
+            // «Rulletekst» = Hopp automatisk: rett videre (ikke etter tre på rad, og ikke når brukeren har sagt nei).
+            if credits != nil, creditsMode == "auto", model.preferences.autoPlayNext, !autoplayCancelled,
+               !model.autoNext.reachedLimit {
+                autoAdvance()
+                return
+            }
             if nextEpisode == nil {
                 nextEpisode = next
                 nextOfferedAt = Date()
@@ -787,7 +813,10 @@ final class PlayerController {
             // Kortet bestemmer seg når det kommer: nedtelling, eller bare «Spill av neste» etter tre på rad.
             let auto = model.preferences.autoPlayNext && !autoplayCancelled
             nextWaitsForUser = auto && model.autoNext.reachedLimit
-            if auto, !nextWaitsForUser { countdownRemaining = Double(AutoNextChain.countdown) }
+            if auto, !nextWaitsForUser {
+                // «Rulletekst» = Hopp automatisk: rett videre til neste episode når rulleteksten starter.
+                countdownRemaining = credits != nil && creditsMode == "auto" ? 0 : Double(AutoNextChain.countdown)
+            }
         }
         if var remaining = countdownRemaining {
             remaining -= elapsed
@@ -1560,6 +1589,13 @@ final class PlayerController {
 
     private func report(event: String?, paused: Bool) {
         guard !stopped, summary != nil, currentTime > 0 else { return }
+        #if !os(tvOS)
+        // «Slett etter sett»: den lokale kopien slettes når avspillingen av en ferdig sett tittel stopper.
+        if event == "stop", reachedEnd {
+            reachedEnd = false
+            if model.downloads.watchedToEnd(itemId: itemId) { flash("Nedlastingen er slettet – du har sett den") }
+        }
+        #endif
         lastReport = Date()
         let report = ProgressReport(itemId: itemId, sessionId: isOffline ? nil : info?.sessionId,
                                     position: currentTime, paused: paused, event: event)

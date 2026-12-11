@@ -123,11 +123,26 @@ struct Preferences: Codable, Hashable, Sendable {
     var audioLanguage: String?
     var qualityWifi: String = "original"
     var qualityCellular: String = "720p-3"
-    var autoSkipIntro: Bool = false
     var autoPlayNext: Bool = true
     var metadataLanguage: String = "nb-NO"
     /// Reklamepauser i opptak: "ask" = knappen «Hopp over reklame», "auto" = hopper over selv, "off" = ingen knapp
     var skipCommercials: String = "ask"
+    /// «Hopp over» per bruker, likt i alle klientene (docs/API.md › Playback preferences):
+    /// "auto" = Hopp automatisk, "ask" = Vis knapp, "off" = Av.
+    var skipIntro: String = "ask"
+    var skipRecap: String = "ask"
+    var skipCredits: String = "ask"
+    /// «Slett etter sett»: standardvalget for nye nedlastinger
+    var downloadsDeleteWatched: Bool = false
+
+    /// Den gamle bryteren «Hopp over intro automatisk» (intro og sammendrag). Speiler `skipIntro`.
+    var autoSkipIntro: Bool {
+        get { skipIntro == "auto" }
+        set {
+            skipIntro = newValue ? "auto" : "ask"
+            skipRecap = newValue ? "auto" : "ask"
+        }
+    }
 
     /// «Hopp automatisk over reklame» i avspillingsinnstillingene
     var autoSkipCommercials: Bool {
@@ -137,8 +152,11 @@ struct Preferences: Codable, Hashable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case subtitleLanguage, subtitleMode, audioLanguage, qualityWifi, qualityCellular,
-             autoSkipIntro, autoPlayNext, metadataLanguage, skipCommercials
+             autoSkipIntro, autoPlayNext, metadataLanguage, skipCommercials,
+             skipIntro, skipRecap, skipCredits, downloadsDeleteWatched
     }
+
+    private static let skipModes: Set<String> = ["ask", "auto", "off"]
 
     init() {}
 
@@ -149,10 +167,19 @@ struct Preferences: Codable, Hashable, Sendable {
         audioLanguage = c.optional(.audioLanguage)
         qualityWifi = c.value(.qualityWifi, "original")
         qualityCellular = c.value(.qualityCellular, "720p-3")
-        autoSkipIntro = c.value(.autoSkipIntro, false)
         autoPlayNext = c.value(.autoPlayNext, true)
         metadataLanguage = c.value(.metadataLanguage, "nb-NO")
         skipCommercials = c.value(.skipCommercials, "ask")
+        // Eldre servere sender bare `autoSkipIntro`
+        let legacy = c.value(.autoSkipIntro, false) ? "auto" : "ask"
+        let mode = { (key: CodingKeys, fallback: String) -> String in
+            let v: String = c.value(key, fallback)
+            return Self.skipModes.contains(v) ? v : fallback
+        }
+        skipIntro = mode(.skipIntro, legacy)
+        skipRecap = mode(.skipRecap, legacy)
+        skipCredits = mode(.skipCredits, "ask")
+        downloadsDeleteWatched = c.value(.downloadsDeleteWatched, false)
     }
 
     /// Encodes `nil` languages as explicit JSON `null` so PATCH can clear them.
@@ -167,6 +194,10 @@ struct Preferences: Codable, Hashable, Sendable {
         try c.encode(autoPlayNext, forKey: .autoPlayNext)
         try c.encode(metadataLanguage, forKey: .metadataLanguage)
         try c.encode(skipCommercials, forKey: .skipCommercials)
+        try c.encode(skipIntro, forKey: .skipIntro)
+        try c.encode(skipRecap, forKey: .skipRecap)
+        try c.encode(skipCredits, forKey: .skipCredits)
+        try c.encode(downloadsDeleteWatched, forKey: .downloadsDeleteWatched)
     }
 }
 
@@ -1074,10 +1105,13 @@ struct DownloadJob: Codable, Hashable, Sendable, Identifiable {
     var fileUrl: String?
     var item: ItemSummary?
     var subtitles: [SubtitleTrack]
+    /// «Slett etter sett» (nil fra eldre servere)
+    var deleteWatched: Bool?
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         id = try c.decode(String.self, forKey: .id)
+        deleteWatched = c.optional(.deleteWatched)
         itemId = c.value(.itemId, "")
         quality = c.value(.quality, "original")
         status = c.value(.status, .queued)

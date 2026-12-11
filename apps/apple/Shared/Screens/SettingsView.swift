@@ -92,7 +92,8 @@ struct SettingsView: View {
                     Text(language.name).tag(Optional(language.code))
                 }
             }
-            Toggle("Hopp over intro automatisk", isOn: preference(\.autoSkipIntro))
+            skipPicker("Intro og sammendrag", keyPath: \.skipIntro, also: \.skipRecap)
+            skipPicker("Rulletekst", keyPath: \.skipCredits)
             Toggle("Hopp automatisk over reklame", isOn: preference(\.autoSkipCommercials))
             Toggle("Spill av neste episode automatisk", isOn: preference(\.autoPlayNext))
         } header: {
@@ -118,6 +119,24 @@ struct SettingsView: View {
         }
     }
 
+    /// «Hopp automatisk» / «Vis knapp» / «Av» – samme valg som web og Android (docs/API.md › Playback preferences).
+    private func skipPicker(_ title: String, keyPath: WritableKeyPath<Preferences, String>,
+                            also: WritableKeyPath<Preferences, String>? = nil) -> some View {
+        Picker(title, selection: Binding(
+            get: { model.preferences[keyPath: keyPath] },
+            set: { value in
+                model.updatePreferences {
+                    $0[keyPath: keyPath] = value
+                    if let also { $0[keyPath: also] = value }
+                }
+            }
+        )) {
+            Text("Hopp automatisk").tag("auto")
+            Text("Vis knapp").tag("ask")
+            Text("Av").tag("off")
+        }
+    }
+
     private func qualityPicker(_ title: String, keyPath: WritableKeyPath<Preferences, String>) -> some View {
         Picker(title, selection: preference(keyPath)) {
             ForEach(model.qualities) { quality in
@@ -132,7 +151,11 @@ struct SettingsView: View {
             #if os(iOS)
             Toggle("Last ned over mobildata", isOn: $downloadsAllowCellular)
             #endif
+            Toggle("Slett etter sett", isOn: preference(\.downloadsDeleteWatched))
             LabeledContent("Lagringsplass brukt", value: Format.bytes(model.downloads.totalBytesOnDisk))
+            if let free = DownloadManager.availableCapacity {
+                LabeledContent("Ledig på enheten", value: Format.bytes(free))
+            }
             Button("Slett alle nedlastinger", role: .destructive) { confirmDeleteDownloads = true }
                 .disabled(model.downloads.entries.isEmpty)
         }

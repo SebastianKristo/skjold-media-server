@@ -26,6 +26,8 @@ struct OfflineEntry: Codable, Identifiable, Sendable {
     var errorMessage: String?
     var addedAt = Date()
     var completedAt: Date?
+    /// «Slett etter sett»: den lokale kopien slettes når tittelen er sett ferdig (nil i eldre lagrede lister).
+    var deleteWatched: Bool?
 
     /// Combined progress for UI: preparation counts as the first 10 %.
     var overallProgress: Double {
@@ -101,3 +103,24 @@ enum DownloadPaths {
     }
 }
 #endif
+
+/// «Last ned for reise» (fly eller hytte): de fire kvalitetsvalgene, likt på web og Android (GET /api/downloads/presets).
+/// Mindre kvaliteter konverteres av Jellyfin på serveren.
+struct TravelPreset: Identifiable, Hashable, Sendable {
+    var id: String
+    var label: String
+    var quality: String
+
+    static let all: [TravelPreset] = [
+        TravelPreset(id: "original", label: "Original", quality: "original"),
+        TravelPreset(id: "high", label: "Høy (1080p)", quality: "1080p-8"),
+        TravelPreset(id: "medium", label: "Middels (720p)", quality: "720p-3"),
+        TravelPreset(id: "small", label: "Liten (480p)", quality: "480p-1"),
+    ]
+
+    /// Kvalitetene fra serveren som ikke er et reisevalg (vises under «Andre kvaliteter»).
+    static func others(_ qualities: [QualityProfile]) -> [QualityProfile] {
+        let preset = Set(all.map(\.quality))
+        return qualities.filter { !preset.contains($0.id) }
+    }
+}
