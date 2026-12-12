@@ -177,20 +177,31 @@ private struct MacHomeHubs: View {
             if home == nil { self.error = error.localizedDescription }
         }
         guard let libraries = data.libraries else { return }
-        var hubs: [MacHub] = []
-        for lib in libraries {
-            let ref = MacLibraryRef(lib)
+        // «Nylig lagt til» for alle bibliotekene hentes samtidig (før: ett og ett); rekkefølgen beholdes
+        let queries: [MacItemQuery] = libraries.map { lib in
             var q = MacItemQuery()
             q.libraryId = lib.id
-            q.types = [ref.kind.itemType]
+            q.types = [MacLibraryRef(lib).kind.itemType]
             q.sort = "added"
             q.order = "desc"
             q.limit = 30
-            let page = try? await api.macItems(q)
+            return q
+        }
+        let pages = await withTaskGroup(of: (Int, [ItemSummary]?).self, returning: [[ItemSummary]?].self) { group in
+            for (index, q) in queries.enumerated() {
+                group.addTask { (index, try? await api.macItems(q).items) }
+            }
+            var list = [[ItemSummary]?](repeating: nil, count: queries.count)
+            for await (index, items) in group { list[index] = items }
+            return list
+        }
+        var hubs: [MacHub] = []
+        for (index, lib) in libraries.enumerated() {
+            let ref = MacLibraryRef(lib)
             var filters = MacLibraryFilters.none
             filters.sort = "added"
             hubs.append(MacHub(id: "lib-\(lib.id)", kind: ref.kind, title: "Nylig lagt til i \(lib.name)",
-                               items: page?.items ?? [], seeAll: .library(ref, tab: .library, filters: filters)))
+                               items: pages[index] ?? [], seeAll: .library(ref, tab: .library, filters: filters)))
         }
         libraryRows = hubs
         if model.isAdmin, data.extras?.usesJellyfin == false {

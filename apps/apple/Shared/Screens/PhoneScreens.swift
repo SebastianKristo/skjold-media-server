@@ -1243,12 +1243,16 @@ struct PhoneHomeView: View {
     }
 
     private func load() async {
+        let api = model.api
+        #if os(iOS)
+        // iPad og iPhone: seriene som hos Plex – de nyeste episodene samlet per sesong. Hentes samtidig med Hjem.
+        async let recentShows = fetchIf(true) { try await RecentlyAdded.shows(api, episodes: 150) }
+        #endif
         do {
-            home = try await model.api.home()
+            home = try await api.home()
             errorMessage = nil
             #if os(iOS)
-            // iPad og iPhone: seriene som hos Plex – de nyeste episodene samlet per sesong
-            recentShowEntries = (try? await RecentlyAdded.shows(model.api, episodes: 150)) ?? []
+            recentShowEntries = (await recentShows) ?? []
             #endif
         } catch is CancellationError {
         } catch {
