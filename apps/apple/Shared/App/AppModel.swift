@@ -815,6 +815,18 @@ final class AppModel {
         _ = try? await api.setFavorite(item.id, !item.userData.favorite)
         libraryVersion += 1
     }
+
+    /// «Fjern fra Nylig sett»: tittelen (og serien til en episode) tas ut av radene til den sees igjen.
+    func hideFromWatched(_ item: ItemSummary) async {
+        try? await api.hideWatched(item.id)
+        libraryVersion += 1
+    }
+
+    /// «Fjern fra Fortsett å se»: glemmer posisjonen (sett-merket står som før).
+    func hideFromResume(_ item: ItemSummary) async {
+        try? await api.hideResume(item.id)
+        libraryVersion += 1
+    }
 }
 
 #if os(iOS) || os(tvOS)
