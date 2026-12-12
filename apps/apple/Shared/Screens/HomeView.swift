@@ -74,6 +74,7 @@ struct HomeView: View {
                 Shelf("Fortsett å se", items: home.continueWatching) { item in
                     ThumbCard(item: item, width: layout.thumbWidth)
                 }
+                .environment(\.itemRowKey, "continue")
                 Shelf("Neste episode", items: home.nextUp) { item in
                     ThumbCard(item: item, width: layout.thumbWidth)
                 }

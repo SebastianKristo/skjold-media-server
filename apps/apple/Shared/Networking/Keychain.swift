@@ -30,7 +30,8 @@ enum Keychain {
         guard let token, let data = token.data(using: .utf8) else { return }
         var item = base
         item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+        // Bare på denne enheten: tokenet følger ikke med i sikkerhetskopier eller til en ny enhet.
+        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         SecItemAdd(item as CFDictionary, nil)
     }
 }

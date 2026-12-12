@@ -561,6 +561,8 @@ struct DetailView: View {
                         .padding(.top, PhonePlex.section)
                 }
                 .padding(.bottom, 60)
+                // Ingen innfelling fra UIKit: innholdet hoppet opp og ned etter «S1» → sesongen → tilbake (ScrollInsetLock.swift)
+                .skjoldLockScrollInsets()
             }
             .scrollIndicators(.hidden)
             .coordinateSpace(name: "phoneDetail")

@@ -1143,6 +1143,7 @@ struct PhoneHomeView: View {
         let server = model.serverInfo?.name
         if !resume.isEmpty {
             PadRow(title: "Fortsett å se", items: resume)
+                .environment(\.itemRowKey, "continue")
         }
         AnyView(padReleased(home))
         #if os(iOS)
@@ -1211,6 +1212,7 @@ struct PhoneHomeView: View {
         let server = model.serverInfo?.name
         if !resume.isEmpty {
             PhonePlexRow(title: "Fortsett å se", items: resume)
+                .environment(\.itemRowKey, "continue")
         }
         // «Nylig utgitte episoder» og «… filmer» rett etter «Fortsett å se» (Plex), med de samme plakatkortene
         if !home.recentlyReleasedEpisodes.isEmpty {
@@ -1364,10 +1366,12 @@ private struct LibraryRecommendedSection: View {
                     PhoneRow(row.title, symbol: "play.circle.fill") {
                         StaggeredForEach(row.items) { SiloContinueCard(item: $0) }
                     }
+                    .environment(\.itemRowKey, row.key)
                 } else {
                     PhoneRow(row.title, route: route(for: row)) {
                         StaggeredForEach(row.items) { SiloPosterCard(item: $0, subtitle: LibraryCardText.subtitle($0)) }
                     }
+                    .environment(\.itemRowKey, row.key)
                 }
             }
             if !loaded {

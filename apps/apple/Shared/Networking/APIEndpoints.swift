@@ -285,6 +285,17 @@ extension APIClient {
         return try await send(played ? "POST" : "DELETE", "/api/items/\(p(id))/played")
     }
 
+    /// «Fjern fra Nylig sett» (docs/API.md): bare radene endres.
+    func hideWatched(_ id: String) async throws {
+        try await perform("POST", "/api/items/\(p(id))/hide-watched")
+    }
+
+    /// «Fjern fra Fortsett å se»: glemmer den lagrede posisjonen.
+    func hideResume(_ id: String) async throws {
+        forgetRecentItem(id)
+        try await perform("POST", "/api/items/\(p(id))/hide-resume")
+    }
+
     func setFavorite(_ id: String, _ favorite: Bool) async throws -> UserData {
         try await send(favorite ? "POST" : "DELETE", "/api/items/\(p(id))/favorite")
     }

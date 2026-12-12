@@ -84,6 +84,10 @@ final class AppModel {
     /// (`takeLaunchRoute()`). Uten startargumentet er den tom og gjør ingenting – også i utgivelsesbygg.
     @ObservationIgnored private var launchRoute = UserDefaults.standard.string(forKey: "SkjoldOpen")
 
+    /// Når appen sist startet en innlogging i nettleseren. `skjold://auth?code=…` godtas bare like etter, så en lenke
+    /// fra en nettside eller en annen app ikke kan logge enheten inn på en fremmed konto.
+    @ObservationIgnored private var webSignInStarted: Date?
+
     let network = NetworkMonitor()
     /// Lokal forbindelse: adressene til serveren og den som brukes nå (Networking/ServerRoutes.swift).
     let routes = ServerRoutes()
@@ -458,6 +462,7 @@ final class AppModel {
     /// then POST /api/auth/exchange with the returned code. Throws CancellationError when the user closes it.
     func signInInBrowser(_ method: WebSignInMethod) async throws {
         guard let url = webSignInURL(method) else { throw APIError.invalidURL }
+        webSignInStarted = Date()
         let callback = try await WebAuthenticator.authenticate(url: url, callbackScheme: "skjold")
         let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
         if let error = items.first(where: { $0.name == "error" })?.value, !error.isEmpty {
@@ -503,7 +508,9 @@ final class AppModel {
         case "link":
             linkRequest = LinkRequest(code: code.map(DeviceCode.normalize))
         case "auth":
-            guard let code, !code.isEmpty, phase == .needsLogin else { return }
+            guard let code, !code.isEmpty, phase == .needsLogin,
+                  let started = webSignInStarted, Date().timeIntervalSince(started) < 15 * 60 else { return }
+            webSignInStarted = nil
             Task { try? await exchange(code: code) }
         default:
             break
@@ -619,6 +626,8 @@ final class AppModel {
             return
         }
         await PartySession.shared.leave()
+        // Fremdrift som venter, sendes med brukerens eget token før det blir ugyldig (som ved profilbytte).
+        await flushProgress()
         try? await api.logout()
         signOutLocally()
     }
@@ -813,6 +822,18 @@ final class AppModel {
 
     func toggleFavorite(_ item: ItemSummary) async {
         _ = try? await api.setFavorite(item.id, !item.userData.favorite)
+        libraryVersion += 1
+    }
+
+    /// «Fjern fra Nylig sett»: tittelen (og serien til en episode) tas ut av radene til den sees igjen.
+    func hideFromWatched(_ item: ItemSummary) async {
+        try? await api.hideWatched(item.id)
+        libraryVersion += 1
+    }
+
+    /// «Fjern fra Fortsett å se»: glemmer posisjonen (sett-merket står som før).
+    func hideFromResume(_ item: ItemSummary) async {
+        try? await api.hideResume(item.id)
         libraryVersion += 1
     }
 }

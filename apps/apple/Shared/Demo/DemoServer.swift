@@ -97,6 +97,8 @@ final class DemoServer: @unchecked Sendable {
     private var state: [String: UserState] = [:]
     private var preferences: [String: Any] = [:]
     private var ratings: [String: Int] = [:]
+    /// «Fjern fra Nylig sett» i demoen (filmer, episoder og seriene deres).
+    private var hiddenWatched: Set<String> = []
     /// Direkte-TV: kanaler, tablå og opptak (DemoLiveTV.swift).
     private let liveTV = DemoLiveTV()
 
@@ -457,6 +459,10 @@ final class DemoServer: @unchecked Sendable {
                 ratings[id] = nil
             }
             return .json(["rating": ratings[id].map { $0 as Any } ?? NSNull()])
+        case ("POST", "hide-watched"):
+            hiddenWatched.insert(id)
+            if let show = items[id]?.showId { hiddenWatched.insert(show) }
+            return .ok
         case ("POST", "hide-resume"):
             var entry = state[id] ?? UserState()
             entry.position = 0
@@ -984,7 +990,7 @@ final class DemoServer: @unchecked Sendable {
             rows.append(["key": "unwatched", "title": "Topp usette \(noun)", "seeAll": "?tab=library&unplayed=1",
                          "items": unwatched.sorted { ($0.rating ?? 0) > ($1.rating ?? 0) }.map(summary)])
         }
-        let watched = list.filter { userData($0)["lastPlayedAt"] is String }
+        let watched = list.filter { userData($0)["lastPlayedAt"] is String && !hiddenWatched.contains($0.id) }
         if !watched.isEmpty {
             rows.append(["key": "watched", "title": "Nylig sett", "items": watched.map(summary)])
         }
@@ -1061,11 +1067,11 @@ final class DemoServer: @unchecked Sendable {
         }
         add("top-rated", "Topprangerte \(noun)", list.sorted { ($0.rating ?? 0) > ($1.rating ?? 0) }, seeAll: "?tab=library&sort=rating&order=desc")
         if isShows {
-            let played = allOf("episode").filter { state[$0.id]?.played == true }
+            let played = allOf("episode").filter { state[$0.id]?.played == true && !hiddenWatched.contains($0.id) && !hiddenWatched.contains($0.showId ?? "") }
                 .sorted { (state[$0.id]?.lastPlayedAt ?? "") > (state[$1.id]?.lastPlayedAt ?? "") }
             add("watched-episodes", "Nylig sette episoder", played)
         } else {
-            let seen = list.filter { state[$0.id]?.lastPlayedAt != nil }
+            let seen = list.filter { state[$0.id]?.lastPlayedAt != nil && !hiddenWatched.contains($0.id) }
                 .sorted { (state[$0.id]?.lastPlayedAt ?? "") > (state[$1.id]?.lastPlayedAt ?? "") }
             add("watched", "Nylig sett", seen, seeAll: "?tab=library&sort=played&order=desc")
         }

@@ -49,7 +49,7 @@ struct APIClient: Sendable {
         config.requestCachePolicy = .useProtocolCachePolicy
         // «Prøv uten server»: forespørsler til demoverten besvares i appen (Shared/Demo).
         DemoURLProtocol.install(in: config)
-        return URLSession(configuration: config)
+        return URLSession(configuration: config, delegate: RedirectGuard.shared, delegateQueue: nil)
     }()
 
     // MARK: URL building
@@ -212,4 +212,30 @@ struct APIClient: Sendable {
 /// Empty / `{ ok: true }` bodies.
 struct OKResponse: Decodable, Sendable {
     var ok: Bool?
+}
+
+/// Omdirigering til en annen vert, port eller protokoll: `Authorization`-headeren (tokenet) sendes ikke videre.
+/// Hjemmenettet bruker http, så omdirigeringer tillates, men tokenet skal bare til serveren selv.
+final class RedirectGuard: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    static let shared = RedirectGuard()
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+                    newRequest request: URLRequest) async -> URLRequest? {
+        Self.stripped(request, from: response.url ?? task.currentRequest?.url)
+    }
+
+    static func stripped(_ request: URLRequest, from previous: URL?) -> URLRequest {
+        guard let next = request.url, let previous, sameOrigin(previous, next) else {
+            var copy = request
+            copy.setValue(nil, forHTTPHeaderField: "Authorization")
+            return copy
+        }
+        return request
+    }
+
+    private static func sameOrigin(_ a: URL, _ b: URL) -> Bool {
+        a.scheme?.lowercased() == b.scheme?.lowercased()
+            && a.host?.lowercased() == b.host?.lowercased()
+            && a.port == b.port
+    }
 }
