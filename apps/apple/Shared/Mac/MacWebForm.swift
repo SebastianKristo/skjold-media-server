@@ -50,17 +50,9 @@ struct WebSelect<Value: Hashable>: View {
     @Environment(\.isEnabled) private var isEnabled
 
     var body: some View {
-        Menu {
-            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
-                Button {
-                    value = option.value
-                } label: {
-                    if option.value == value {
-                        Label(option.label, systemImage: "checkmark")
-                    } else {
-                        Text(option.label)
-                    }
-                }
+        MacWebMenu {
+            for option in options {
+                MacMenuItem(option.label, checked: option.value == value) { value = option.value }
             }
         } label: {
             HStack(spacing: 12) {
@@ -82,9 +74,6 @@ struct WebSelect<Value: Hashable>: View {
                 .strokeBorder(hovering ? Color.white.opacity(0.22) : WebUI.lineStrong, lineWidth: 1))
             .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .skjoldPlainButton()
-        .menuIndicator(.hidden)
         .fixedSize()
         .onHover { hovering = $0 && isEnabled }
         .opacity(isEnabled ? 1 : 0.45)

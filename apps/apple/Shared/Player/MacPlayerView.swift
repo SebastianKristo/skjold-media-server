@@ -975,7 +975,7 @@ struct MacPlaybackSettingsPanel: View {
                 if !controller.isOffline {
                     row("Kvalitet") {
                         choice(qualityLabel) {
-                            ForEach(model.qualities) { quality in
+                            for quality in model.qualities {
                                 option(quality.label, selected: controller.quality == quality.id) { controller.selectQuality(quality.id) }
                             }
                         }
@@ -983,7 +983,7 @@ struct MacPlaybackSettingsPanel: View {
                 }
                 row("Avspillingshastighet") {
                     choice(controller.playbackRate == 1 ? "1× (normal)" : Format.rate(controller.playbackRate)) {
-                        ForEach(Self.rates, id: \.self) { rate in
+                        for rate in Self.rates {
                             option(rate == 1 ? "1× (normal)" : Format.rate(rate), selected: controller.playbackRate == rate) {
                                 controller.setPlaybackRate(rate)
                             }
@@ -995,7 +995,7 @@ struct MacPlaybackSettingsPanel: View {
                         value("Ingen lydspor")
                     } else {
                         choice(audioLabel) {
-                            ForEach(controller.audioTracks) { track in
+                            for track in controller.audioTracks {
                                 option(track.displayName, selected: controller.selectedAudioIndex == track.index) { controller.selectAudio(track.index) }
                             }
                         }
@@ -1005,7 +1005,7 @@ struct MacPlaybackSettingsPanel: View {
                 row("Undertekster") {
                     choice(controller.selectedSubtitle?.displayName ?? "Av") {
                         option("Av", selected: controller.selectedSubtitle == nil) { controller.selectSubtitle(nil) }
-                        ForEach(controller.subtitleTracks) { track in
+                        for track in controller.subtitleTracks {
                             option(track.displayName, selected: controller.selectedSubtitle?.id == track.id) { controller.selectSubtitle(track) }
                         }
                     }
@@ -1109,11 +1109,9 @@ struct MacPlaybackSettingsPanel: View {
             .foregroundStyle(Theme.accent)
     }
 
-    /// Gold value with a small ▾ that opens a menu of choices.
-    private func choice<Items: View>(_ current: String, @ViewBuilder items: () -> Items) -> some View {
-        Menu {
-            items()
-        } label: {
+    /// Gullverdi med en liten ▾ som åpner webmenyen med valgene (MacWebMenu.swift, ikke systemmenyen).
+    private func choice(_ current: String, @MacMenuBuilder items: @escaping () -> [MacMenuNode]) -> some View {
+        MacWebMenu(alignment: .trailing, content: items) {
             HStack(spacing: 5) {
                 Text(current)
                     .font(.system(size: 13, weight: .bold))
@@ -1124,21 +1122,11 @@ struct MacPlaybackSettingsPanel: View {
             .foregroundStyle(Theme.accent)
             .contentShape(Rectangle())
         }
-        .menuStyle(.button)
-        .skjoldPlainButton()
-        .menuIndicator(.hidden)
         .fixedSize()
     }
 
-    @ViewBuilder
-    private func option(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            if selected {
-                Label(title, systemImage: "checkmark")
-            } else {
-                Text(title)
-            }
-        }
+    private func option(_ title: String, selected: Bool, action: @escaping () -> Void) -> MacMenuItem {
+        MacMenuItem(title, checked: selected, action: action)
     }
 
     private func step(_ title: String, _ delta: Double) -> some View {

@@ -141,9 +141,9 @@ private struct MacDownloadRow: View {
         .padding(12)
         .background(RoundedRectangle(cornerRadius: WebUI.rLG, style: .continuous).fill(WebUI.surface2))
         .overlay(RoundedRectangle(cornerRadius: WebUI.rLG, style: .continuous).strokeBorder(WebUI.line, lineWidth: 1))
-        .contextMenu {
-            Button("Gå til tittelen") { router.go(.item(entry.itemId)) }
-            Button("Slett", role: .destructive, action: onDelete)
+        .macWebContextMenu {
+            MacMenuItem("Gå til tittelen", systemImage: "arrow.up.right") { router.go(.item(entry.itemId)) }
+            MacMenuItem("Slett", systemImage: "trash", danger: true, action: onDelete)
         }
     }
 
@@ -765,10 +765,10 @@ private struct MacChannelCard: View {
         }
         .buttonStyle(PressScaleStyle())
         .onHover { hovering = $0 }
-        .contextMenu {
+        .macWebContextMenu {
             if let onRecord, canRecord {
-                Button { onRecord(false) } label: { Label("Ta opp dette programmet", systemImage: "record.circle") }
-                Button { onRecord(true) } label: { Label("Ta opp serien", systemImage: "square.stack") }
+                MacMenuItem("Ta opp dette programmet", systemImage: "record.circle") { onRecord(false) }
+                MacMenuItem("Ta opp serien", systemImage: "square.stack") { onRecord(true) }
             }
         }
     }

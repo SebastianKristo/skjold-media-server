@@ -763,29 +763,24 @@ struct MacRecordingsView: View {
                 }
                 Spacer(minLength: 0)
                 if canChange(r.createdBy) {
-                    Menu {
-                        Section("Kvalitet") {
-                            Button { patchQuality(r, nil) } label: { qualityLabel("Standard", on: r.qualityOverride == nil) }
-                            ForEach(["best", "1080p", "720p", "540p", "low"], id: \.self) { q in
-                                Button { patchQuality(r, q) } label: { qualityLabel(MacRecordingFormat.quality(q), on: r.qualityOverride == q) }
-                            }
+                    MacWebMenu(alignment: .trailing) {
+                        MacMenuSection("Kvalitet")
+                        MacMenuItem("Standard", checked: r.qualityOverride == nil) { patchQuality(r, nil) }
+                        for q in ["best", "1080p", "720p", "540p", "low"] {
+                            MacMenuItem(MacRecordingFormat.quality(q), checked: r.qualityOverride == q) { patchQuality(r, q) }
                         }
-                        Section("Komprimering") {
-                            Button { patchCompress(r, nil) } label: { qualityLabel("Standard", on: r.compressOverride == nil) }
-                            ForEach(["off", "small", "medium"], id: \.self) { c in
-                                Button { patchCompress(r, c) } label: { qualityLabel(MacRecordingFormat.compressLabel(c), on: r.compressOverride == c) }
-                            }
+                        MacMenuSection("Komprimering")
+                        MacMenuItem("Standard", checked: r.compressOverride == nil) { patchCompress(r, nil) }
+                        for c in ["off", "small", "medium"] {
+                            MacMenuItem(MacRecordingFormat.compressLabel(c), checked: r.compressOverride == c) { patchCompress(r, c) }
                         }
-                        Divider()
-                        Button(role: .destructive) { act { try await model.api.macCancelRecording(r.id) } } label: {
-                            Label(r.kind == "series" ? "Ikke ta opp denne episoden" : "Avbryt opptaket", systemImage: "xmark")
+                        MacMenuDivider()
+                        MacMenuItem(r.kind == "series" ? "Ikke ta opp denne episoden" : "Avbryt opptaket", systemImage: "xmark", danger: true) {
+                            act { try await model.api.macCancelRecording(r.id) }
                         }
                     } label: {
                         Image(systemName: "ellipsis").frame(width: 28, height: 28)
                     }
-                    .menuStyle(.button)
-                    .skjoldPlainButton()
-                    .menuIndicator(.hidden)
                     .fixedSize()
                 }
             }
@@ -794,10 +789,6 @@ struct MacRecordingsView: View {
             .background(RoundedRectangle(cornerRadius: WebUI.rLG, style: .continuous).fill(WebUI.surface2))
             .overlay(RoundedRectangle(cornerRadius: WebUI.rLG, style: .continuous).strokeBorder(r.conflict != nil ? WebUI.warning.opacity(0.45) : WebUI.line, lineWidth: 1))
         }
-    }
-
-    @ViewBuilder private func qualityLabel(_ text: String, on: Bool) -> some View {
-        if on { Label(text, systemImage: "checkmark") } else { Text(text) }
     }
 
     private func patchQuality(_ r: MacRecording, _ q: String?) {
@@ -1048,33 +1039,28 @@ struct MacRecordingsView: View {
     private func compressMenu(_ r: MacRecording) -> some View {
         let busy = ["pending", "running"].contains(r.compression?.status ?? "")
         let dur = r.durationSeconds ?? 0
-        return Menu {
+        return MacWebMenu(alignment: .trailing) {
             if busy {
-                Button(role: .destructive) { act { try await model.api.macStopCompress(r.id) } } label: {
-                    Label(r.compression?.status == "running" ? "Stopp komprimeringen" : "Ta ut av komprimeringskøen", systemImage: "xmark")
+                MacMenuItem(r.compression?.status == "running" ? "Stopp komprimeringen" : "Ta ut av komprimeringskøen",
+                            systemImage: "xmark", danger: true) {
+                    act { try await model.api.macStopCompress(r.id) }
                 }
             } else {
-                Section(r.compression?.status == "done" ? "Komprimer mer" : "Komprimer nå") {
-                    ForEach(["small", "medium"], id: \.self) { mode in
-                        let bph = MacRecordingFormat.compressBytesPerHour(mode)
-                        Button {
-                            act { try await model.api.macCompressRecording(r.id, mode) }
-                        } label: {
-                            Text("\(MacRecordingFormat.compressLabel(mode)) – ≈ \(MacRecordingFormat.bytes(bph * dur / 3600))")
-                        }
-                        .disabled(bph * dur / 3600 >= (r.size ?? 0) * 0.95)
+                MacMenuSection(r.compression?.status == "done" ? "Komprimer mer" : "Komprimer nå")
+                for mode in ["small", "medium"] {
+                    let bytes = MacRecordingFormat.compressBytesPerHour(mode) * dur / 3600
+                    MacMenuItem("\(MacRecordingFormat.compressLabel(mode)) – ≈ \(MacRecordingFormat.bytes(bytes))",
+                                disabled: bytes >= (r.size ?? 0) * 0.95) {
+                        act { try await model.api.macCompressRecording(r.id, mode) }
                     }
-                    Button("Egendefinert (størrelsen fra innstillingene)") { act { try await model.api.macCompressRecording(r.id, "custom") } }
                 }
+                MacMenuItem("Egendefinert (størrelsen fra innstillingene)") { act { try await model.api.macCompressRecording(r.id, "custom") } }
             }
         } label: {
             Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).frame(width: 32, height: 32)
                 .background(Circle().fill(WebUI.fill))
                 .overlay(Circle().strokeBorder(WebUI.line, lineWidth: 1))
         }
-        .menuStyle(.button)
-        .skjoldPlainButton()
-        .menuIndicator(.hidden)
         .fixedSize()
         .help("Komprimer")
     }

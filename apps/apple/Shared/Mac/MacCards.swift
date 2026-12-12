@@ -110,8 +110,12 @@ struct MacPosterCard: View {
     var note: String? = nil
     var inSeason = false
     var onOpen: (() -> Void)? = nil
+    @Environment(\.itemRowKey) private var rowKey
 
     @State private var hovering = false
+    /// Kortmenyen (⋮) er åpen: verktøyene står til den lukkes, selv om pekeren er i menyen.
+    @State private var menuOpen = false
+    private var lit: Bool { hovering || menuOpen }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -158,7 +162,7 @@ struct MacPosterCard: View {
                 .onTapGesture(perform: open)
             }
         }
-        .contextMenu { MacItemMenu(item: item) }
+        .macWebContextMenu { MacItemMenu.nodes(item, model: model, router: router, rowKey: rowKey) }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { open() }
@@ -204,17 +208,17 @@ struct MacPosterCard: View {
             .overlay(alignment: .topTrailing) { corner }
             .overlay(alignment: .bottom) { progress }
             .overlay {
-                shape.fill(Color.black.opacity(hovering ? 0.5 : 0))
+                shape.fill(Color.black.opacity(lit ? 0.5 : 0))
                     .allowsHitTesting(false)
             }
             .contentShape(shape)
             .onTapGesture(perform: open)
-            .overlay { if hovering { hoverTools } }
-            .overlay { shape.strokeBorder(WebUI.accent, lineWidth: 2).opacity(hovering ? 1 : 0).allowsHitTesting(false) }
+            .overlay { if lit { hoverTools } }
+            .overlay { shape.strokeBorder(WebUI.accent, lineWidth: 2).opacity(lit ? 1 : 0).allowsHitTesting(false) }
             .clipShape(shape)
-            .shadow(color: .black.opacity(hovering ? 0.45 : 0), radius: 8, y: 5)
-            .offset(y: hovering ? -3 : 0)
-            .animation(.easeOut(duration: 0.2), value: hovering)
+            .shadow(color: .black.opacity(lit ? 0.45 : 0), radius: 8, y: 5)
+            .offset(y: lit ? -3 : 0)
+            .animation(.easeOut(duration: 0.2), value: lit)
             .onHover { hovering = $0 }
     }
 
@@ -241,8 +245,8 @@ struct MacPosterCard: View {
                         cardTool("pencil", "Rediger") { router.open(item: item.id, action: .edit) }
                     }
                     Spacer()
-                    Menu {
-                        MacItemMenu(item: item)
+                    MacWebMenu(alignment: .trailing, onOpenChange: { menuOpen = $0 }) {
+                        MacItemMenu.nodes(item, model: model, router: router, rowKey: rowKey)
                     } label: {
                         Image(systemName: "ellipsis")
                             .rotationEffect(.degrees(90))
@@ -251,8 +255,6 @@ struct MacPosterCard: View {
                             .frame(width: 32, height: 32)
                             .contentShape(Circle())
                     }
-                    .menuStyle(.borderlessButton)
-                    .menuIndicator(.hidden)
                     .fixedSize()
                     .help("Flere valg")
                 }
@@ -268,7 +270,7 @@ struct MacPosterCard: View {
 
     @ViewBuilder
     private var badges: some View {
-        if !hovering {
+        if !lit {
             VStack(alignment: .leading, spacing: 4) {
                 if item.unmatched {
                     WebQualityBadge(text: "Uten treff", unmatched: true)
@@ -465,99 +467,93 @@ enum MacCaption {
 // MARK: - Kortmenyen (⋮ og høyreklikk)
 
 /// Samme valg og rekkefølge som menyen på kortene på web: avspilling først, så navigasjon, så administrasjon.
-struct MacItemMenu: View {
-    @Environment(AppModel.self) private var model
-    @Environment(MacRouter.self) private var router
-    /// «Anbefalt»-raden kortet står i («Fjern fra Nylig sett», som web).
-    @Environment(\.itemRowKey) private var rowKey
-    let item: ItemSummary
-
-    var body: some View {
+/// Kortmenyen (⋮ og høyreklikk): samme valg og rekkefølge som `ItemMenu` på web.
+enum MacItemMenu {
+    /// `rowKey`: «Anbefalt»-raden kortet står i («Fjern fra Nylig sett», som web).
+    @MacMenuBuilder
+    static func nodes(_ item: ItemSummary, model: AppModel, router: MacRouter, rowKey: String?) -> [MacMenuNode] {
         let ud = item.userData
         let isGroup = item.type == .show || item.type == .season
         let isMedia = item.type == .movie || item.type == .episode
-        Button { MacPlayback.play(item, model: model) } label: { Label("Spill av", systemImage: "play.fill") }
+        MacMenuItem("Spill av", systemImage: "play.fill") { MacPlayback.play(item, model: model) }
         if isMedia, !ud.played, ud.position >= 30 {
-            Button { MacPlayback.play(item, model: model, fromStart: true) } label: {
-                Label("Spill av fra start", systemImage: "gobackward")
-            }
+            MacMenuItem("Spill av fra start", systemImage: "gobackward") { MacPlayback.play(item, model: model, fromStart: true) }
         }
-        Button {
-            Task { await PartySession.shared.start(with: item) }
-        } label: { Label("Se sammen …", systemImage: "person.2") }
-        Divider()
+        MacMenuItem("Se sammen …", systemImage: "person.2") { Task { await PartySession.shared.start(with: item) } }
+        MacMenuDivider()
         if isGroup {
-            Button { Task { await setPlayed(true) } } label: { Label("Merk som sett", systemImage: "checkmark.circle") }
-            Button { Task { await setPlayed(false) } } label: { Label("Merk som usett", systemImage: "circle") }
+            MacMenuItem("Merk som sett", systemImage: "checkmark.circle") { Task { await setPlayed(item, true, model, router) } }
+            MacMenuItem("Merk som usett", systemImage: "circle") { Task { await setPlayed(item, false, model, router) } }
         } else {
-            Button { Task { await setPlayed(!ud.played) } } label: {
-                Label(ud.played ? "Merk som usett" : "Merk som sett", systemImage: "checkmark.circle")
+            MacMenuItem(ud.played ? "Merk som usett" : "Merk som sett", systemImage: "checkmark.circle") {
+                Task { await setPlayed(item, !ud.played, model, router) }
             }
         }
         if isMedia, !ud.played, ud.position >= 30 {
-            Button {
+            MacMenuItem("Fjern fra Fortsett å se", systemImage: "xmark") {
                 Task {
                     try? await model.api.macHideResume(item.id)
                     model.libraryVersion += 1
                     router.show("Fjernet fra Fortsett å se", tone: .success)
                 }
-            } label: { Label("Fjern fra Fortsett å se", systemImage: "xmark") }
+            }
         }
         if let rowKey, watchedRowKeys.contains(rowKey) {
-            Button {
+            MacMenuItem("Fjern fra Nylig sett", systemImage: "eye.slash") {
                 Task {
                     try? await model.api.hideWatched(item.id)
                     model.libraryVersion += 1
                     router.show("Fjernet fra Nylig sett", tone: .success)
                 }
-            } label: { Label("Fjern fra Nylig sett", systemImage: "eye.slash") }
+            }
         }
-        Button {
+        MacMenuItem(ud.favorite ? "Fjern fra favoritter" : "Legg til i favoritter", systemImage: "bookmark") {
             Task {
                 await model.toggleFavorite(item)
                 router.show(ud.favorite ? "Fjernet fra favoritter" : "Lagt til i favoritter", tone: .success)
             }
-        } label: { Label(ud.favorite ? "Fjern fra favoritter" : "Legg til i favoritter", systemImage: "bookmark") }
-        Button { router.collectionPickerItem = item } label: { Label("Legg til i samling …", systemImage: "square.stack") }
-        if item.type != .show {
-            Button { router.open(item: item.id, action: .download) } label: { Label("Last ned", systemImage: "arrow.down.to.line") }
         }
-        Button {
+        MacMenuItem("Legg til i samling …", systemImage: "square.stack") { router.collectionPickerItem = item }
+        if item.type != .show {
+            MacMenuItem("Last ned", systemImage: "arrow.down.to.line") { router.open(item: item.id, action: .download) }
+        }
+        MacMenuItem("Del …", systemImage: "square.and.arrow.up") {
             if let url = model.api.url("/item/\(APIClient.pathComponent(item.id))") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(url.absoluteString, forType: .string)
                 router.show("Lenken er kopiert", tone: .success)
             }
-        } label: { Label("Del …", systemImage: "square.and.arrow.up") }
+        }
         if let showId = item.showId {
-            Button { router.go(.item(showId)) } label: { Label("Gå til serie", systemImage: "tv") }
+            MacMenuItem("Gå til serie", systemImage: "tv") { router.go(.item(showId)) }
         }
         if item.type == .episode, let seasonId = item.seasonId {
-            Button { router.go(.item(seasonId)) } label: { Label("Gå til sesong", systemImage: "list.bullet") }
+            MacMenuItem("Gå til sesong", systemImage: "list.bullet") { router.go(.item(seasonId)) }
         }
         if model.isAdmin {
-            Divider()
-            Button {
+            MacMenuDivider()
+            MacMenuItem("Oppdater metadata", systemImage: "arrow.clockwise") {
                 Task {
                     _ = try? await model.api.refreshMetadata(item.id)
                     model.libraryVersion += 1
                     router.show("Metadata oppdateres", tone: .success)
                 }
-            } label: { Label("Oppdater metadata", systemImage: "arrow.clockwise") }
-            Button {
+            }
+            MacMenuItem("Analyser", systemImage: "waveform") {
                 Task {
                     try? await model.api.detectSegments(item.id)
                     router.show("Analyserer intro og rulletekst – det kan ta noen minutter", tone: .success)
                 }
-            } label: { Label("Analyser", systemImage: "waveform") }
-            if item.type != .episode, item.type != .season {
-                Button { router.open(item: item.id, action: .identify) } label: { Label("Fiks treff …", systemImage: "link") }
             }
-            Button { router.open(item: item.id, action: .edit) } label: { Label("Rediger …", systemImage: "pencil") }
+            if item.type != .episode, item.type != .season {
+                MacMenuItem("Fiks treff …", systemImage: "link") { router.open(item: item.id, action: .identify) }
+            }
+            MacMenuItem("Rediger …", systemImage: "pencil") { router.open(item: item.id, action: .edit) }
         }
     }
 
-    private func setPlayed(_ played: Bool) async {
+    @MainActor
+    private static func setPlayed(_ item: ItemSummary, _ played: Bool, _ model: AppModel, _ router: MacRouter) async {
         _ = try? await model.api.setPlayed(item.id, played)
         model.libraryVersion += 1
         router.show(played ? "Merket som sett" : "Merket som usett", tone: .success)
@@ -892,39 +888,21 @@ struct MacLibraryMenu: View {
     var onOpenChange: ((Bool) -> Void)? = nil
     @State private var hovering = false
     @State private var confirmDelete = false
-    /// Menyen som er åpen fra denne knappen (NSMenu-en SwiftUI viser), så undermenyer ikke lukker «åpen».
-    @State private var openMenu: ObjectIdentifier?
+    /// Menyen er åpen fra denne knappen (knappen lyser mens den er åpen).
+    @State private var menuOpen = false
 
     var body: some View {
         if model.user != nil, let id = library.id {
-            Menu {
+            MacWebMenu(onOpenChange: { open in
+                menuOpen = open
+                onOpenChange?(open)
+            }) {
                 entries(id)
             } label: {
                 label
             }
-            .menuStyle(.button)
-            .skjoldPlainButton()
-            .menuIndicator(.hidden)
             .fixedSize()
-            .onHover { inside in
-                hovering = inside
-                // Reserve: kom aldri «lukket»-meldingen, slipper vi «åpen» når pekeren kommer tilbake
-                if inside, openMenu != nil {
-                    openMenu = nil
-                    onOpenChange?(false)
-                }
-            }
-            // SwiftUI sier ikke fra når en `Menu` åpnes. En meny som begynner mens pekeren er på knappen, er vår.
-            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didBeginTrackingNotification)) { note in
-                guard hovering, openMenu == nil, let menu = note.object as? NSMenu else { return }
-                openMenu = ObjectIdentifier(menu)
-                onOpenChange?(true)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: NSMenu.didEndTrackingNotification)) { note in
-                guard let openMenu, let menu = note.object as? NSMenu, ObjectIdentifier(menu) == openMenu else { return }
-                self.openMenu = nil
-                onOpenChange?(false)
-            }
+            .onHover { hovering = $0 }
             .help("Valg for \(library.name)")
             .accessibilityLabel("Valg for \(library.name)")
             .sheet(isPresented: $confirmDelete) {
@@ -948,7 +926,7 @@ struct MacLibraryMenu: View {
                 .contentShape(Circle())
         case .sidebar:
             // 30 × 30, rund, `--text-2`; `--surface-3` og `--text` ved hover og mens menyen er åpen
-            let lit = hovering || openMenu != nil
+            let lit = hovering || menuOpen
             Image(systemName: "ellipsis")
                 .rotationEffect(.degrees(90))
                 .font(.system(size: 14, weight: .semibold))
@@ -959,49 +937,44 @@ struct MacLibraryMenu: View {
         }
     }
 
-    @ViewBuilder
-    private func entries(_ id: String) -> some View {
+    @MacMenuBuilder
+    private func entries(_ id: String) -> [MacMenuNode] {
         let pinned = sidebar.isPinned(id)
         if pinned {
-            Button {
+            MacMenuItem("Fjern fra sidepanelet", systemImage: "pin.slash") {
                 sidebar.setPinned(id, false)
                 router.show("\(library.name) ligger nå under «Mer»", tone: .info)
-            } label: { Label("Fjern fra sidepanelet", systemImage: "pin.slash") }
+            }
         } else {
-            Button { sidebar.setPinned(id, true) } label: { Label("Fest til sidepanelet", systemImage: "pin") }
+            MacMenuItem("Fest til sidepanelet", systemImage: "pin") { sidebar.setPinned(id, true) }
         }
         if let onReorder, pinned, sidebar.pinned(data.libraries ?? []).count >= 2 {
-            Button(action: onReorder) { Label("Endre rekkefølge", systemImage: "arrow.up.arrow.down") }
+            MacMenuItem("Endre rekkefølge", systemImage: "arrow.up.arrow.down", action: onReorder)
         }
         if model.isAdmin {
-            Section("Administrer") {
-                Button { scan(id) } label: { Label("Skann bibliotekfiler", systemImage: "viewfinder") }
-                Button {
-                    router.openSettings(.brukere, query: [URLQueryItem(name: "bibliotek", value: id)])
-                } label: { Label("Gi tilgang …", systemImage: "person.2") }
-                Menu {
-                    Button {
-                        router.openSettings(.biblioteker, query: [URLQueryItem(name: "rediger", value: id)])
-                    } label: { Label("Rediger …", systemImage: "pencil") }
-                    Button {
-                        run("Oppdaterer metadata for \(library.name) …") { try await $0.macRefreshLibraryMetadata(id) }
-                    } label: { Label("Oppdater all metadata", systemImage: "arrow.clockwise") }
-                    Button {
-                        run("Analyserer \(library.name) …") { try await $0.macAnalyzeLibrary(id) }
-                    } label: { Label("Analyser", systemImage: "waveform") }
-                    // Jellyfin fjerner manglende filer selv – papirkurven finnes bare med den innebygde skanneren
-                    if data.extras?.usesJellyfin != true {
-                        Button {
-                            run("Papirkurven er tømt") { try await $0.macEmptyTrash(libraryId: id) }
-                        } label: { Label("Tøm papirkurven", systemImage: "trash") }
-                    }
-                    Divider()
-                    Button(role: .destructive) { confirmDelete = true } label: {
-                        Label("Slett bibliotek …", systemImage: "trash")
-                    }
-                } label: {
-                    Label("Administrer bibliotek", systemImage: "books.vertical")
+            MacMenuSection("Administrer")
+            MacMenuItem("Skann bibliotekfiler", systemImage: "viewfinder") { scan(id) }
+            MacMenuItem("Gi tilgang …", systemImage: "person.2") {
+                router.openSettings(.brukere, query: [URLQueryItem(name: "bibliotek", value: id)])
+            }
+            MacSubmenu("Administrer bibliotek", systemImage: "books.vertical") {
+                MacMenuItem("Rediger …", systemImage: "pencil") {
+                    router.openSettings(.biblioteker, query: [URLQueryItem(name: "rediger", value: id)])
                 }
+                MacMenuItem("Oppdater all metadata", systemImage: "arrow.clockwise") {
+                    run("Oppdaterer metadata for \(library.name) …") { try await $0.macRefreshLibraryMetadata(id) }
+                }
+                MacMenuItem("Analyser", systemImage: "waveform") {
+                    run("Analyserer \(library.name) …") { try await $0.macAnalyzeLibrary(id) }
+                }
+                // Jellyfin fjerner manglende filer selv – papirkurven finnes bare med den innebygde skanneren
+                if data.extras?.usesJellyfin != true {
+                    MacMenuItem("Tøm papirkurven", systemImage: "trash") {
+                        run("Papirkurven er tømt") { try await $0.macEmptyTrash(libraryId: id) }
+                    }
+                }
+                MacMenuDivider()
+                MacMenuItem("Slett bibliotek …", systemImage: "trash", danger: true) { confirmDelete = true }
             }
         }
     }

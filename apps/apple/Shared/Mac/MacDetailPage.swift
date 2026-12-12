@@ -464,38 +464,36 @@ private struct MacDetailView: View {
 
     /// «Flere valg» – samme valg og rekkefølge som på web.
     private var moreMenu: some View {
-        Menu {
+        MacWebMenu {
             if let target = playTarget {
-                Button { Task { await PartySession.shared.start(with: target) } } label: {
-                    Label("Start «Se sammen» med denne", systemImage: "person.2")
-                }
+                MacMenuItem("Start «Se sammen» med denne", systemImage: "person.2") { Task { await PartySession.shared.start(with: target) } }
                 if resumeAt > 0 {
-                    Button { play(target, fromStart: true) } label: { Label("Spill av fra start", systemImage: "gobackward") }
+                    MacMenuItem("Spill av fra start", systemImage: "gobackward") { play(target, fromStart: true) }
                 }
             }
             if !isShow, let showId = detail.showId {
-                Button { router.go(.item(showId)) } label: { Label("Gå til serie", systemImage: "tv") }
+                MacMenuItem("Gå til serie", systemImage: "tv") { router.go(.item(showId)) }
             }
             if isEpisode, let seasonId = detail.seasonId {
-                Button { router.go(.item(seasonId)) } label: { Label("Gå til sesong", systemImage: "list.bullet") }
+                MacMenuItem("Gå til sesong", systemImage: "list.bullet") { router.go(.item(seasonId)) }
             }
             if isMovie || isEpisode {
-                Button { sheet = .subtitles } label: { Label("Undertekster", systemImage: "captions.bubble") }
+                MacMenuItem("Undertekster", systemImage: "captions.bubble") { sheet = .subtitles }
             }
-            Button { sheet = .mediainfo } label: { Label("Medieinfo", systemImage: "info.circle") }
-            Button { router.collectionPickerItem = detail.summary } label: { Label("Legg til i samling …", systemImage: "square.stack") }
+            MacMenuItem("Medieinfo", systemImage: "info.circle") { sheet = .mediainfo }
+            MacMenuItem("Legg til i samling …", systemImage: "square.stack") { router.collectionPickerItem = detail.summary }
             if model.isAdmin {
-                Divider()
+                MacMenuDivider()
                 if isMovie || isShow {
-                    Button { sheet = .identify } label: { Label("Fiks treff", systemImage: "link") }
+                    MacMenuItem("Fiks treff", systemImage: "link") { sheet = .identify }
                 }
-                Button { sheet = .edit } label: { Label("Rediger metadata", systemImage: "pencil") }
-                Button { Task { await refresh() } } label: { Label("Oppdater metadata", systemImage: "arrow.clockwise") }
+                MacMenuItem("Rediger metadata", systemImage: "pencil") { sheet = .edit }
+                MacMenuItem("Oppdater metadata", systemImage: "arrow.clockwise") { Task { await refresh() } }
                 if isMovie || isEpisode {
-                    Button { sheet = .segments } label: { Label("Rediger intro/rulletekst", systemImage: "scissors") }
+                    MacMenuItem("Rediger intro/rulletekst", systemImage: "scissors") { sheet = .segments }
                 }
                 if canDelete {
-                    Button(role: .destructive) { confirmDelete = true } label: { Label("Slett fra disk", systemImage: "trash") }
+                    MacMenuItem("Slett fra disk", systemImage: "trash", danger: true) { confirmDelete = true }
                 }
             }
         } label: {
@@ -506,9 +504,6 @@ private struct MacDetailView: View {
                 .background(Circle().fill(moreHover ? WebUI.fillHover : .clear))
                 .contentShape(Circle())
         }
-        .menuStyle(.button)
-        .skjoldPlainButton()
-        .menuIndicator(.hidden)
         .fixedSize()
         .onHover { moreHover = $0 }
         .animation(.easeOut(duration: 0.14), value: moreHover)
@@ -636,35 +631,29 @@ private struct MacDetailView: View {
     private var subtitleTracks: [SubtitleTrack] { source?.subtitleTracks ?? [] }
 
     private var subtitleMenu: some View {
-        Menu {
-            Button { subChoice = "auto" } label: { checked("Automatisk (fra innstillinger)", subChoice == "auto") }
-            Button { subChoice = "off" } label: { checked("Av", subChoice == "off") }
-            ForEach(subtitleTracks) { track in
-                Button { subChoice = track.id } label: { checked(track.displayName, subChoice == track.id) }
+        MacWebMenu {
+            MacMenuItem("Automatisk (fra innstillinger)", checked: subChoice == "auto") { subChoice = "auto" }
+            MacMenuItem("Av", checked: subChoice == "off") { subChoice = "off" }
+            for track in subtitleTracks {
+                MacMenuItem(track.displayName, checked: subChoice == track.id) { subChoice = track.id }
             }
         } label: {
             pickLabel(subLabel)
         }
-        .menuStyle(.button)
-        .skjoldPlainButton()
-        .menuIndicator(.hidden)
         .fixedSize()
     }
 
     private func versionMenu(_ current: MediaSource) -> some View {
-        Menu {
-            ForEach(Array(detail.mediaSources.enumerated()), id: \.element.id) { index, s in
-                Button {
+        MacWebMenu {
+            for (index, s) in detail.mediaSources.enumerated() {
+                MacMenuItem(versionName(s, index), checked: s.id == current.id) {
                     versionId = index == 0 ? nil : s.id
                     subChoice = "auto"
-                } label: { checked(versionName(s, index), s.id == current.id) }
+                }
             }
         } label: {
             pickLabel(versionName(current, detail.mediaSources.firstIndex(of: current) ?? 0))
         }
-        .menuStyle(.button)
-        .skjoldPlainButton()
-        .menuIndicator(.hidden)
         .fixedSize()
     }
 
@@ -677,10 +666,6 @@ private struct MacDetailView: View {
         .foregroundStyle(WebUI.accent)
     }
 
-    @ViewBuilder
-    private func checked(_ title: String, _ on: Bool) -> some View {
-        if on { Label(title, systemImage: "checkmark") } else { Text(title) }
-    }
 
     private func versionName(_ s: MediaSource, _ index: Int) -> String {
         let file = (s.path as NSString).lastPathComponent

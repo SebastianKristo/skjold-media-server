@@ -394,17 +394,9 @@ struct MacDialogSelect<Value: Hashable>: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: WebUI.rMD, style: .continuous)
-        Menu {
-            ForEach(Array(options.enumerated()), id: \.offset) { _, option in
-                Button {
-                    selection = option.0
-                } label: {
-                    if option.0 == selection {
-                        Label(option.1, systemImage: "checkmark")
-                    } else {
-                        Text(option.1)
-                    }
-                }
+        MacWebMenu {
+            for option in options {
+                MacMenuItem(option.1, checked: option.0 == selection) { selection = option.0 }
             }
         } label: {
             HStack(spacing: 8) {
@@ -423,9 +415,6 @@ struct MacDialogSelect<Value: Hashable>: View {
             .overlay(shape.strokeBorder(WebUI.lineStrong, lineWidth: 1))
             .contentShape(shape)
         }
-        .menuStyle(.button)
-        .skjoldPlainButton()
-        .menuIndicator(.hidden)
         .accessibilityLabel(label)
     }
 }

@@ -643,6 +643,16 @@ struct PartyRoomView: View {
                 Text("Borte").font(.caption).foregroundStyle(.white.opacity(0.45))
             }
             if room.isHost, !member.isHost {
+                #if os(macOS)
+                // Mac: webmenyen (MacWebMenu.swift), ikke systemmenyen
+                MacWebMenu(alignment: .trailing) {
+                    MacMenuItem("Gjør til vert", systemImage: "crown") { act("host:\(member.id)") { try await session.makeHost(member) } }
+                } label: {
+                    Image(systemName: "ellipsis").frame(width: 28, height: 28)
+                }
+                .foregroundStyle(.white.opacity(0.6))
+                .accessibilityLabel("Valg for \(member.name)")
+                #else
                 Menu {
                     Button { act("host:\(member.id)") { try await session.makeHost(member) } } label: {
                         Label("Gjør til vert", systemImage: "crown")
@@ -654,6 +664,7 @@ struct PartyRoomView: View {
                 .skjoldPlainButton()
                 .foregroundStyle(.white.opacity(0.6))
                 .accessibilityLabel("Valg for \(member.name)")
+                #endif
             }
         }
         .accessibilityElement(children: .combine)

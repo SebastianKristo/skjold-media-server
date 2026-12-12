@@ -516,9 +516,9 @@ private struct MacMetadataEditor: View {
                     MacDialogField(placeholder: "F.eks. 12", text: text("officialRating"))
                         .frame(maxWidth: 220)
                     if !info.ratingOptions.isEmpty {
-                        Menu {
-                            ForEach(info.ratingOptions, id: \.self) { option in
-                                Button(option) { text("officialRating").wrappedValue = option }
+                        MacWebMenu(alignment: .trailing) {
+                            for option in info.ratingOptions {
+                                MacMenuItem(option) { text("officialRating").wrappedValue = option }
                             }
                         } label: {
                             Image(systemName: "chevron.down")
@@ -527,9 +527,6 @@ private struct MacMetadataEditor: View {
                                 .frame(width: 32, height: 32)
                                 .contentShape(Rectangle())
                         }
-                        .menuStyle(.button)
-                        .skjoldPlainButton()
-                        .menuIndicator(.hidden)
                         .fixedSize()
                         .help("Velg aldersgrense")
                     }

@@ -707,9 +707,12 @@ struct MacAccountButton: View {
     private static let seenKey = "skjold.newItemsSeenAt"
 
     var body: some View {
-        Button {
-            open.toggle()
-            markSeen()
+        MacWebMenu(alignment: .trailing, onOpenChange: { isOpen in
+            open = isOpen
+            if isOpen { markSeen() }
+        }) {
+            if !heading.isEmpty { MacMenuHeading(heading) }
+            items
         } label: {
             HStack(spacing: 4) {
                 CurrentProfileAvatar(size: 32)
@@ -734,14 +737,9 @@ struct MacAccountButton: View {
             .background(Capsule().fill(hovering || open ? WebUI.fill : .clear))
             .contentShape(Capsule())
         }
-        .skjoldPlainButton()
         .onHover { hovering = $0 }
         .help("Konto")
         .accessibilityLabel("Konto: \(model.user?.displayName ?? "")")
-        .popover(isPresented: $open, arrowEdge: .bottom) {
-            MacMenuPanel(heading: heading, items: items) { open = false }
-                .presentationBackground(WebUI.surfacePop)
-        }
         .task { await countNew() }
     }
 
@@ -750,19 +748,18 @@ struct MacAccountButton: View {
         return newCount > 0 ? "\(name) · \(newCount) nye titler" : name
     }
 
-    private var items: [MacMenuEntry] {
-        var list: [MacMenuEntry] = []
+    @MacMenuBuilder
+    private var items: [MacMenuNode] {
         if model.profilesEnabled {
-            list.append(.item("Bytt profil", "person.2", action: { model.showProfilePicker = true }))
+            MacMenuItem("Bytt profil", systemImage: "person.2") { model.showProfilePicker = true }
         }
-        list.append(.item("Innstillinger", "gearshape", action: { router.go(.settings(.konto)) }))
+        MacMenuItem("Innstillinger", systemImage: "gearshape") { router.go(.settings(.konto)) }
         if model.isAdmin {
-            list.append(.item("Administrer server", "shield", action: { router.go(.settings(.server)) }))
+            MacMenuItem("Administrer server", systemImage: "shield") { router.go(.settings(.server)) }
         }
-        list.append(.item("Koble til en enhet", "link", action: { model.linkRequest = LinkRequest(code: nil) }))
-        list.append(.separator)
-        list.append(.item("Logg ut", "rectangle.portrait.and.arrow.right", danger: true, action: { Task { await model.logout() } }))
-        return list
+        MacMenuItem("Koble til en enhet", systemImage: "link") { model.linkRequest = LinkRequest(code: nil) }
+        MacMenuDivider()
+        MacMenuItem("Logg ut", systemImage: "rectangle.portrait.and.arrow.right", danger: true) { Task { await model.logout() } }
     }
 
     private func markSeen() {
@@ -787,70 +784,4 @@ struct MacAccountButton: View {
     }
 }
 
-/// En rad i en meny i webstil (`Menu.tsx`).
-enum MacMenuEntry {
-    case item(String, String, danger: Bool = false, checked: Bool = false, action: () -> Void)
-    case separator
-}
-
-struct MacMenuPanel: View {
-    var heading: String?
-    let items: [MacMenuEntry]
-    let close: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            if let heading, !heading.isEmpty {
-                Text(heading)
-                    .font(.web(WebUI.fsSmall, .semibold))
-                    .foregroundStyle(WebUI.text2)
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 8)
-            }
-            ForEach(Array(items.enumerated()), id: \.offset) { _, entry in
-                switch entry {
-                case .separator:
-                    Divider().padding(.vertical, 4)
-                case .item(let title, let symbol, let danger, let checked, let action):
-                    MacMenuRow(title: title, systemImage: symbol, danger: danger, checked: checked) {
-                        close()
-                        action()
-                    }
-                }
-            }
-        }
-        .padding(6)
-        .frame(minWidth: 240)
-    }
-}
-
-struct MacMenuRow: View {
-    let title: String
-    let systemImage: String
-    var danger = false
-    var checked = false
-    let action: () -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: systemImage)
-                    .font(.system(size: 14))
-                    .frame(width: 18)
-                Text(title)
-                    .font(.web(WebUI.fsControl))
-                Spacer(minLength: 12)
-                if checked { Image(systemName: "checkmark").foregroundStyle(WebUI.accent) }
-            }
-            .foregroundStyle(danger ? WebUI.danger : WebUI.text)
-            .padding(.horizontal, 12)
-            .frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: WebUI.rSM, style: .continuous).fill(hovering ? WebUI.fillHover : .clear))
-            .contentShape(Rectangle())
-        }
-        .skjoldPlainButton()
-        .onHover { hovering = $0 }
-    }
-}
 #endif

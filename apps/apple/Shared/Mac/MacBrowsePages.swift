@@ -418,21 +418,18 @@ struct MacCollectionPage: View {
                         .buttonStyle(WebButtonStyle(height: 32, pill: true))
                         .disabled(collection.items.isEmpty)
                         if collection.canEdit {
-                            Menu {
-                                Button("Gi nytt navn …") {
+                            MacWebMenu {
+                                MacMenuItem("Gi nytt navn …", systemImage: "pencil") {
                                     newName = collection.name
                                     renaming = true
                                 }
-                                Button("Slett samlingen …", role: .destructive) { confirmDelete = true }
+                                MacMenuItem("Slett samlingen …", systemImage: "trash", danger: true) { confirmDelete = true }
                             } label: {
                                 Image(systemName: "ellipsis")
                                     .font(.system(size: 17, weight: .semibold))
                                     .frame(width: 36, height: 36)
                                     .contentShape(Circle())
                             }
-                            .menuStyle(.button)
-                            .skjoldPlainButton()
-                            .menuIndicator(.hidden)
                             .fixedSize()
                         }
                     }

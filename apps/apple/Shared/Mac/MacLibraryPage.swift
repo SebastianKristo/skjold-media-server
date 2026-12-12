@@ -271,35 +271,23 @@ private struct MacLibraryGrid: View {
 
     private var controls: some View {
         HStack(spacing: 8) {
-            Menu {
-                ForEach(MacSortOption.all) { option in
-                    Button {
+            MacWebMenu {
+                for option in MacSortOption.all {
+                    MacMenuItem(option.label, checked: option.key == sort.key) {
                         update { $0.sort = option.key == "title" ? nil : option.key; $0.order = nil }
-                    } label: {
-                        if option.key == sort.key { Label(option.label, systemImage: "checkmark") } else { Text(option.label) }
                     }
                 }
             } label: {
                 MacSelectLabel(prefix: "Sorter", title: sort.label)
             }
-            .menuStyle(.button)
-            .skjoldPlainButton()
-            .menuIndicator(.hidden)
             .fixedSize()
             if sort.key != "random" {
-                Menu {
-                    Button {
-                        update { $0.order = sort.order == "asc" ? nil : "asc" }
-                    } label: { if order == "asc" { Label("Stigende", systemImage: "checkmark") } else { Text("Stigende") } }
-                    Button {
-                        update { $0.order = sort.order == "desc" ? nil : "desc" }
-                    } label: { if order == "desc" { Label("Synkende", systemImage: "checkmark") } else { Text("Synkende") } }
+                MacWebMenu {
+                    MacMenuItem("Stigende", checked: order == "asc") { update { $0.order = sort.order == "asc" ? nil : "asc" } }
+                    MacMenuItem("Synkende", checked: order == "desc") { update { $0.order = sort.order == "desc" ? nil : "desc" } }
                 } label: {
                     MacSelectLabel(prefix: nil, title: order == "asc" ? "Stigende" : "Synkende")
                 }
-                .menuStyle(.button)
-                .skjoldPlainButton()
-                .menuIndicator(.hidden)
                 .fixedSize()
             }
             Button {
