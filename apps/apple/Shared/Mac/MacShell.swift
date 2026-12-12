@@ -51,6 +51,8 @@ struct MacWebShell: View {
             MacPlayerHost.shared.window = window
         })
         .ignoresSafeArea()
+        // «Kompakt visning» finnes ikke lenger på Mac (knappen er fullskjerm); var den på, kommer sidepanelet tilbake
+        .task { if minimized { minimized = false } }
         .animation(.easeOut(duration: 0.2), value: collapsed)
         .animation(.easeOut(duration: 0.22), value: showsSidebar)
         .overlayPreferenceValue(MacSearchAnchorKey.self) { anchor in
@@ -263,9 +265,11 @@ struct MacTopBar: View {
                 .padding(.trailing, 16)
             Spacer(minLength: 0)
             HStack(spacing: 4) {
-                WebIconButton(systemImage: minimized ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left",
-                              label: minimized ? "Vis sidemeny igjen" : "Kompakt visning", iconSize: 16, isOn: minimized) {
-                    minimized.toggle()
+                // Fullskjerm for hele appen, som den grønne knappen oppe til venstre (eierens ønske 12.12.2026).
+                // Webens «Kompakt visning» (skjul sidepanelet) er ikke med på Mac: hamburgeren gir ikonskinnen.
+                WebIconButton(systemImage: isFullScreen ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                              label: isFullScreen ? "Avslutt fullskjerm" : "Fullskjerm", iconSize: 16, isOn: isFullScreen) {
+                    MacPlayerHost.shared.window?.toggleFullScreen(nil)
                 }
                 Rectangle()
                     .fill(WebUI.fillActive)
