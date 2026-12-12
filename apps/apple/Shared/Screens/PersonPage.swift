@@ -392,12 +392,16 @@ struct PersonPage: View {
 
 /// Alder i hele år mellom to datoer.
 enum PersonAge {
-    static func date(_ iso: String?) -> Date? {
-        guard let iso, iso.count >= 10 else { return nil }
+    private static let parser: DateFormatter = {
         let parser = DateFormatter()
         parser.locale = Locale(identifier: "en_US_POSIX")
         parser.timeZone = TimeZone(identifier: "UTC")
         parser.dateFormat = "yyyy-MM-dd"
+        return parser
+    }()
+
+    static func date(_ iso: String?) -> Date? {
+        guard let iso, iso.count >= 10 else { return nil }
         return parser.date(from: String(iso.prefix(10)))
     }
 

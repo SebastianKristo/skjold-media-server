@@ -24,6 +24,10 @@ struct DetailView: View {
     @State private var seasons: [ItemSummary] = []
     @State private var selectedSeasonId: String?
     @State private var episodes: [ItemSummary] = []
+    /// Sesongen `episodes` hører til (så episodene ikke hentes to ganger).
+    @State private var episodesSeasonId: String?
+    /// Når siden sist ble lastet (LoadStamp).
+    @State private var loaded = LoadStamp()
     @State private var errorMessage: String?
     @State private var sheet: DetailSheet?
     @State private var downloadTarget: ItemSummary?
@@ -131,8 +135,16 @@ struct DetailView: View {
         }
         .padScrolledTitle(pad ? padNavigationTitle : nil, visible: padScrolled)
         #endif
-        .task(id: model.libraryVersion) { await load() }
-        .task(id: selectedSeasonId) { await loadEpisodes() }
+        .task(id: model.libraryVersion) {
+            // Tilbake fra en underside: ingen ny lasting når ingenting er endret og dataene er ferske
+            guard detail == nil || !loaded.isFresh(model.libraryVersion) else { return }
+            await load()
+        }
+        .task(id: selectedSeasonId) {
+            // Bare når sesongen er byttet; ved ny innlasting henter load() episodene selv (ikke to ganger)
+            guard selectedSeasonId != episodesSeasonId else { return }
+            await loadEpisodes()
+        }
         .task(id: tintSource) {
             guard let d = detail else { return }
             #if os(iOS)
@@ -141,7 +153,10 @@ struct DetailView: View {
                 return
             }
             #endif
-            let url = model.api.imageURL(d.backdropUrl ?? d.posterUrl, width: ImageWidth.thumb)
+            // Samme adresse som bildet øverst (ImageWidth.backdrop), så fargen ikke laster et ekstra bilde
+            let url = d.backdropUrl != nil
+                ? model.api.imageURL(d.backdropUrl, width: ImageWidth.backdrop)
+                : model.api.imageURL(d.posterUrl, width: ImageWidth.thumb)
             let color = await ArtworkTint.color(for: url)
             withAnimation(.easeInOut(duration: 0.6)) { tint = color }
         }
@@ -254,7 +269,15 @@ struct DetailView: View {
     #if os(iOS)
     /// Fargefeltet regnes ut utenfor hovedtråden og bufres per bilde (ArtworkTint); det tones inn over det forrige.
     private func loadPadTint(_ d: ItemDetail) async {
-        let width = d.type == .season && d.posterUrl != nil ? ImageWidth.poster : ImageWidth.thumb
+        // Bakgrunnsbildet hentes i samme bredde som bildet øverst (samme adresse, ingen ekstra nedlasting)
+        let width: Int
+        if d.type == .season && d.posterUrl != nil {
+            width = ImageWidth.poster
+        } else if d.backdropUrl != nil {
+            width = ImageWidth.backdrop
+        } else {
+            width = ImageWidth.thumb
+        }
         guard let palette = await ArtworkTint.palette(for: model.api.imageURL(tintSource, width: width)),
               let image = await ArtworkTint.field(for: palette), !Task.isCancelled else { return }
         withAnimation(reduceMotion ? nil : .easeInOut(duration: 0.7)) {
@@ -1203,31 +1226,17 @@ struct DetailView: View {
     }
 
     /// Det bare iPhone viser: trailere og ekstra, brukerens vurdering, «Mer fra <studio>» og «Mer med <skuespiller>».
-    private func loadPhoneExtras(_ d: ItemDetail) async {
-        let api = model.api
-        userRating = (try? await api.userRating(d.id)) ?? nil
-        guard d.type == .movie || d.type == .show else { return }
-        extras = (try? await api.extras(d.id)) ?? []
-        if let studio = d.studios.first, !studio.isEmpty {
-            var query = ItemQuery()
-            query.types = [d.type.rawValue]
-            query.studio = studio
-            query.sort = .rating
-            query.ascending = false
-            query.limit = 21
-            let items = ((try? await api.items(query))?.items ?? []).filter { $0.id != d.id }
-            studioName = studio
-            studioItems = Array(items.prefix(20))
+    private func applyPhoneExtras(_ result: PhoneExtrasResult) {
+        userRating = result.userRating
+        guard result.related else { return }
+        extras = result.extras
+        if let studio = result.studio {
+            studioName = studio.name
+            studioItems = studio.items
         }
-        // Den første av de tre øverste i rollelisten som har vært med i noe annet i biblioteket
-        for credit in d.cast.prefix(3) {
-            guard let person = try? await api.person(credit.personId) else { continue }
-            let items = PhoneFormat.dedupe(person.items.map(\.summary).filter { $0.id != d.id && ($0.type == .movie || $0.type == .show) })
-            if !items.isEmpty {
-                moreWith = credit
-                moreWithItems = items
-                break
-            }
+        if let more = result.moreWith {
+            moreWith = more.credit
+            moreWithItems = more.items
         }
     }
     #endif
@@ -2353,32 +2362,59 @@ struct DetailView: View {
     // MARK: Actions
 
     private func load() async {
+        // Siden tegnes straks fra detaljen som sist ble hentet (RecentDetails), og oppdateres når svaret kommer.
+        if detail == nil, let recent = model.api.recentItem(itemId) {
+            detail = recent
+        }
+        let version = model.libraryVersion
         do {
-            let d = try await model.api.item(itemId)
+            let api = model.api
+            let d = try await api.item(itemId)
             detail = d
             errorMessage = nil
+            // Det som bare avhenger av elementet, hentes samtidig: sesongene/episodene, «lignende» og (iPhone) ekstra.
+            let id = d.id
+            let embeddedSeasons = d.seasons ?? []
+            let needsChildren = d.type == .season || (d.type == .show && embeddedSeasons.isEmpty)
+            let wantsSimilar = d.type == .movie || d.type == .show
+            // Ny innlasting av en serie med valgt sesong: episodene hentes sammen med resten.
+            let reloadSeasonId: String? = d.type == .show ? selectedSeasonId : nil
+            async let childList = fetchIf(needsChildren) { try await api.children(id) }
+            async let similarList = fetchIf(wantsSimilar) { try await api.similar(id) }
+            async let seasonEpisodes = fetchIf(reloadSeasonId != nil) { try await api.children(reloadSeasonId ?? "") }
+            #if os(iOS)
+            let wantsPhoneExtras = phone
+            async let phoneExtras = fetchPhoneExtras(api, d, enabled: wantsPhoneExtras)
+            #endif
+            let children = await childList
+            let similarItems = await similarList
+            let reloadedEpisodes = await seasonEpisodes
+            guard !Task.isCancelled else { return }
             if d.type == .show {
-                if let embedded = d.seasons, !embedded.isEmpty {
-                    seasons = embedded
-                } else {
-                    seasons = (try? await model.api.children(d.id)) ?? []
-                }
+                seasons = embeddedSeasons.isEmpty ? (children ?? []) : embeddedSeasons
                 if selectedSeasonId == nil || !seasons.contains(where: { $0.id == selectedSeasonId }) {
+                    // `.task(id: selectedSeasonId)` henter episodene for den nye sesongen
                     selectedSeasonId = d.nextUp?.seasonId
                         ?? seasons.first(where: { ($0.seasonNumber ?? 0) > 0 })?.id
                         ?? seasons.first?.id
-                } else {
-                    await loadEpisodes()
+                } else if let list = reloadedEpisodes, let seasonId = reloadSeasonId, seasonId == selectedSeasonId {
+                    episodes = list
+                    episodesSeasonId = seasonId
                 }
             } else if d.type == .season {
-                episodes = (try? await model.api.children(d.id)) ?? []
+                episodes = children ?? []
             }
-            if d.type == .movie || d.type == .show {
-                similar = (try? await model.api.similar(d.id)) ?? []
+            if wantsSimilar {
+                similar = similarItems ?? []
             }
             #if os(iOS)
-            if phone { await loadPhoneExtras(d) }
+            // iPhone-radene (vurdering, ekstra, studio, «Mer med») kommer når de er klare, uten å holde igjen resten
+            if let extrasResult = await phoneExtras {
+                guard !Task.isCancelled else { return }
+                applyPhoneExtras(extrasResult)
+            }
             #endif
+            loaded.mark(version)
         } catch is CancellationError {
         } catch {
             #if !os(tvOS)
@@ -2393,8 +2429,9 @@ struct DetailView: View {
 
     private func loadEpisodes() async {
         guard let seasonId = selectedSeasonId else { return }
-        if let list = try? await model.api.children(seasonId) {
+        if let list = try? await model.api.children(seasonId), !Task.isCancelled {
             episodes = list
+            episodesSeasonId = seasonId
         }
     }
 
@@ -2525,5 +2562,73 @@ private struct PullToDismissRelease: ViewModifier {
             content
         }
     }
+}
+#endif
+
+#if os(iOS)
+/// iPhone-detaljsidens ekstra rader, hentet samtidig (se `fetchPhoneExtras`).
+struct PhoneExtrasResult {
+    var userRating: Int?
+    /// Film eller serie: bare da gjelder ekstra, studio og «Mer med».
+    var related = false
+    var extras: [ItemExtra] = []
+    var studio: (name: String, items: [ItemSummary])?
+    var moreWith: (credit: Credit, items: [ItemSummary])?
+}
+
+/// Brukerens vurdering, «Trailere og ekstra», «Mer fra <studio>» og «Mer med <skuespiller>» – alle forespørslene
+/// går samtidig (før: etter hverandre). nil når `enabled` er usann (ikke iPhone).
+func fetchPhoneExtras(_ api: APIClient, _ d: ItemDetail, enabled: Bool) async -> PhoneExtrasResult? {
+    guard enabled else { return nil }
+    let id = d.id
+    let related = d.type == .movie || d.type == .show
+    var studioName: String?
+    var studioQuery = ItemQuery()
+    if related, let studio = d.studios.first, !studio.isEmpty {
+        studioName = studio
+        studioQuery.types = [d.type.rawValue]
+        studioQuery.studio = studio
+        studioQuery.sort = .rating
+        studioQuery.ascending = false
+        studioQuery.limit = 21
+    }
+    let query = studioQuery
+    let hasStudio = studioName != nil
+    let cast: [Credit] = related ? Array(d.cast.prefix(3)) : []
+    let personIds = cast.map(\.personId)
+
+    async let rating = fetchIf(true) { try await api.userRating(id) }
+    async let extraList = fetchIf(related) { try await api.extras(id) }
+    async let studioPage = fetchIf(hasStudio) { try await api.items(query) }
+    // De tre øverste i rollelisten hentes samtidig; rekkefølgen beholdes
+    async let people = withTaskGroup(of: (Int, PersonDetail?).self, returning: [PersonDetail?].self) { group in
+        for (index, personId) in personIds.enumerated() {
+            group.addTask { (index, try? await api.person(personId)) }
+        }
+        var list = [PersonDetail?](repeating: nil, count: personIds.count)
+        for await (index, person) in group { list[index] = person }
+        return list
+    }
+
+    var result = PhoneExtrasResult()
+    result.userRating = (await rating) ?? nil
+    result.related = related
+    guard related else { return result }
+    result.extras = (await extraList) ?? []
+    if let studioName {
+        let items = ((await studioPage)?.items ?? []).filter { $0.id != id }
+        result.studio = (name: studioName, items: Array(items.prefix(20)))
+    }
+    // Den første av de tre øverste i rollelisten som har vært med i noe annet i biblioteket
+    let found = await people
+    for (index, credit) in cast.enumerated() {
+        guard let person = found[index] else { continue }
+        let items = PhoneFormat.dedupe(person.items.map(\.summary).filter { $0.id != id && ($0.type == .movie || $0.type == .show) })
+        if !items.isEmpty {
+            result.moreWith = (credit: credit, items: items)
+            break
+        }
+    }
+    return result
 }
 #endif

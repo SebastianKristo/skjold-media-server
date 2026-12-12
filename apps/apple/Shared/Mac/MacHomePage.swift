@@ -359,23 +359,34 @@ private struct MacActivityRow: View {
 
 /// «for 2 dager siden» (formatRelative på web).
 enum MacRelative {
-    static func text(_ iso: String?) -> String? {
-        guard let iso, let date = parse(iso) else { return nil }
+    // Formaterne lages én gang og gjenbrukes (kalles for hvert kort).
+    private static let relative: RelativeDateTimeFormatter = {
         let formatter = RelativeDateTimeFormatter()
         formatter.locale = Locale(identifier: "nb_NO")
         formatter.unitsStyle = .full
-        return formatter.localizedString(for: date, relativeTo: Date())
+        return formatter
+    }()
+    private static let full: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+    private static let plain = ISO8601DateFormatter()
+    private static let day: DateFormatter = {
+        let f = DateFormatter()
+        f.dateFormat = "yyyy-MM-dd"
+        f.locale = Locale(identifier: "en_US_POSIX")
+        return f
+    }()
+
+    static func text(_ iso: String?) -> String? {
+        guard let iso, let date = parse(iso) else { return nil }
+        return relative.localizedString(for: date, relativeTo: Date())
     }
 
     static func parse(_ iso: String) -> Date? {
-        let full = ISO8601DateFormatter()
-        full.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         if let d = full.date(from: iso) { return d }
-        let plain = ISO8601DateFormatter()
         if let d = plain.date(from: iso) { return d }
-        let day = DateFormatter()
-        day.dateFormat = "yyyy-MM-dd"
-        day.locale = Locale(identifier: "en_US_POSIX")
         return day.date(from: String(iso.prefix(10)))
     }
 }

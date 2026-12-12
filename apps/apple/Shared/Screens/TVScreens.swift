@@ -978,18 +978,26 @@ struct TVCalendarView: View {
 
     private static let weekdaySymbols = ["Man", "Tir", "Ons", "Tor", "Fre", "Lør", "Søn"]
 
-    private static func longDay(_ date: Date) -> String {
+    // Formaterne lages én gang (longDay kalles for hver dag i uken på hver tegning).
+    private static let longDayFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "nb_NO")
         formatter.setLocalizedDateFormatFromTemplate("EEEEdMMMM")
-        return formatter.string(from: date)
-    }
-
-    private var monthTitle: String {
+        return formatter
+    }()
+    private static let monthFormatter: DateFormatter = {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "nb_NO")
         formatter.setLocalizedDateFormatFromTemplate("MMMMyyyy")
-        return formatter.string(from: selected).capitalized(with: Locale(identifier: "nb_NO"))
+        return formatter
+    }()
+
+    private static func longDay(_ date: Date) -> String {
+        longDayFormatter.string(from: date)
+    }
+
+    private var monthTitle: String {
+        Self.monthFormatter.string(from: selected).capitalized(with: Locale(identifier: "nb_NO"))
     }
 
     private func shift(_ weeks: Int) {

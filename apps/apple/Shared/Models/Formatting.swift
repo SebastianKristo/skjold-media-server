@@ -116,30 +116,38 @@ enum Format {
         return sign + String(format: "%.1f s", abs(seconds)).replacingOccurrences(of: ".", with: ",")
     }
 
+    // Formaterne lages én gang og gjenbrukes (å lage en DateFormatter per kall er tregt i lister).
+    private static let dayParser: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }()
+    private static let longDateOut: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "nb_NO")
+        f.dateStyle = .long
+        return f
+    }()
+    private static let mediumDateOut: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "nb_NO")
+        f.dateStyle = .medium
+        return f
+    }()
+
     static func date(_ iso: String?) -> String? {
         guard let iso, !iso.isEmpty else { return nil }
         let day = String(iso.prefix(10))
-        let parser = DateFormatter()
-        parser.locale = Locale(identifier: "en_US_POSIX")
-        parser.dateFormat = "yyyy-MM-dd"
-        guard let date = parser.date(from: day) else { return day }
-        let out = DateFormatter()
-        out.locale = Locale(identifier: "nb_NO")
-        out.dateStyle = .long
-        return out.string(from: date)
+        guard let date = dayParser.date(from: day) else { return day }
+        return longDateOut.string(from: date)
     }
 
     /// "20. nov. 2026"
     static func shortDate(_ iso: String?) -> String? {
         guard let iso, !iso.isEmpty else { return nil }
-        let parser = DateFormatter()
-        parser.locale = Locale(identifier: "en_US_POSIX")
-        parser.dateFormat = "yyyy-MM-dd"
-        guard let date = parser.date(from: String(iso.prefix(10))) else { return nil }
-        let out = DateFormatter()
-        out.locale = Locale(identifier: "nb_NO")
-        out.dateStyle = .medium
-        return out.string(from: date)
+        guard let date = dayParser.date(from: String(iso.prefix(10))) else { return nil }
+        return mediumDateOut.string(from: date)
     }
 
     /// "39m", "1t 52m"

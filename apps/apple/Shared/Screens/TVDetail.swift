@@ -17,6 +17,8 @@ struct TVDetailView: View {
     @State private var detail: ItemDetail?
     @State private var errorMessage: String?
     @State private var similar: [ItemSummary] = []
+    /// Når siden sist ble lastet (LoadStamp).
+    @State private var loaded = LoadStamp()
     /// nil = Auto.
     @State private var versionId: String?
     @State private var audioIndex: Int?
@@ -45,7 +47,11 @@ struct TVDetailView: View {
             }
         }
         .toolbar(.hidden, for: .navigationBar)
-        .task(id: model.libraryVersion) { await load() }
+        .task(id: model.libraryVersion) {
+            // Tilbake fra en underside: ingen ny lasting når ingenting er endret og dataene er ferske
+            guard detail == nil || !loaded.isFresh(model.libraryVersion) else { return }
+            await load()
+        }
         .alert(notice ?? "", isPresented: Binding(get: { notice != nil }, set: { if !$0 { notice = nil } })) {
             Button("OK", role: .cancel) {}
         }
@@ -375,13 +381,31 @@ struct TVDetailView: View {
     // MARK: Loading & actions
 
     private func load() async {
+        // Siden tegnes straks fra detaljen som sist ble hentet (RecentDetails), og oppdateres når svaret kommer.
+        if detail == nil, let recent = model.api.recentItem(itemId) {
+            detail = recent
+        }
+        let version = model.libraryVersion
+        let api = model.api
+        let id = itemId
+        // Typen er kjent (forrige lasting): «Mer som dette» hentes samtidig med elementet i stedet for etterpå.
+        let knownRelated = detail.map { $0.type == .movie || $0.type == .show } ?? false
+        async let earlySimilar = fetchIf(knownRelated) { try await api.similar(id) }
         do {
-            let d = try await model.api.item(itemId)
+            let d = try await api.item(itemId)
             detail = d
             errorMessage = nil
             if d.type == .movie || d.type == .show {
-                similar = (try? await model.api.similar(d.id)) ?? []
+                let list: [ItemSummary]?
+                if knownRelated {
+                    list = await earlySimilar
+                } else {
+                    list = try? await api.similar(d.id)
+                }
+                guard !Task.isCancelled else { return }
+                similar = list ?? []
             }
+            loaded.mark(version)
         } catch is CancellationError {
         } catch {
             if detail == nil { errorMessage = error.localizedDescription }
@@ -470,6 +494,11 @@ struct TVShowPage: View {
     @State private var selectedSeasonId: String?
     @State private var episodes: [ItemSummary] = []
     @State private var episodesLoaded = false
+    /// Når sesongene og episodene sist ble hentet, og for hvilken sesong (LoadStamp): ingen ny lasting når siden
+    /// vises igjen og ingenting er endret.
+    @State private var seasonsStamp = LoadStamp()
+    @State private var episodesStamp = LoadStamp()
+    @State private var episodesStampSeasonId: String?
     /// The show when this page is a season (logo, backdrop, favourite, Sonarr id).
     @State private var show: ItemDetail?
     /// The episode the actions apply to (last focused card); nil = the season card.
@@ -513,8 +542,15 @@ struct TVShowPage: View {
             }
             .focusScope(focusNamespace)
         }
-        .task(id: detail.id) { await loadSeasons() }
-        .task(id: "\(selectedSeasonId ?? "-")|\(model.libraryVersion)") { await loadEpisodes() }
+        .task(id: detail.id) {
+            guard seasons.isEmpty || !seasonsStamp.isFresh(model.libraryVersion) else { return }
+            await loadSeasons()
+        }
+        .task(id: "\(selectedSeasonId ?? "-")|\(model.libraryVersion)") {
+            guard !episodesLoaded || episodesStampSeasonId != selectedSeasonId
+                    || !episodesStamp.isFresh(model.libraryVersion) else { return }
+            await loadEpisodes()
+        }
         .onChange(of: cardFocus) { _, key in
             guard let key else { return }
             if key == Self.seasonKey {
@@ -867,6 +903,7 @@ struct TVShowPage: View {
     }
 
     private func loadSeasons() async {
+        let version = model.libraryVersion
         if detail.type == .season {
             selectedSeasonId = detail.id
             if let showId = detail.showId {
@@ -878,13 +915,20 @@ struct TVShowPage: View {
             } else {
                 seasons = [detail.summary]
             }
+            seasonsStamp.mark(version)
             return
         }
         if let embedded = detail.seasons, !embedded.isEmpty {
             seasons = embedded
         } else {
+            // Uten valgt sesong blir det sesongen med neste episode uansett: episodene hentes da samtidig med
+            // sesonglisten (`.task` for episodene starter så snart selectedSeasonId er satt).
+            if selectedSeasonId == nil, let next = detail.nextUp?.seasonId {
+                selectedSeasonId = next
+            }
             seasons = (try? await model.api.children(detail.id)) ?? []
         }
+        seasonsStamp.mark(version)
         if selectedSeasonId == nil || !seasons.contains(where: { $0.id == selectedSeasonId }) {
             selectedSeasonId = detail.nextUp?.seasonId
                 ?? seasons.first(where: { ($0.seasonNumber ?? 0) > 0 })?.id
@@ -894,9 +938,12 @@ struct TVShowPage: View {
 
     private func loadEpisodes() async {
         guard let seasonId = selectedSeasonId else { return }
+        let version = model.libraryVersion
         if let list = try? await model.api.children(seasonId) {
             episodes = list
             if let current, let fresh = list.first(where: { $0.id == current.id }) { self.current = fresh }
+            episodesStamp.mark(version)
+            episodesStampSeasonId = seasonId
         }
         episodesLoaded = true
     }

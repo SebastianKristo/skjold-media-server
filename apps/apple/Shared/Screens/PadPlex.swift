@@ -126,9 +126,7 @@ enum RecentlyAdded {
 
     private static func date(_ iso: String?) -> Date? {
         guard let iso else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        return fractional.date(from: iso) ?? ISO8601DateFormatter().date(from: iso)
+        return LiveTime.parse(iso)
     }
 }
 

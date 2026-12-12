@@ -93,8 +93,15 @@ struct APIClient: Sendable {
     func imageURL(_ path: String?, width: Int?) -> URL? {
         guard let path, !path.isEmpty else { return nil }
         var query: [URLQueryItem] = []
-        if let width, !path.contains("w=") { query.append(URLQueryItem(name: "w", value: String(width))) }
+        if let width, !Self.hasWidth(path) { query.append(URLQueryItem(name: "w", value: String(width))) }
         return url(path, query: query, authenticated: true)
+    }
+
+    /// Om adressen alt har en egen `w`-parameter. Serveren kan sende stier med spørring (`…/poster?v=TAG`); bare et
+    /// eget `w=` teller, ikke slutten av et annet navn (`preview=`).
+    private static func hasWidth(_ path: String) -> Bool {
+        guard let mark = path.firstIndex(of: "?") else { return false }
+        return path[path.index(after: mark)...].split(separator: "&").contains { $0.hasPrefix("w=") }
     }
 
     private static let unreserved: CharacterSet = {

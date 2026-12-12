@@ -515,3 +515,30 @@ final class RecentDetails: @unchecked Sendable {
         lock.withLock { entries[key] = nil }
     }
 }
+
+// MARK: - Raskere lasting
+
+/// Henter bare når `condition` er sann; feil (også avbrudd) gir nil. Brukes med `async let`, så uavhengige
+/// forespørsler går samtidig i stedet for etter hverandre.
+func fetchIf<T>(_ condition: Bool, _ fetch: () async throws -> T) async -> T? {
+    guard condition else { return nil }
+    return try? await fetch()
+}
+
+/// Husker når en side sist ble lastet. `.task(id: model.libraryVersion)` kjører hver gang siden vises igjen (tilbake
+/// fra en underside); med denne hoppes lastingen over når versjonen er den samme og dataene er ferske.
+/// Ny versjon (avspilling, «sett», endringer i biblioteket) eller eldre enn `maxAge` sekunder gir ny lasting.
+/// Dra for å oppdatere kaller `load()` direkte og laster alltid.
+struct LoadStamp: Equatable {
+    private(set) var version: Int?
+    private(set) var at: Date = .distantPast
+
+    func isFresh(_ version: Int, maxAge: TimeInterval = 60) -> Bool {
+        self.version == version && Date().timeIntervalSince(at) < maxAge
+    }
+
+    mutating func mark(_ version: Int) {
+        self.version = version
+        at = Date()
+    }
+}
