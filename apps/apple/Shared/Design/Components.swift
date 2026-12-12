@@ -715,26 +715,9 @@ struct LoadingView: View {
 
 // MARK: - Context menu
 
-private struct ItemRowKeyKey: EnvironmentKey {
-    static let defaultValue: String? = nil
-}
-
-extension EnvironmentValues {
-    /// Nøkkelen til «Anbefalt»-raden kortet står i (`watched`, `continue` …). Menyen bruker den til
-    /// «Fjern fra Nylig sett» og «Fjern fra Fortsett å se». Settes av radene på biblioteksidene.
-    var itemRowKey: String? {
-        get { self[ItemRowKeyKey.self] }
-        set { self[ItemRowKeyKey.self] = newValue }
-    }
-}
-
-/// Radene som viser det brukeren har sett («Nylig sett» og «Nylig sette episoder»).
-let watchedRowKeys: Set<String> = ["watched", "watched-episodes"]
-
 private struct ItemContextMenuModifier: ViewModifier {
     @Environment(AppModel.self) private var model
     @Environment(\.navigate) private var navigate
-    @Environment(\.itemRowKey) private var rowKey
     let item: ItemSummary
 
     func body(content: Content) -> some View {
@@ -785,21 +768,6 @@ private struct ItemContextMenuModifier: ViewModifier {
             } label: {
                 Label(item.userData.favorite ? "Fjern fra favoritter" : "Legg til i favoritter",
                       systemImage: item.userData.favorite ? "heart.slash" : "heart")
-            }
-            // Bare radene endres; sett-merket og historikken står som før
-            if rowKey == "continue", item.type == .movie || item.type == .episode, !item.userData.played {
-                Button(role: .destructive) {
-                    Task { await model.hideFromResume(item) }
-                } label: {
-                    Label("Fjern fra Fortsett å se", systemImage: "xmark.circle")
-                }
-            }
-            if let rowKey, watchedRowKeys.contains(rowKey) {
-                Button(role: .destructive) {
-                    Task { await model.hideFromWatched(item) }
-                } label: {
-                    Label("Fjern fra Nylig sett", systemImage: "eye.slash")
-                }
             }
         }
     }

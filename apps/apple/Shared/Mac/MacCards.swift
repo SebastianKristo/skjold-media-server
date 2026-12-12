@@ -468,8 +468,6 @@ enum MacCaption {
 struct MacItemMenu: View {
     @Environment(AppModel.self) private var model
     @Environment(MacRouter.self) private var router
-    /// «Anbefalt»-raden kortet står i («Fjern fra Nylig sett», som web).
-    @Environment(\.itemRowKey) private var rowKey
     let item: ItemSummary
 
     var body: some View {
@@ -502,15 +500,6 @@ struct MacItemMenu: View {
                     router.show("Fjernet fra Fortsett å se", tone: .success)
                 }
             } label: { Label("Fjern fra Fortsett å se", systemImage: "xmark") }
-        }
-        if let rowKey, watchedRowKeys.contains(rowKey) {
-            Button {
-                Task {
-                    try? await model.api.hideWatched(item.id)
-                    model.libraryVersion += 1
-                    router.show("Fjernet fra Nylig sett", tone: .success)
-                }
-            } label: { Label("Fjern fra Nylig sett", systemImage: "eye.slash") }
         }
         Button {
             Task {

@@ -268,6 +268,8 @@ struct CustomPlayerView: View {
     @State private var controlsVisible = true
     @State private var hideTask: Task<Void, Never>?
     @State private var scrubTime: Double?
+    /// Tiden under musepekeren eller Apple Pencil over tidslinjen (iPad): forhåndsbildet vises uten å spole.
+    @State private var hoverTime: Double?
     @State private var sheetPage: PlayerSheetPage?
     @State private var queueOpen = false
     /// Hvor langt «Spillekø» er dratt ned (følger fingeren før den lukkes).
@@ -312,6 +314,11 @@ struct CustomPlayerView: View {
             }
             .ignoresSafeArea()
             .accessibilityHidden(true)
+            // iPad: beveges musepekeren eller Apple Pencil over bildet, kommer kontrollene frem (og skjules igjen etter 4 s)
+            .onContinuousHover { phase in
+                guard case .active = phase, !queueOpen, sheetPage == nil else { return }
+                if !controlsVisible { withAnimation(.easeOut(duration: 0.2)) { showControls(autoHide: true) } } else if hoverTime == nil { scheduleHide() }
+            }
 
             if let feedback = seekFeedback {
                 SeekFeedbackView(feedback: feedback)
@@ -634,26 +641,42 @@ struct CustomPlayerView: View {
                 controller.seek(to: fraction * duration)
                 scrubTime = nil
                 scheduleHide()
+            } onHover: { fraction in
+                // Musepeker eller Apple Pencil over tidslinjen: vis bildet der, uten å spole
+                if let fraction {
+                    hoverTime = fraction * duration
+                    hideTask?.cancel()
+                } else {
+                    hoverTime = nil
+                    scheduleHide()
+                }
             }
             .overlay(alignment: .topLeading) {
-                if let scrub = scrubTime, let trickplay = controller.info?.trickplay {
+                if let preview = scrubTime ?? hoverTime {
                     GeometryReader { geo in
+                        let trickplay = controller.info?.trickplay
                         let thumbWidth: CGFloat = sizeClass == .regular ? 240 : 170
-                        let x = geo.size.width * min(max(scrub / duration, 0), 1)
+                        let boxWidth: CGFloat = trickplay == nil ? 86 : thumbWidth
+                        let thumbHeight: CGFloat = trickplay.map { thumbWidth * $0.height / max($0.width, 1) } ?? 0
+                        let x = geo.size.width * min(max(preview / duration, 0), 1)
                         VStack(spacing: 6) {
-                            TrickplayThumbnail(trickplay: trickplay, time: scrub, width: thumbWidth)
-                            Text(Format.clock(scrub))
+                            if let trickplay {
+                                TrickplayThumbnail(trickplay: trickplay, time: preview, width: thumbWidth)
+                            }
+                            Text(Format.clock(preview))
                                 .font(.system(size: 15, weight: .semibold))
                                 .monospacedDigit()
+                                .padding(.horizontal, trickplay == nil ? 8 : 0)
                         }
                         .padding(5)
                         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.75)))
                         .fixedSize()
-                        .position(x: min(max(x, thumbWidth / 2 + 6), geo.size.width - thumbWidth / 2 - 6),
-                                  y: -(thumbWidth * trickplay.height / max(trickplay.width, 1)) / 2 - 30)
+                        .position(x: min(max(x, boxWidth / 2 + 6), geo.size.width - boxWidth / 2 - 6),
+                                  y: -thumbHeight / 2 - 30)
                     }
                     .allowsHitTesting(false)
                     .transition(.opacity)
+                    .accessibilityHidden(true)
                 }
             }
             Text("-" + Format.clock(max(0, duration - time)))
@@ -917,7 +940,7 @@ struct CustomPlayerView: View {
         hideTask?.cancel()
         hideTask = Task { @MainActor in
             try? await Task.sleep(for: .seconds(4))
-            guard !Task.isCancelled, !controller.isPaused, sheetPage == nil, !queueOpen, scrubTime == nil,
+            guard !Task.isCancelled, !controller.isPaused, sheetPage == nil, !queueOpen, scrubTime == nil, hoverTime == nil,
                   !controller.isExternalPlaybackActive else { return }
             controlsVisible = false
         }
@@ -971,7 +994,10 @@ struct PlayerScrubber: View {
     var duration: Double = 0
     var onChanged: (Double) -> Void
     var onEnded: (Double) -> Void
+    /// Musepeker eller Apple Pencil over sporet (iPad): brøkdelen der, nil når den forlater sporet.
+    var onHover: ((Double?) -> Void)? = nil
     @State private var dragging = false
+    @State private var hoverX: CGFloat?
 
     static let introColor = Color(red: 139 / 255, green: 128 / 255, blue: 245 / 255)
     static let creditsColor = Color(red: 240 / 255, green: 110 / 255, blue: 136 / 255)
@@ -994,7 +1020,7 @@ struct PlayerScrubber: View {
         GeometryReader { geo in
             let width = max(geo.size.width, 1)
             let x = width * value
-            let h: CGFloat = dragging ? 8 : 6
+            let h: CGFloat = dragging || hoverX != nil ? 8 : 6
             ZStack(alignment: .leading) {
                 Capsule().fill(Color.white.opacity(0.28)).frame(height: h)
                 Capsule().fill(Theme.accent).frame(width: max(0, x), height: h)
@@ -1005,6 +1031,15 @@ struct PlayerScrubber: View {
                         .fill(Self.zoneColor(segment.type))
                         .frame(width: max(3, b - a), height: h)
                         .offset(x: a)
+                        .allowsHitTesting(false)
+                        .accessibilityHidden(true)
+                }
+                if let hoverX, !dragging {
+                    // Strek der pekeren er, som på web og Mac
+                    Capsule()
+                        .fill(Color.white.opacity(0.85))
+                        .frame(width: 2, height: h + 10)
+                        .offset(x: min(max(hoverX - 1, 0), width - 2))
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
                 }
@@ -1027,6 +1062,17 @@ struct PlayerScrubber: View {
                         onEnded(min(max(g.location.x / width, 0), 1))
                     }
             )
+            .onContinuousHover { phase in
+                switch phase {
+                case .active(let point):
+                    let px = min(max(point.x, 0), width)
+                    hoverX = px
+                    onHover?(px / width)
+                case .ended:
+                    hoverX = nil
+                    onHover?(nil)
+                }
+            }
             .animation(.easeOut(duration: 0.15), value: dragging)
         }
         .frame(height: 34)

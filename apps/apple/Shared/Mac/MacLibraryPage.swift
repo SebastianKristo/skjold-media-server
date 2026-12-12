@@ -132,7 +132,6 @@ private struct MacRecommendedTab: View {
                                      extra: row.seeAll.map { AnyView(explore($0)) }) { item in
                                 MacPosterCard(item: item).frame(width: width)
                             }
-                            .environment(\.itemRowKey, row.key)
                             .padding(.top, index == 0 ? -22 : 0)
                         }
                     }

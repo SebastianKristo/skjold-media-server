@@ -168,6 +168,7 @@ struct PressScaleStyle: ButtonStyle {
                 .opacity(configuration.isPressed ? 0.9 : 1)
                 .animation(Motion.press, value: configuration.isPressed)
                 .skjoldTrykkHaptikk(configuration.isPressed)
+                .skjoldHover(.highlight)
             #endif
         }
     }
@@ -192,6 +193,7 @@ struct CardPressStyle: ButtonStyle {
                 .opacity(configuration.isPressed ? 0.92 : 1)
                 .animation(Motion.press, value: configuration.isPressed)
                 .skjoldTrykkHaptikk(configuration.isPressed)
+                .skjoldHover(.lift)
         }
     }
 }
@@ -219,6 +221,8 @@ struct TrykkPlainStyle: ButtonStyle {
                 .scaleEffect(trykket && liten && !reduceMotion ? 0.96 : 1)
                 .animation(Motion.press, value: configuration.isPressed)
                 .skjoldTrykkHaptikk(trykket)
+                // Store flater (f.eks. laget over hele spilleren) lyser ikke opp
+                .skjoldHover(liten ? .highlight : .none)
         }
     }
 }
@@ -228,10 +232,65 @@ struct TrykkPlainStyle: ButtonStyle {
 /// `.plain` med et lett dunk når knappen trykkes ned.
 struct KunHaptikkStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.skjoldTrykkHaptikk(configuration.isPressed)
+        configuration.label.skjoldTrykkHaptikk(configuration.isPressed).skjoldHover(.highlight)
     }
 }
 #endif
+
+// MARK: - Hover (iPad: musepeker, styreflate og Apple Pencil)
+//
+// Eierens ønske 12.12.2026: hover skal virke i hele iPad-appen, også med Apple Pencil som svever over skjermen.
+// Knappestilene over bruker dette, så alle knapper og kort får det. Pekeren får systemets egen form (`hoverEffect`),
+// og `onHover` (som også melder Apple Pencil) gir kortene et lite løft og knappene litt lys. Mac og Apple TV har sitt eget.
+
+enum SkjoldHoverKind {
+    /// Kort: løftes litt med skygge.
+    case lift
+    /// Knapper, rader og lenker: litt lysere, og pekeren får knappens form.
+    case highlight
+    case none
+}
+
+#if os(iOS)
+private struct SkjoldHoverModifier: ViewModifier {
+    let kind: SkjoldHoverKind
+    @State private var hovering = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        switch kind {
+        case .none:
+            content
+        case .lift:
+            content
+                .scaleEffect(hovering && !reduceMotion ? 1.03 : 1)
+                .shadow(color: .black.opacity(hovering ? 0.4 : 0), radius: 16, y: 10)
+                .brightness(hovering ? 0.03 : 0)
+                .zIndex(hovering ? 1 : 0)
+                .animation(Motion.respecting(Motion.standard, reduceMotion: reduceMotion), value: hovering)
+                .onHover { hovering = $0 }
+        case .highlight:
+            content
+                .brightness(hovering ? 0.08 : 0)
+                .animation(.easeOut(duration: 0.15), value: hovering)
+                .onHover { hovering = $0 }
+                .hoverEffect(.highlight)
+        }
+    }
+}
+#endif
+
+extension View {
+    /// Hover på iPad (musepeker, styreflate og Apple Pencil). Ingenting på Mac og Apple TV.
+    @ViewBuilder
+    func skjoldHover(_ kind: SkjoldHoverKind) -> some View {
+        #if os(iOS)
+        modifier(SkjoldHoverModifier(kind: kind))
+        #else
+        self
+        #endif
+    }
+}
 
 // MARK: - Haptikk (iPhone og iPad)
 //

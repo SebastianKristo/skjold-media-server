@@ -1364,12 +1364,10 @@ private struct LibraryRecommendedSection: View {
                     PhoneRow(row.title, symbol: "play.circle.fill") {
                         StaggeredForEach(row.items) { SiloContinueCard(item: $0) }
                     }
-                    .environment(\.itemRowKey, row.key)
                 } else {
                     PhoneRow(row.title, route: route(for: row)) {
                         StaggeredForEach(row.items) { SiloPosterCard(item: $0, subtitle: LibraryCardText.subtitle($0)) }
                     }
-                    .environment(\.itemRowKey, row.key)
                 }
             }
             if !loaded {

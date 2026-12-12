@@ -424,7 +424,6 @@ private struct PadLibraryRecommended: View {
         } else {
             PadRow(title: row.title, action: { open(row) }, items: row.items,
                    cardSubtitle: { LibraryCardText.subtitle($0) }, headerSpacing: PadLibraryMetrics.headerToPosters)
-                .environment(\.itemRowKey, row.key)
         }
     }
 
