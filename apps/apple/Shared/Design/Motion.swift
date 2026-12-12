@@ -131,9 +131,12 @@ struct StaggeredForEach<Data: RandomAccessCollection, Content: View>: View where
     }
 
     var body: some View {
-        ForEach(Array(data.enumerated()), id: \.element.id) { index, element in
+        // Bare de første `staggerLimit` kortene trenger plassen sin (resten får ingen inngang), så listen kopieres
+        // ikke (`Array(data.enumerated())` kopierte hele listen hver gang).
+        let lead = data.prefix(Motion.staggerLimit).map(\.id)
+        ForEach(data) { element in
             content(element)
-                .skjoldAppear(index: index, clock: clock)
+                .skjoldAppear(index: lead.firstIndex(of: element.id) ?? Motion.staggerLimit, clock: clock)
         }
     }
 }
@@ -402,18 +405,30 @@ extension EnvironmentValues {
 // plakaten som faktisk ble trykket, bærer bare det sist trykkede kortet elementets id som kilde; de andre har en
 // egen, unik id. Detaljsiden zoomer bare når den åpnes fra et slikt kort – ellers vanlig push.
 
-@Observable
+/// Ikke observert: hvert kort følger bare sitt eget `ZoomCardToken`, så et trykk tegner bare det nye og det forrige
+/// kortet på nytt (ikke alle kortene på siden). `activeItem` leses én gang når detaljsiden bygges.
 final class ZoomSourceTracker {
     static let shared = ZoomSourceTracker()
 
     /// Kortet som sist ble trykket, og elementet det viser.
-    private(set) var activeCard: UUID?
+    private weak var activeCard: ZoomCardToken?
     private(set) var activeItem: String?
 
-    func press(card: UUID, item: String) {
-        activeCard = card
+    func press(card: ZoomCardToken, item: String) {
+        if activeCard !== card {
+            activeCard?.isSource = false
+            card.isSource = true
+            activeCard = card
+        }
         activeItem = item
     }
+}
+
+/// Ett per kort: om kortet er kilden for zoomen (det sist trykkede).
+@Observable
+final class ZoomCardToken {
+    var isSource = false
+    @ObservationIgnored let id = UUID()
 }
 
 private struct ZoomSourceModifier: ViewModifier {
@@ -422,14 +437,14 @@ private struct ZoomSourceModifier: ViewModifier {
 
     @Environment(\.skjoldZoomNamespace) private var namespace
     @Environment(\.skjoldCardPressed) private var pressed
-    @State private var card = UUID()
+    @State private var card = ZoomCardToken()
 
     func body(content: Content) -> some View {
         #if os(iOS)
         if let namespace {
             if #available(iOS 18, *) {
                 let tracker = ZoomSourceTracker.shared
-                let sourceID = tracker.activeCard == card ? itemId : "kort-\(card.uuidString)"
+                let sourceID = card.isSource ? itemId : "kort-\(card.id.uuidString)"
                 content
                     .matchedTransitionSource(id: sourceID, in: namespace) { source in
                         source.clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))

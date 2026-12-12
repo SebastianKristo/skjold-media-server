@@ -340,7 +340,7 @@ struct PhoneEpisodeRow: View {
     var body: some View {
         Button { model.play(item.id) } label: {
             HStack(alignment: .top, spacing: 11) {
-                ArtworkView(url: model.api.imageURL(item.thumbUrl ?? item.backdropUrl, width: ImageWidth.thumb),
+                ArtworkView(url: model.api.imageURL(item.thumbUrl ?? item.backdropUrl, width: ImageWidth.smallThumb),
                             aspectRatio: 16.0 / 9.0, cornerRadius: PhonePlex.posterRadius, placeholderSymbol: "play.rectangle")
                     .frame(width: 119, height: 67)
                     .overlay(alignment: .topTrailing) { code }

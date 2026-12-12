@@ -529,16 +529,19 @@ func fetchIf<T>(_ condition: Bool, _ fetch: () async throws -> T) async -> T? {
 /// fra en underside); med denne hoppes lastingen over når versjonen er den samme og dataene er ferske.
 /// Ny versjon (avspilling, «sett», endringer i biblioteket) eller eldre enn `maxAge` sekunder gir ny lasting.
 /// Dra for å oppdatere kaller `load()` direkte og laster alltid.
+/// `key` er resten av det sidene laster etter (filter, sortering, modus); en annen nøkkel gir alltid ny lasting.
 struct LoadStamp: Equatable {
     private(set) var version: Int?
+    private(set) var key: AnyHashable?
     private(set) var at: Date = .distantPast
 
-    func isFresh(_ version: Int, maxAge: TimeInterval = 60) -> Bool {
-        self.version == version && Date().timeIntervalSince(at) < maxAge
+    func isFresh(_ version: Int, key: AnyHashable? = nil, maxAge: TimeInterval = 60) -> Bool {
+        self.version == version && self.key == key && Date().timeIntervalSince(at) < maxAge
     }
 
-    mutating func mark(_ version: Int) {
+    mutating func mark(_ version: Int, key: AnyHashable? = nil) {
         self.version = version
+        self.key = key
         at = Date()
     }
 }

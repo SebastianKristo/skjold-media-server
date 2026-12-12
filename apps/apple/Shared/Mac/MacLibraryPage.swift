@@ -387,6 +387,7 @@ private struct MacLibraryGrid: View {
                             .id(index)
                             .onAppear {
                                 if index >= items.count - 12 { Task { await loadMore() } }
+                                prefetchPosters(after: index)
                             }
                     }
                 }
@@ -459,6 +460,15 @@ private struct MacLibraryGrid: View {
         if sort.key == "title" {
             letters = try? await model.api.macLetters(query(offset: 0, limit: 0))
         }
+    }
+
+    /// Varmer plakatene til de neste 12 kortene (samme adresse som kortene), så de står klare når de rulles inn.
+    private func prefetchPosters(after index: Int) {
+        let start = index + 1
+        let end = min(items.count, start + 12)
+        guard start < end else { return }
+        let api = model.api
+        ImagePipeline.shared.prefetch(items[start..<end].compactMap { MacPosterCard.posterURL($0, api: api) })
     }
 
     @discardableResult

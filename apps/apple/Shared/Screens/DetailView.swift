@@ -2504,6 +2504,7 @@ struct DetailView: View {
             (d.posterUrl, ImageWidth.poster), (d.backdropUrl, ImageWidth.backdrop),
             (d.thumbUrl, ImageWidth.thumb), (d.logoUrl, ImageWidth.logo),
             (d.posterUrl, ImageWidth.thumb), (d.backdropUrl, ImageWidth.thumb),
+            (d.thumbUrl, ImageWidth.smallThumb), (d.backdropUrl, ImageWidth.smallThumb),
         ]
         ImagePipeline.shared.invalidate(pairs.compactMap { api.imageURL($0.0, width: $0.1) })
     }

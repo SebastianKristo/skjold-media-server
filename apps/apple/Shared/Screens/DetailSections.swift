@@ -44,7 +44,7 @@ struct EpisodeRow: View {
             model.play(item.id)
         } label: {
             HStack(alignment: .center, spacing: 12.5) {
-                ArtworkView(url: model.api.imageURL(item.thumbUrl ?? item.backdropUrl, width: ImageWidth.thumb),
+                ArtworkView(url: model.api.imageURL(item.thumbUrl ?? item.backdropUrl, width: ImageWidth.smallThumb),
                             aspectRatio: 16.0 / 9.0, cornerRadius: 5, placeholderSymbol: "play.rectangle")
                     .frame(width: 125, height: 70)
                     .overlay(alignment: .topTrailing) { padCode }
@@ -165,7 +165,9 @@ struct EpisodeRow: View {
 
     /// 16:9 still with an "E1" tab in the top-right corner, progress bar and watched check.
     private var thumbnail: some View {
-        ArtworkView(url: model.api.imageURL(item.thumbUrl ?? item.backdropUrl, width: ImageWidth.thumb),
+        // Smale bilder (opptil 200 pt) trenger ikke den store miniatyren.
+        ArtworkView(url: model.api.imageURL(item.thumbUrl ?? item.backdropUrl,
+                                            width: layout.episodeThumbWidth <= 200 ? ImageWidth.smallThumb : ImageWidth.thumb),
                     aspectRatio: 16.0 / 9.0, cornerRadius: 10, placeholderSymbol: "play.rectangle")
             .frame(width: layout.episodeThumbWidth)
             .overlay(alignment: .topTrailing) {

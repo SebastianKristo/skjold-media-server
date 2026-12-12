@@ -320,14 +320,16 @@ struct MacPosterCard: View {
 
     /// Bildet: episoder på plakatrader viser seriens plakat (Plex: «grandparent»).
     private var imageURL: URL? {
-        let api = model.api
-        if variant == .poster {
-            if item.type == .episode, let showId = item.showId {
-                return api.imageURL("/api/images/items/\(APIClient.pathComponent(showId))/poster", width: 342)
-            }
-            return api.imageURL(item.posterUrl ?? item.thumbUrl, width: 342)
+        if variant == .poster { return Self.posterURL(item, api: model.api) }
+        return model.api.imageURL(item.thumbUrl ?? item.backdropUrl ?? item.posterUrl, width: 560)
+    }
+
+    /// Plakaten kortet viser (`.poster`); også brukt til forhåndslasting i bibliotekets rutenett.
+    static func posterURL(_ item: ItemSummary, api: APIClient) -> URL? {
+        if item.type == .episode, let showId = item.showId {
+            return api.imageURL("/api/images/items/\(APIClient.pathComponent(showId))/poster", width: 342)
         }
-        return api.imageURL(item.thumbUrl ?? item.backdropUrl ?? item.posterUrl, width: 560)
+        return api.imageURL(item.posterUrl ?? item.thumbUrl, width: 342)
     }
 
     /// Bare de merkbare formatene som piller (Silo): 4K, HDR, Dolby Vision, Atmos – høyst to.

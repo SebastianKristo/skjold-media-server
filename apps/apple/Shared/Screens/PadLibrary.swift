@@ -385,6 +385,8 @@ private struct PadLibraryRecommended: View {
     @State private var errorMessage: String?
     @State private var seeAllRecent: PadSeeAllKind?
     @State private var seeAllRow: PadRowSheetContent?
+    /// Når radene sist ble lastet (LoadStamp): ingen ny lasting når man kommer tilbake fra en underside.
+    @State private var stamp = LoadStamp()
 
     var body: some View {
         VStack(alignment: .leading, spacing: PadLibraryMetrics.rowSpacing) {
@@ -411,7 +413,10 @@ private struct PadLibraryRecommended: View {
         .fullScreenCover(item: $seeAllRow) { content in
             PadRowSheet(content: content).environment(model)
         }
-        .task(id: model.libraryVersion) { await load() }
+        .task(id: model.libraryVersion) {
+            guard !stamp.isFresh(model.libraryVersion) else { return }
+            await load()
+        }
     }
 
     @ViewBuilder
@@ -440,11 +445,14 @@ private struct PadLibraryRecommended: View {
 
     private func load() async {
         let api = model.api
+        let version = model.libraryVersion
         async let rowList = api.libraryRows(type: kind.itemType)
         async let recent = Self.recentShows(api, kind: kind)
+        var ok = false
         do {
             rows = try await rowList
             errorMessage = nil
+            ok = true
         } catch is CancellationError {
             return
         } catch {
@@ -452,6 +460,7 @@ private struct PadLibraryRecommended: View {
         }
         recentEntries = await recent
         loaded = true
+        if ok { stamp.mark(version) }
     }
 
     private static func recentShows(_ api: APIClient, kind: LibraryKind) async -> [RecentEntry] {
@@ -501,7 +510,8 @@ private struct PadRowSheetGrid: View {
                 ForEach(items) { item in
                     PadPosterCard(item: item, subtitle: LibraryCardText.subtitle(item))
                         .onAppear {
-                            if item.id == items.last?.id { Task { await loadMore() } }
+                            if GridPaging.isNearEnd(item, in: items) { Task { await loadMore() } }
+                            GridPaging.prefetchPosters(after: item, in: items, api: model.api)
                         }
                 }
             }
@@ -511,6 +521,9 @@ private struct PadRowSheetGrid: View {
         }
         .background { PhoneCanvas() }
         .task {
+            // `.task` kjører igjen når arket vises etter en underside: start bare fra radens elementer første gang,
+            // ellers ville rutenettet hoppet tilbake til toppen.
+            guard total == 0 else { return }
             items = content.items
             await loadMore()
         }
@@ -564,6 +577,9 @@ private struct PadLibraryBrowse: View {
     @State private var total = 0
     @State private var isLoading = false
     @State private var loaded = false
+    /// Når rutenettet sist ble lastet, og for hvilket filter (LoadStamp): tilbake fra en underside beholder listen
+    /// (og alle sidene som alt er hentet) i stedet for å starte på side 1 igjen.
+    @State private var stamp = LoadStamp()
 
     private var key: String { "\(episodes)-\(filter.title)-\(sort.rawValue)-\(ascending)-\(model.libraryVersion)" }
 
@@ -573,7 +589,10 @@ private struct PadLibraryBrowse: View {
             AnyView(grid)
         }
         .onChange(of: sort) { _, value in ascending = value.defaultAscending }
-        .task(id: key) { await reload() }
+        .task(id: key) {
+            guard !stamp.isFresh(model.libraryVersion, key: key) else { return }
+            await reload()
+        }
         .task { await loadGenres() }
     }
 
@@ -670,7 +689,8 @@ private struct PadLibraryBrowse: View {
                 ForEach(items) { item in
                     PadPosterCard(item: item, subtitle: LibraryCardText.subtitle(item))
                         .onAppear {
-                            if item.id == items.last?.id { Task { await loadMore() } }
+                            if GridPaging.isNearEnd(item, in: items) { Task { await loadMore() } }
+                            GridPaging.prefetchPosters(after: item, in: items, api: model.api)
                         }
                 }
             }
@@ -698,10 +718,13 @@ private struct PadLibraryBrowse: View {
     private func reload() async {
         isLoading = true
         defer { isLoading = false }
+        let version = model.libraryVersion
+        let loadKey = key
         do {
             let page = try await model.api.items(query(offset: 0))
             items = page.items
             total = page.total
+            stamp.mark(version, key: loadKey)
         } catch is CancellationError {
             return
         } catch {
@@ -763,6 +786,8 @@ private struct PadLibraryCategories: View {
     let kind: LibraryKind
     @State private var genres: [Genre] = []
     @State private var loaded = false
+    /// Når sjangrene sist ble hentet (LoadStamp): ingen ny lasting når man kommer tilbake fra et rutenett.
+    @State private var stamp = LoadStamp()
 
     private let columns = [GridItem(.adaptive(minimum: 157, maximum: 157), spacing: 28, alignment: .top)]
 
@@ -788,7 +813,14 @@ private struct PadLibraryCategories: View {
             }
         }
         .task(id: model.libraryVersion) {
-            genres = GenreTile.sorted((try? await model.api.genres(type: kind.itemType)) ?? [])
+            let version = model.libraryVersion
+            guard !stamp.isFresh(version) else { return }
+            if let list = try? await model.api.genres(type: kind.itemType) {
+                genres = GenreTile.sorted(list)
+                stamp.mark(version)
+            } else if !Task.isCancelled {
+                genres = []
+            }
             loaded = true
         }
     }

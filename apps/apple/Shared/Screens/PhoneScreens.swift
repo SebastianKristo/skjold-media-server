@@ -1043,6 +1043,8 @@ struct PhoneHomeView: View {
     @State private var home: HomeResponse?
     @State private var errorMessage: String?
     @State private var sheet: PhoneSheet?
+    /// Når Hjem sist ble lastet (LoadStamp): ingen ny lasting når man kommer tilbake fra en underside.
+    @State private var stamp = LoadStamp()
     #if os(iOS)
     /// iPad og iPhone: «Nylig lagt til i Serier» som hos Plex – de nyeste episodene samlet per sesong («S2 • E8» / «Sesong 3»).
     @State private var recentShowEntries: [RecentEntry] = []
@@ -1089,7 +1091,10 @@ struct PhoneHomeView: View {
             PadRowSheet(content: content).environment(model)
         }
         #endif
-        .task(id: model.libraryVersion) { await load() }
+        .task(id: model.libraryVersion) {
+            guard home == nil || !stamp.isFresh(model.libraryVersion) else { return }
+            await load()
+        }
         .task { await openLaunchRoute() }
         .skjoldRefreshable { await load() }
     }
@@ -1244,6 +1249,7 @@ struct PhoneHomeView: View {
 
     private func load() async {
         let api = model.api
+        let version = model.libraryVersion
         #if os(iOS)
         // iPad og iPhone: seriene som hos Plex – de nyeste episodene samlet per sesong. Hentes samtidig med Hjem.
         async let recentShows = fetchIf(true) { try await RecentlyAdded.shows(api, episodes: 150) }
@@ -1254,6 +1260,7 @@ struct PhoneHomeView: View {
             #if os(iOS)
             recentShowEntries = (await recentShows) ?? []
             #endif
+            stamp.mark(version)
         } catch is CancellationError {
         } catch {
             if home == nil { errorMessage = error.localizedDescription }
@@ -1362,6 +1369,8 @@ private struct LibraryRecommendedSection: View {
     @Environment(AppModel.self) private var model
     @State private var rows: [LibraryRow] = []
     @State private var loaded = false
+    /// Når radene sist ble lastet (LoadStamp): ingen ny lasting når man kommer tilbake fra en underside.
+    @State private var stamp = LoadStamp()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 30) {
@@ -1387,7 +1396,14 @@ private struct LibraryRecommendedSection: View {
             }
         }
         .task(id: model.libraryVersion) {
-            rows = (try? await model.api.libraryRows(type: kind.itemType)) ?? []
+            let version = model.libraryVersion
+            guard !stamp.isFresh(version) else { return }
+            if let list = try? await model.api.libraryRows(type: kind.itemType) {
+                rows = list
+                stamp.mark(version)
+            } else if !Task.isCancelled {
+                rows = []
+            }
             loaded = true
         }
     }
@@ -1409,6 +1425,11 @@ private struct LibraryBrowseSection: View {
     @State private var ascending = true
     @State private var unplayedOnly = false
     @State private var isLoading = false
+    /// Når rutenettet sist ble lastet, og for hvilket filter (LoadStamp): tilbake fra en underside beholder listen
+    /// (og alle sidene som alt er hentet) i stedet for å starte på side 1 igjen.
+    @State private var stamp = LoadStamp()
+
+    private var loadKey: String { "\(sort.rawValue)-\(ascending)-\(unplayedOnly)" }
 
     private let columns = [GridItem(.flexible(), spacing: 12, alignment: .top),
                            GridItem(.flexible(), spacing: 12, alignment: .top),
@@ -1441,7 +1462,8 @@ private struct LibraryBrowseSection: View {
                 StaggeredForEach(items) { item in
                     SiloPosterCard(item: item, width: nil)
                         .onAppear {
-                            if item.id == items.last?.id { Task { await loadMore() } }
+                            if GridPaging.isNearEnd(item, in: items) { Task { await loadMore() } }
+                            GridPaging.prefetchPosters(after: item, in: items, api: model.api)
                         }
                 }
             }
@@ -1452,7 +1474,10 @@ private struct LibraryBrowseSection: View {
             }
         }
         .onChange(of: sort) { _, value in ascending = value.defaultAscending }
-        .task(id: "\(sort.rawValue)-\(ascending)-\(unplayedOnly)-\(model.libraryVersion)") { await reload() }
+        .task(id: "\(loadKey)-\(model.libraryVersion)") {
+            guard !stamp.isFresh(model.libraryVersion, key: loadKey) else { return }
+            await reload()
+        }
     }
 
     private func chip(_ title: String, systemImage: String, isOn: Bool) -> some View {
@@ -1473,9 +1498,12 @@ private struct LibraryBrowseSection: View {
     private func reload() async {
         isLoading = true
         defer { isLoading = false }
+        let version = model.libraryVersion
+        let key = loadKey
         if let page = try? await model.api.items(query(offset: 0)) {
             items = page.items
             total = page.total
+            stamp.mark(version, key: key)
         }
     }
 
@@ -1496,6 +1524,8 @@ private struct LibraryCategoriesSection: View {
     let kind: LibraryKind
     @Environment(AppModel.self) private var model
     @State private var genres: [Genre] = []
+    /// Når sjangrene sist ble hentet (LoadStamp): ingen ny lasting når man kommer tilbake fra et rutenett.
+    @State private var stamp = LoadStamp()
 
     private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
 
@@ -1510,7 +1540,14 @@ private struct LibraryCategoriesSection: View {
         }
         .padding(.horizontal, PhoneMetrics.gutter)
         .task(id: model.libraryVersion) {
-            genres = GenreTile.sorted((try? await model.api.genres(type: kind.itemType)) ?? [])
+            let version = model.libraryVersion
+            guard !stamp.isFresh(version) else { return }
+            if let list = try? await model.api.genres(type: kind.itemType) {
+                genres = GenreTile.sorted(list)
+                stamp.mark(version)
+            } else if !Task.isCancelled {
+                genres = []
+            }
         }
     }
 }
@@ -1539,6 +1576,8 @@ struct DiscoverView: View {
     @State private var recent: [ItemSummary] = []
     @State private var grid: [ItemSummary] = []
     @State private var loading = true
+    /// Når siden sist ble lastet, og for hvilken modus (LoadStamp): ingen ny lasting når man kommer tilbake.
+    @State private var stamp = LoadStamp()
 
     private let columns = [GridItem(.flexible(), spacing: 12, alignment: .top),
                            GridItem(.flexible(), spacing: 12, alignment: .top),
@@ -1569,7 +1608,10 @@ struct DiscoverView: View {
                     .accessibilityHidden(true)
             }
         }
-        .task(id: "\(mode.rawValue)-\(model.libraryVersion)") { await load() }
+        .task(id: "\(mode.rawValue)-\(model.libraryVersion)") {
+            guard !stamp.isFresh(model.libraryVersion, key: mode.rawValue) else { return }
+            await load()
+        }
     }
 
     @ViewBuilder
@@ -1614,6 +1656,9 @@ struct DiscoverView: View {
         loading = true
         defer { loading = false }
         let api = model.api
+        let version = model.libraryVersion
+        let loadedMode = mode
+        var ok = false
         var both = ItemQuery()
         both.types = ["movie", "show"]
         both.limit = 20
@@ -1631,14 +1676,18 @@ struct DiscoverView: View {
             home = await homeResponse
             topRated = await ratedPage?.items ?? []
             recent = await addedPage?.items ?? []
+            ok = home != nil
         case .favorites, .unwatched:
             var query = both
             query.limit = 120
             query.sort = mode == .favorites ? .title : .random
             query.favoritesOnly = mode == .favorites
             query.unplayedOnly = mode == .unwatched
-            grid = (try? await api.items(query))?.items ?? []
+            let page = try? await api.items(query)
+            grid = page?.items ?? []
+            ok = page != nil
         }
+        if ok, !Task.isCancelled { stamp.mark(version, key: loadedMode.rawValue) }
     }
 }
 

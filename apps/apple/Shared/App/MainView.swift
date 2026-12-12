@@ -72,6 +72,18 @@ struct RouteDestination: View {
     }
 }
 
+/// Navigasjonsstakkene til fanene, eid av beholderen over fanelinjen (PhoneMainView). Når vinduet bytter mellom smal og
+/// bred visning (iPhone Duo brettes ut eller sammen, delt skjerm på iPad), bytter appen fra fanelinjen (CompactTabs) til
+/// iPad-fanene (RegularTabs). Da bygges stakkene på nytt, men sidene du hadde åpne står her og kommer tilbake.
+@MainActor
+@Observable
+final class TabPaths {
+    private var paths: [AppTab: NavigationPath] = [:]
+
+    func path(_ tab: AppTab) -> NavigationPath { paths[tab] ?? NavigationPath() }
+    func set(_ path: NavigationPath, for tab: AppTab) { paths[tab] = path }
+}
+
 /// One NavigationStack per tab, with its own path and route destinations.
 struct TabRoot<Content: View>: View {
     @Environment(AppModel.self) private var model
@@ -79,7 +91,9 @@ struct TabRoot<Content: View>: View {
     /// Fanen stakken hører til når spilleren ber om en side (`AppModel.openItemRequest`). Bare fanenes egne stakker
     /// har den; stakker i ark og lignende lar forespørselen være.
     private let routeTab: AppTab?
-    @State private var path = NavigationPath()
+    /// Fanenes stakker (TabPaths) når de finnes; ellers en egen stakk (ark og lignende).
+    @Environment(TabPaths.self) private var tabPaths: TabPaths?
+    @State private var localPath = NavigationPath()
     /// Poster → detail zoom transition (iOS 18+) within this stack.
     @Namespace private var zoomNamespace
 
@@ -89,7 +103,7 @@ struct TabRoot<Content: View>: View {
     }
 
     var body: some View {
-        NavigationStack(path: $path) {
+        NavigationStack(path: pathBinding) {
             content
                 .navigationDestination(for: Route.self) { route in
                     RouteDestination(route: route)
@@ -101,7 +115,7 @@ struct TabRoot<Content: View>: View {
             guard let request, model.openItemRequest == request, let routeTab,
                   routeTab == model.selectedTab else { return }
             model.openItemRequest = nil
-            path.append(Route.item(request.itemId))
+            pathBinding.wrappedValue.append(Route.item(request.itemId))
         }
         // Minispilleren (spilleren lukket uten å stoppe, MiniPlayer.swift) eller Chromecast-minikontrollen / «Fortsett
         // på telefonen» – aldri begge. Over fanelinjen på iPhone, nederst på iPad (fanelinjen står øverst der).
@@ -109,12 +123,19 @@ struct TabRoot<Content: View>: View {
         // navigasjonsstakkene bygges på nytt.
         .safeAreaInset(edge: .bottom, spacing: 0) { BottomPlayerSlot() }
         #endif
-        .environment(\.navigate, NavigateAction { route in path.append(route) })
+        .environment(\.navigate, NavigateAction { route in pathBinding.wrappedValue.append(route) })
         .environment(\.skjoldZoomNamespace, zoomNamespace)
         #if os(iOS)
         // iPhone-detaljsiden: ✕ på den første siden over fanen, ‹ lenger inn (som Plex)
-        .environment(\.navigationDepth, path.count)
+        .environment(\.navigationDepth, pathBinding.wrappedValue.count)
         #endif
+    }
+
+    private var pathBinding: Binding<NavigationPath> {
+        if let routeTab, let tabPaths {
+            return Binding(get: { tabPaths.path(routeTab) }, set: { tabPaths.set($0, for: routeTab) })
+        }
+        return $localPath
     }
 }
 
@@ -137,6 +158,8 @@ private struct PhoneMainView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @Environment(AppModel.self) private var model
     @State private var cast = CastManager.shared
+    /// Fanenes stakker overlever bytte mellom smal og bred visning (se TabPaths).
+    @State private var tabPaths = TabPaths()
 
     var body: some View {
         // The phone screens are shared with iPad; PhoneMetrics picks margins and artwork sizes from the width class
@@ -148,6 +171,7 @@ private struct PhoneMainView: View {
                 RegularTabs()
             }
         }
+        .environment(tabPaths)
         .animation(Motion.standard, value: cast.showsMiniPlayer)
         // Expanded Chromecast controller (opened from the mini-controller)
         .sheet(isPresented: Binding(get: { cast.showExpanded }, set: { cast.showExpanded = $0 })) {

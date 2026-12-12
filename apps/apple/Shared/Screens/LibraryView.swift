@@ -18,6 +18,9 @@ struct LibraryView: View {
     @State private var favoritesOnly = false
     @State private var isLoading = false
     @State private var errorMessage: String?
+    /// Når rutenettet sist ble lastet, og for hvilket filter (LoadStamp): tilbake fra en underside beholder listen
+    /// (og alle sidene som alt er hentet) i stedet for å starte på side 1 igjen. Dra for å oppdatere laster alltid.
+    @State private var stamp = LoadStamp()
 
     init(kind: LibraryKind, initialGenre: String? = nil, pushed: Bool = false) {
         self.kind = kind
@@ -98,7 +101,8 @@ struct LibraryView: View {
                         StaggeredForEach(items) { item in
                             card(item)
                                 .onAppear {
-                                    if item.id == items.last?.id { Task { await loadMore() } }
+                                    if GridPaging.isNearEnd(item, in: items) { Task { await loadMore() } }
+                                    GridPaging.prefetchPosters(after: item, in: items, api: model.api)
                                 }
                         }
                     }
@@ -139,7 +143,10 @@ struct LibraryView: View {
         }
         #endif
         .task { await loadGenres() }
-        .task(id: filterKey) { await reload() }
+        .task(id: filterKey) {
+            guard !stamp.isFresh(model.libraryVersion, key: filterKey) else { return }
+            await reload()
+        }
         .skjoldRefreshable { await reload() }
     }
 
@@ -279,11 +286,13 @@ struct LibraryView: View {
     private func reload() async {
         isLoading = true
         defer { isLoading = false }
+        let key = filterKey
         do {
             let page = try await model.api.items(query(offset: 0))
             items = page.items
             total = page.total
             errorMessage = nil
+            stamp.mark(key.version, key: key)
         } catch is CancellationError {
         } catch {
             errorMessage = error.localizedDescription
