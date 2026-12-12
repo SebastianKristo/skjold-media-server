@@ -964,6 +964,15 @@ private struct MacServerWebPage: View {
             }
             .buttonStyle(.web)
         } content: {
+            if page == .server && model.isAdmin && !model.isDemo {
+                // «Kjør veiviseren» som i Innstillinger › Server › Generelt på web (Mac/MacSetupWizard.swift)
+                MacSettingsGroup(title: "Server") {
+                    MacSettingsRow(title: "Oppsettveiviseren",
+                                   detail: "Gå gjennom førstegangsoppsettet på nytt: server, avspilling, biblioteker, undertekster og funksjoner.") {
+                        Button("Kjør veiviseren") { model.runSetupWizard() }.buttonStyle(.webSmall)
+                    }
+                }
+            }
             MacSettingsGroup {
                 MacSettingsRow(title: "Denne siden åpnes i nettleseren",
                                detail: "Serverinnstillingene er ikke laget i Mac-appen ennå. Siden ser lik ut i nettleseren, og endringene gjelder med en gang.") {

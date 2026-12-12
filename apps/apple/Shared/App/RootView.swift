@@ -51,27 +51,48 @@ struct RootView: View {
             NavigationStack { LoginView() }
             #endif
         case .ready:
-            MainView()
-                .sheet(item: Binding(get: { model.linkRequest }, set: { model.linkRequest = $0 })) { request in
-                    #if os(macOS)
-                    // Mac: samme dialog som /link på web (Shared/Mac/MacLinkDevice.swift).
-                    MacLinkDeviceSheet(initialCode: request.code)
-                        .environment(model)
-                    #else
-                    LinkDeviceSheet(initialCode: request.code)
-                        .environment(model)
-                    #endif
-                }
-                .modifier(ProfilePickerPresenter())
-                #if !os(macOS)
-                // Aktivitet og «noe nytt i biblioteket» (Shared/Activity): ringen, meldingene og libraryVersion
-                .modifier(ActivityWatcher())
-                #endif
-                #if !os(tvOS)
-                // «Se sammen»: the sheet on iPhone and invitation links (skjold://party?code=…).
-                .modifier(PartyPresenter())
-                #endif
+            #if os(iOS)
+            if model.showSetupWizard && model.isAdmin {
+                // Oppsettveiviseren etter førstegangsoppsettet eller «Kjør veiviseren» (Screens/ServerSetupWizard.swift)
+                ServerSetupWizard()
+            } else {
+                mainContent
+            }
+            #elseif os(macOS)
+            if model.showSetupWizard && model.isAdmin {
+                // Mac: som webklienten, uten glass (Mac/MacSetupWizard.swift)
+                MacSetupWizard()
+            } else {
+                mainContent
+            }
+            #else
+            mainContent
+            #endif
         }
+    }
+
+    @ViewBuilder
+    private var mainContent: some View {
+        MainView()
+            .sheet(item: Binding(get: { model.linkRequest }, set: { model.linkRequest = $0 })) { request in
+                #if os(macOS)
+                // Mac: samme dialog som /link på web (Shared/Mac/MacLinkDevice.swift).
+                MacLinkDeviceSheet(initialCode: request.code)
+                    .environment(model)
+                #else
+                LinkDeviceSheet(initialCode: request.code)
+                    .environment(model)
+                #endif
+            }
+            .modifier(ProfilePickerPresenter())
+            #if !os(macOS)
+            // Aktivitet og «noe nytt i biblioteket» (Shared/Activity): ringen, meldingene og libraryVersion
+            .modifier(ActivityWatcher())
+            #endif
+            #if !os(tvOS)
+            // «Se sammen»: the sheet on iPhone and invitation links (skjold://party?code=…).
+            .modifier(PartyPresenter())
+            #endif
     }
 
     private var layout: LayoutMetrics {

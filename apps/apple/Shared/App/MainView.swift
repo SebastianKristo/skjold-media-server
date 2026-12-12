@@ -221,6 +221,9 @@ private struct CompactTabs: View {
             }
         }
         .tint(PadPlexColor.highlight)
+        // iOS 26: fanelinjen krymper til én rund glassknapp med fanen du er i når du ruller nedover, og kommer tilbake
+        // når du ruller opp (eierens ønske 12.12.2026)
+        .skjoldMinimizeTabBarOnScroll()
         .skjoldValgHaptikk(model.selectedTab)
         // Direkte-TV fra profilmenyen (fanelinjen har ikke plass til en sjette fane)
         .sheet(isPresented: $model.showLiveTV) {
@@ -285,6 +288,20 @@ private struct TVMainView: View {
 private struct MacMainView: View {
     var body: some View {
         MacWebShell()
+    }
+}
+#endif
+
+#if os(iOS)
+extension View {
+    /// Fanelinjen krymper når innholdet rulles nedover (iOS 26, Liquid Glass). Eldre iOS: uendret.
+    @ViewBuilder
+    func skjoldMinimizeTabBarOnScroll() -> some View {
+        if #available(iOS 26, *) {
+            tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            self
+        }
     }
 }
 #endif

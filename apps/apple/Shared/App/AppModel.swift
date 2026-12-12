@@ -74,6 +74,9 @@ final class AppModel {
     private(set) var profiles: [Profile] = []
     /// «Hvem ser på?» is showing (after sign-in on household devices, or from the avatar / «Bytt profil»).
     var showProfilePicker = false
+    /// Oppsettveiviseren for serveren (Screens/ServerSetupWizard.swift, Mac/MacSetupWizard.swift) vises i stedet for
+    /// appen: rett etter at administratoren er opprettet, og fra «Kjør veiviseren» i innstillingene. Ikke på Apple TV.
+    var showSetupWizard = false
 
     /// «Prøv uten server»: eksempelinnhold fra demo-serveren i appen (Shared/Demo). Adresse, token og bruker lagres
     /// aldri, så neste oppstart begynner på oppsettet igjen.
@@ -416,8 +419,29 @@ final class AppModel {
 
     func setupServer(username: String, password: String, serverName: String?) async throws {
         let response = try await api.setup(username: username, password: password, serverName: serverName)
+        #if !os(tvOS)
+        // Veiviseren kommer før vanlig innhold (settes før fasen blir .ready, så Hjem ikke blinker forbi).
+        showSetupWizard = !isDemo
+        #endif
         completeSignIn(response)
         serverInfo = try? await api.systemInfo()
+    }
+
+    /// «Kjør veiviseren» (bare administratorer).
+    func runSetupWizard() {
+        #if !os(tvOS)
+        guard isAdmin, !isDemo, phase == .ready else { return }
+        showSetupWizard = true
+        #endif
+    }
+
+    /// «Gå til Skjold»: lukker veiviseren og henter servernavnet og bibliotekene på nytt.
+    func finishSetupWizard() {
+        showSetupWizard = false
+        libraryVersion += 1
+        Task {
+            if let info = try? await api.systemInfo() { serverInfo = info }
+        }
     }
 
     // MARK: Passwordless sign-in
@@ -643,6 +667,7 @@ final class AppModel {
         user = nil
         profiles = []
         showProfilePicker = false
+        showSetupWizard = false
         UserDefaults.standard.removeObject(forKey: Self.userKey)
         phase = .needsLogin
     }
@@ -654,6 +679,7 @@ final class AppModel {
         }
         PartySession.shared.clear()
         showProfilePicker = false
+        showSetupWizard = false
         phase = .needsServer
         selectedTab = .home
     }

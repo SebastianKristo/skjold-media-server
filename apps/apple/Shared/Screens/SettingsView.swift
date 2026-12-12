@@ -293,6 +293,16 @@ struct SettingsView: View {
                 set: { model.routes.preferLocal = $0 }
             ))
             #if !os(tvOS)
+            if model.isAdmin {
+                // Oppsettveiviseren (Screens/ServerSetupWizard.swift, Mac/MacSetupWizard.swift), som på web
+                LabeledContent {
+                    Button("Kjør veiviseren") { model.runSetupWizard() }
+                        .skjoldSecondaryButton()
+                } label: {
+                    Text("Oppsettveiviseren")
+                    Text("Gå gjennom førstegangsoppsettet på nytt: server, avspilling, biblioteker, undertekster og funksjoner.")
+                }
+            }
             if model.isAdmin, let url = model.serverURL {
                 Button("Åpne administrasjon i nettleseren") { openURL(url) }
             }
