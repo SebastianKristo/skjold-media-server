@@ -468,6 +468,7 @@ enum MacCaption {
 
 /// Samme valg og rekkefølge som menyen på kortene på web: avspilling først, så navigasjon, så administrasjon.
 /// Kortmenyen (⋮ og høyreklikk): samme valg og rekkefølge som `ItemMenu` på web.
+@MainActor
 enum MacItemMenu {
     /// `rowKey`: «Anbefalt»-raden kortet står i («Fjern fra Nylig sett», som web).
     @MacMenuBuilder
@@ -552,7 +553,6 @@ enum MacItemMenu {
         }
     }
 
-    @MainActor
     private static func setPlayed(_ item: ItemSummary, _ played: Bool, _ model: AppModel, _ router: MacRouter) async {
         _ = try? await model.api.setPlayed(item.id, played)
         model.libraryVersion += 1
